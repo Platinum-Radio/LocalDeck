@@ -1,58 +1,72 @@
 {
   "schemaVersion": 2,
-  "version": "1.2.0",
-  "title": "LocalDeck 1.2.0",
-  "titleEn": "LocalDeck 1.2.0",
-  "notes": "De moderne Windows-release met een vernieuwde app-shell, componentbewuste updates, extra beveiligingscontroles en de volledige offline PHP-runtime.",
-  "notesEn": "The modern Windows release with a refreshed app shell, component-aware updates, additional security checks, and the complete offline PHP runtime.",
-  "downloadUrl": "https://localdeck.nl/download.php?version=1.2.0&artifact=setup-x64",
+  "version": "1.2.1",
+  "title": "LocalDeck 1.2.1",
+  "titleEn": "LocalDeck 1.2.1",
+  "notes": "Apache gebruikt weer de ingestelde poort. De updatecontrole kan bij uitval van LocalDeck.nl terugvallen op de officiële GitHub-releases.",
+  "notesEn": "Apache uses the configured port again. If LocalDeck.nl is unavailable, the updater can check the official GitHub releases.",
+  "downloadUrl": "https://localdeck.nl/download.php?version=1.2.1&artifact=setup-x64",
+  "portable": {
+    "downloadUrl": "https://localdeck.nl/download.php?version=1.2.1&artifact=zip-x64",
+    "sha256": "a8eaac509e54235e6028cb53adbd0e16846f9f14afd6e2ebe3a9c0d9af0dbd1c",
+    "packageBytes": 472191634
+  },
   "releaseNotesUrl": "https://localdeck.nl/updates.php",
-  "publishedAt": "2026-11-21T13:17:00.8384065Z",
+  "publishedAt": "2026-12-02T20:03:52.0560836+00:00",
   "channel": "stable",
-  "sha256": "9345d4f40c992fd31a06895622b36b301484c3253fd250cbb14cc091274c732c",
+  "sha256": "d50608356e283cc0530cca7a234b24d425a82c9573e8b687ae19e9fb2ea56ec6",
   "signed": false,
   "publisher": "Niet digitaal ondertekend",
-  "packageBytes": 433667628,
+  "packageBytes": 433672512,
   "runtimeChanged": false,
-  "updateStrategy": "component-aware",
+  "updateStrategy": "full",
   "components": [
     {
-      "id": "electron",
-      "name": "Electron",
-      "currentVersion": "33.4.11",
-      "targetVersion": "45.4.1",
+      "id": "apache-control",
+      "name": "Apache configuration",
+      "currentVersion": "1.2.0",
+      "targetVersion": "1.2.1",
       "status": "updated"
     },
     {
-      "id": "react",
-      "name": "React",
-      "currentVersion": "18.3.1",
-      "targetVersion": "19.3.1",
+      "id": "php-control",
+      "name": "PHP FastCGI pool isolation",
+      "currentVersion": "1.2.0",
+      "targetVersion": "1.2.1",
       "status": "updated"
     },
     {
-      "id": "vite",
-      "name": "Vite",
-      "currentVersion": "6.4.3",
-      "targetVersion": "8.3.8",
-      "status": "updated"
-    },
-    {
-      "id": "typescript",
-      "name": "TypeScript",
-      "currentVersion": "5.9.3",
-      "targetVersion": "7.0.2",
-      "status": "updated"
-    },
-    {
-      "id": "electron-builder",
-      "name": "Electron Builder",
-      "currentVersion": "25.1.8",
-      "targetVersion": "26.18.0",
+      "id": "update-center",
+      "name": "LocalDeck Update Center",
+      "currentVersion": "1.2.0",
+      "targetVersion": "1.2.1",
       "status": "updated"
     }
   ],
   "history": [
+    {
+      "version": "1.2.1",
+      "title": "LocalDeck 1.2.1",
+      "titleEn": "LocalDeck 1.2.1",
+      "notes": "Apache gebruikt weer de ingestelde poort. De updatecontrole kan bij uitval van LocalDeck.nl terugvallen op de officiële GitHub-releases.",
+      "notesEn": "Apache uses the configured port again. If LocalDeck.nl is unavailable, the updater can check the official GitHub releases.",
+      "changes": [
+        "LocalDeck herstelt een afwijkende, door LocalDeck beheerde Apache-luisterpoort zonder eigen adres- en protocolregels te vervangen.",
+        "PHP gebruikt per runtimemap een eigen Windows-opcodecache, zodat een tweede LocalDeck-installatie op andere poorten de PHP-start niet blokkeert.",
+        "Stabiele en bèta-updates hebben een aparte GitHub-reservebron. Een eigen updatefeed blijft uitsluitend de gekozen bron gebruiken.",
+        "De mapversie biedt een gecontroleerd ZIP-bestand aan in plaats van een installer. Downloads worden op SHA-256 gecontroleerd en je werkmap wordt niet automatisch overschreven.",
+        "Het sluiten van de updatemelding wist het resultaat niet meer. Het Updatecentrum laat zien wanneer GitHub is gebruikt."
+      ],
+      "changesEn": [
+        "LocalDeck repairs a mismatched managed Apache listening port without replacing custom address or protocol directives.",
+        "Each PHP runtime directory gets its own Windows opcode cache, so another LocalDeck installation on separate ports no longer prevents PHP from starting.",
+        "Stable and beta updates have separate GitHub fallbacks. Custom feeds continue to use only the configured source.",
+        "Folder installations offer a verified ZIP instead of an installer. Downloads are SHA-256 checked, and your workspace is not overwritten automatically.",
+        "Closing the update notification preserves the result. The Update Center indicates when GitHub was used."
+      ],
+      "publishedAt": "2026-12-02T20:03:52.0560836+00:00",
+      "channel": "stable"
+    },
     {
       "version": "1.2.0",
       "title": "LocalDeck 1.2.0",
@@ -124,8 +138,5 @@
       "publishedAt": "2026-08-16T13:33:52.8636493+02:00",
       "channel": "stable"
     }
-  ],
-  "rollbackVersion": "1.1.0",
-  "rollbackUrl": "https://localdeck.nl/download.php?version=1.1.0&artifact=setup-x64",
-  "rollbackSha256": "a1f3b36f1b862f6fcd8fcb2b7bccf82f7d1a21299eaf327c35aaf20abe5c6ee5"
+  ]
 }

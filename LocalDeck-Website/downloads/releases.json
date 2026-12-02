@@ -4,6 +4,78 @@
   "platform": "windows",
   "releases": [
     {
+      "version": "1.2.1",
+      "channel": "stable",
+      "releasedAt": "2026-12-02T20:03:52.0560836+00:00",
+      "published": true,
+      "signed": false,
+      "title": "LocalDeck 1.2.1",
+      "titleEn": "LocalDeck 1.2.1",
+      "notes": "Apache gebruikt weer de ingestelde poort. De updatecontrole kan bij uitval van LocalDeck.nl terugvallen op de officiële GitHub-releases.",
+      "notesEn": "Apache uses the configured port again. If LocalDeck.nl is unavailable, the updater can check the official GitHub releases.",
+      "changes": [
+        "LocalDeck herstelt een afwijkende, door LocalDeck beheerde Apache-luisterpoort zonder eigen adres- en protocolregels te vervangen.",
+        "PHP gebruikt per runtimemap een eigen Windows-opcodecache, zodat een tweede LocalDeck-installatie op andere poorten de PHP-start niet blokkeert.",
+        "Stabiele en bèta-updates hebben een aparte GitHub-reservebron. Een eigen updatefeed blijft uitsluitend de gekozen bron gebruiken.",
+        "De mapversie biedt een gecontroleerd ZIP-bestand aan in plaats van een installer. Downloads worden op SHA-256 gecontroleerd en je werkmap wordt niet automatisch overschreven.",
+        "Het sluiten van de updatemelding wist het resultaat niet meer. Het Updatecentrum laat zien wanneer GitHub is gebruikt."
+      ],
+      "changesEn": [
+        "LocalDeck repairs a mismatched managed Apache listening port without replacing custom address or protocol directives.",
+        "Each PHP runtime directory gets its own Windows opcode cache, so another LocalDeck installation on separate ports no longer prevents PHP from starting.",
+        "Stable and beta updates have separate GitHub fallbacks. Custom feeds continue to use only the configured source.",
+        "Folder installations offer a verified ZIP instead of an installer. Downloads are SHA-256 checked, and your workspace is not overwritten automatically.",
+        "Closing the update notification preserves the result. The Update Center indicates when GitHub was used."
+      ],
+      "packageBytes": 433672512,
+      "runtimeChanged": false,
+      "updateStrategy": "full",
+      "components": [
+        {
+          "id": "apache-control",
+          "name": "Apache configuration",
+          "currentVersion": "1.2.0",
+          "targetVersion": "1.2.1",
+          "status": "updated"
+        },
+        {
+          "id": "php-control",
+          "name": "PHP FastCGI pool isolation",
+          "currentVersion": "1.2.0",
+          "targetVersion": "1.2.1",
+          "status": "updated"
+        },
+        {
+          "id": "update-center",
+          "name": "LocalDeck Update Center",
+          "currentVersion": "1.2.0",
+          "targetVersion": "1.2.1",
+          "status": "updated"
+        }
+      ],
+      "warning": null,
+      "artifacts": [
+        {
+          "id": "setup-x64",
+          "label": "LocalDeck installeren — EXE",
+          "file": "downloads/releases/1.2.1/LocalDeck-1.2.1-Windows-Setup-x64.exe",
+          "sizeLabel": "413.6 MB",
+          "bytes": 433672512,
+          "sha256": "d50608356e283cc0530cca7a234b24d425a82c9573e8b687ae19e9fb2ea56ec6",
+          "signed": false
+        },
+        {
+          "id": "zip-x64",
+          "label": "Zonder installatie — ZIP uitpakken",
+          "file": "downloads/releases/1.2.1/LocalDeck-1.2.1-Windows-x64.zip",
+          "sizeLabel": "450.3 MB",
+          "bytes": 472191634,
+          "sha256": "a8eaac509e54235e6028cb53adbd0e16846f9f14afd6e2ebe3a9c0d9af0dbd1c",
+          "signed": false
+        }
+      ]
+    },
+    {
       "version": "1.2.0",
       "channel": "stable",
       "releasedAt": "2026-11-21T13:17:00.8384065Z",
