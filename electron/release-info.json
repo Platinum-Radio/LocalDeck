@@ -9,12 +9,14 @@
     "notesEn": "Apache uses the configured port again. If LocalDeck.nl is unavailable, the updater can check the official GitHub releases.",
     "changes": [
       "LocalDeck herstelt een afwijkende, door LocalDeck beheerde Apache-luisterpoort zonder eigen adres- en protocolregels te vervangen.",
+      "PHP gebruikt per runtimemap een eigen Windows-opcodecache, zodat een tweede LocalDeck-installatie op andere poorten de PHP-start niet blokkeert.",
       "Stabiele en bèta-updates hebben een aparte GitHub-reservebron. Een eigen updatefeed blijft uitsluitend de gekozen bron gebruiken.",
       "De mapversie biedt een gecontroleerd ZIP-bestand aan in plaats van een installer. Downloads worden op SHA-256 gecontroleerd en je werkmap wordt niet automatisch overschreven.",
       "Het sluiten van de updatemelding wist het resultaat niet meer. Het Updatecentrum laat zien wanneer GitHub is gebruikt."
     ],
     "changesEn": [
       "LocalDeck repairs a mismatched managed Apache listening port without replacing custom address or protocol directives.",
+      "Each PHP runtime directory gets its own Windows opcode cache, so another LocalDeck installation on separate ports no longer prevents PHP from starting.",
       "Stable and beta updates have separate GitHub fallbacks. Custom feeds continue to use only the configured source.",
       "Folder installations offer a verified ZIP instead of an installer. Downloads are SHA-256 checked, and your workspace is not overwritten automatically.",
       "Closing the update notification preserves the result. The Update Center indicates when GitHub was used."
@@ -24,6 +26,7 @@
   "updateStrategy": "full",
   "components": [
     {"id": "apache-control", "name": "Apache configuration", "currentVersion": "1.2.0", "targetVersion": "1.2.1", "status": "updated"},
+    {"id": "php-control", "name": "PHP FastCGI pool isolation", "currentVersion": "1.2.0", "targetVersion": "1.2.1", "status": "updated"},
     {"id": "update-center", "name": "LocalDeck Update Center", "currentVersion": "1.2.0", "targetVersion": "1.2.1", "status": "updated"}
   ]
 }

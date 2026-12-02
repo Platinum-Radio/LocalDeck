@@ -3,6 +3,7 @@
 ## 1.2.1 — Apache en updateherstel (2 december 2026)
 
 - Bij het starten of herstellen zet LocalDeck een afwijkende, door LocalDeck beheerde Apache-luisterpoort weer gelijk aan de dashboardinstelling. Eigen adres- en protocolregels blijven behouden.
+- PHP FastCGI krijgt een aparte Windows-opcodecache per runtimemap. Een tweede LocalDeck-installatie op andere poorten kan PHP nu starten zonder de bestaande installatie te stoppen.
 - Bij uitval van de officiële updatefeed gebruikt het Updatecentrum de officiële GitHub-releases voor hetzelfde kanaal. Een ongeldige manifestinhoud wordt niet genegeerd en een eigen feed wisselt niet van bron.
 - De mapversie herkent een verse ZIP-installatie, kiest bij een update een gecontroleerde ZIP en toont de download in Verkenner zonder de actieve map te overschrijven. De installatieversie gebruikt de EXE. Beide controleren de SHA-256; ingesteld handtekeningbeleid blijft gelden.
 - De laatst gecontroleerde status blijft zichtbaar na het sluiten van de melding. Het Updatecentrum vermeldt wanneer GitHub de bron is.

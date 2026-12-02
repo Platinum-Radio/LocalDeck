@@ -30,13 +30,22 @@ function Mail-Max{if($state.settings.mailMaxMessages){return[int]$state.settings
 function Mail-MaxAge{if($state.settings.mailMaxAgeDays){return"$([int]$state.settings.mailMaxAgeDays)d"};return''}
 function MySql-Password{$script=Join-Path $RuntimeDir 'automation\get-secret.ps1';$secrets=Join-Path $RuntimeDir 'secrets.json';if(!(Test-Path $script)-or!(Test-Path $secrets)){throw 'Het beveiligde MySQL-geheim ontbreekt.'};$password=[string](& $script -SecretsFile $secrets);if(!$password.Trim()){throw 'Het MySQL-wachtwoord kon niet veilig worden gelezen.'};return $password.Trim()}
 function Php-Dir{$version=$state.settings.defaultPhpVersion;$candidate=Join-Path $RuntimeDir "php-$version";if(Test-Path $candidate){return $candidate};return(Join-Path $RuntimeDir 'php')}
+function Php-PoolArgs([string]$Directory,[int]$Port){
+  # Match the app's per-directory Windows OPcache identity (UTF-8 SHA-256, 24 hex digits).
+  $hash=[Security.Cryptography.SHA256]::Create()
+  try{
+    $bytes=[Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($Directory).ToLowerInvariant())
+    $key=([BitConverter]::ToString($hash.ComputeHash($bytes))).Replace('-','').Substring(0,24).ToLowerInvariant()
+  }finally{$hash.Dispose()}
+  return "-d opcache.cache_id=LocalDeck-$key -b 127.0.0.1:$Port"
+}
 function Php-PoolPort([string]$Version){$base=Port php 9000;if($Version-eq$state.settings.defaultPhpVersion){return $base};$supported=@('8.2','8.3','8.4','8.5','8.6');$index=[Array]::IndexOf($supported,$Version);if($index-lt0){$index=0};return($base+10+$index)}
 function Service-Definition([string]$Id){
-  if($Id-match'^php(\d)(\d)$'){$version="$($Matches[1]).$($Matches[2])";$directory=Join-Path $RuntimeDir "php-$version";return@{Name="PHP $version FastCGI";Exe=Join-Path $directory 'php-cgi.exe';Args="-b 127.0.0.1:$(Php-PoolPort $version)";Env='<env name="PHP_FCGI_CHILDREN" value="2" />'}}
+  if($Id-match'^php(\d)(\d)$'){$version="$($Matches[1]).$($Matches[2])";$directory=Join-Path $RuntimeDir "php-$version";return@{Name="PHP $version FastCGI";Exe=Join-Path $directory 'php-cgi.exe';Args=Php-PoolArgs $directory (Php-PoolPort $version);Env='<env name="PHP_FCGI_CHILDREN" value="2" />'}}
   $php=Php-Dir
   switch($Id){
     'apache' {@{Name='Apache';Exe=Join-Path $RuntimeDir 'apache\bin\httpd.exe';Args="-f `"$(Join-Path $RuntimeDir 'apache\conf\httpd-localdeck.conf')`" -DFOREGROUND"}}
-    'php' {@{Name='PHP FastCGI';Exe=Join-Path $php 'php-cgi.exe';Args="-b 127.0.0.1:$(Port php 9000)";Env='<env name="PHP_FCGI_CHILDREN" value="2" />'}}
+    'php' {@{Name='PHP FastCGI';Exe=Join-Path $php 'php-cgi.exe';Args=Php-PoolArgs $php (Port php 9000);Env='<env name="PHP_FCGI_CHILDREN" value="2" />'}}
     'mysql' {@{Name='MySQL';Exe=Join-Path $RuntimeDir 'mysql\bin\mysqld.exe';Args="--defaults-file=`"$(Join-Path $RuntimeDir 'my.ini')`" --port=$(Port mysql 3306) --console"}}
     'phpmyadmin' {$password=MySql-Password;@{Name='phpMyAdmin';Exe=Join-Path $php 'php.exe';Args="-S 127.0.0.1:$(Port phpmyadmin 8080) -t `"$(Join-Path $RuntimeDir 'phpmyadmin')`"";Env="<env name=`"LOCALDECK_MYSQL_PASSWORD`" value=`"$(Escape-Xml $password)`" />"}}
     'mail' {$maxAge=Mail-MaxAge;@{Name='Mailpit';Exe=Join-Path $RuntimeDir 'mailpit\mailpit.exe';Args="--listen 127.0.0.1:$(Port mail 8025) --smtp 127.0.0.1:$(Smtp-Port) --database `"$(Join-Path $RuntimeDir 'mailpit.db')`" --disable-version-check --max $(Mail-Max)$(if($maxAge){" --max-age $maxAge"})"}}

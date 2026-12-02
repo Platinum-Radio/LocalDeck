@@ -3,12 +3,17 @@ import{existsSync,mkdtempSync,mkdirSync,readFileSync,writeFileSync}from'node:fs'
 import{tmpdir}from'node:os';
 import path from'node:path';
 import{createServer}from'node:net';
-import{RuntimeManager}from'./runtime.js';
+import{RuntimeManager,phpPoolArgs}from'./runtime.js';
 
 const temporaryDirectory=(prefix='localdeck-project-')=>mkdtempSync(path.join(tmpdir(),prefix));
 const manager=()=>new RuntimeManager(temporaryDirectory('localdeck-test-'));
 
 describe('RuntimeManager',()=>{
+ it('isoleert Windows OPcache per PHP-map, ongeacht hoofdletters en poort',()=>{
+  const first=phpPoolArgs('C:/Local Deck/runtime/php',29000),same=phpPoolArgs('c:/LOCAL DECK/runtime/php',29010),other=phpPoolArgs('D:/Local Deck/runtime/php',29000);
+  expect(first).toEqual(['-d',expect.stringMatching(/^opcache\.cache_id=LocalDeck-[a-f0-9]{24}$/),'-b','127.0.0.1:29000']);
+  expect(first[1]).toBe(same[1]);expect(first[1]).not.toBe(other[1]);
+ });
  it('synchroniseert Apache Listen tijdens opstarten en herstellen zonder eigen luisteradressen te wijzigen',async()=>{
   const directory=temporaryDirectory('localdeck-apache-listen-'),conf=path.join(directory,'apache','conf'),base=path.join(conf,'httpd-localdeck.conf'),vhosts=path.join(conf,'localdeck-vhosts.conf');
   const extra='Listen 127.0.0.2:18743\r\nListen [::1]:18443 https\r\n';
