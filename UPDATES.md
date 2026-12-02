@@ -2,6 +2,14 @@
 
 This page highlights the most important user-facing changes. For the complete technical history, see the [changelog](CHANGELOG.md).
 
+## 1.2.1 — December 2, 2026
+
+Apache now reconciles its managed listening port with the port shown in the dashboard. This fixes a false startup failure when Apache was listening successfully, but on a different port. Custom address and protocol directives are preserved.
+
+If the official website feed is unreachable, the Update Center can check GitHub for the same stable or beta channel. Folder installations offer a SHA-256-verified ZIP instead of an installer; the running folder is not replaced automatically. Closing the notification no longer clears the check result. The bundled server versions are unchanged.
+
+Get the **Windows installer (EXE)** or **extract-only ZIP** from the [1.2.1 release](https://github.com/Platinum-Radio/LocalDeck/releases/tag/v1.2.1). If an older version cannot reach the website feed, use that link to upgrade manually.
+
 ## 1.2.0 — November 21, 2026
 
 - A refreshed desktop foundation with Electron 45, React 19, Vite 8, and TypeScript 7.

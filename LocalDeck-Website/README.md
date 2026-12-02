@@ -26,7 +26,7 @@ Voor een eventueel openbaar forum blijft een afzonderlijke Flarum-installatie op
 - `downloads/windows.json` — updatefeed voor de desktopapp.
 - `downloads/releases.json` — releasecatalogus voor website en teller.
 - `private/download-stats.json` — aantallen; via Apache niet publiek leesbaar.
-- `tools/Publish-WebsiteRelease.ps1` — publiceert uitsluitend reeds ondertekende definitieve bestanden in de websitebron.
+- `tools/Import-FinalizedRelease.ps1` — importeert een definitieve stabiele release vanaf 1.2.1, inclusief gevalideerde EXE en ZIP, teksten in beide talen en websiteversie. De import controleert SHA-256 en de Authenticode-status; voor een ongetekende release is de expliciete optie `-AllowUnsigned` nodig.
 
 ## Downloadstatistieken
 
@@ -45,7 +45,7 @@ Voor publicatie zijn minimaal nodig:
 3. Bewaak servermail voor `website@localdeck.nl`, inclusief SPF/DKIM; test periodiek de aflevering naar de vaste beheerinbox.
 4. Controleer privacytekst en bewaartermijnen wanneer de support- of statistiekopslag verandert.
 5. Voeg bij een toekomstige ondertekende release de exacte vertrouwde Authenticode-uitgever toe aan LocalDeck.
-6. Alleen gevalideerde output uit `Publish-LocalDeck.ps1 -Finalize` naar `Publish-WebsiteRelease.ps1` doorgeven.
+6. Importeer alleen gevalideerde output uit `Publish-LocalDeck.ps1 -Finalize` met `tools/Import-FinalizedRelease.ps1`. Dit wijzigt de lokale websitebron, niet de productieserver.
 7. De publieke updatefeed-URL in LocalDeck instellen en een volledige updateproef uitvoeren.
 
 Tijdens normaal ontwikkelwerk worden geen nieuwe installer-, ZIP- of andere distributiebestanden gemaakt.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1 — Apache en updateherstel (2 december 2026)
+
+- Bij het starten of herstellen zet LocalDeck een afwijkende, door LocalDeck beheerde Apache-luisterpoort weer gelijk aan de dashboardinstelling. Eigen adres- en protocolregels blijven behouden.
+- Bij uitval van de officiële updatefeed gebruikt het Updatecentrum de officiële GitHub-releases voor hetzelfde kanaal. Een ongeldige manifestinhoud wordt niet genegeerd en een eigen feed wisselt niet van bron.
+- De mapversie herkent een verse ZIP-installatie, kiest bij een update een gecontroleerde ZIP en toont de download in Verkenner zonder de actieve map te overschrijven. De installatieversie gebruikt de EXE. Beide controleren de SHA-256; ingesteld handtekeningbeleid blijft gelden.
+- De laatst gecontroleerde status blijft zichtbaar na het sluiten van de melding. Het Updatecentrum vermeldt wanneer GitHub de bron is.
+- Alle 14 offline runtimepakketten zijn ongewijzigd ten opzichte van 1.2.0.
+
 ## 1.2.0 — Moderne Windows-release (21 november 2026)
 
 - De desktopbasis is vernieuwd naar Electron 45.4.1, React 19.3.1, Vite 8.3.8 en TypeScript 7.0.2.

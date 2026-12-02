@@ -25,6 +25,7 @@ param(
     [string]$NotesEn = 'New improvements and maintenance updates for LocalDeck.',
     [string[]]$Changes = @(),
     [string[]]$ChangesEn = @(),
+    [DateTimeOffset]$PublishedAt = [DateTimeOffset]::UtcNow,
 
     [ValidateSet('full', 'application-only', 'component-aware')]
     [string]$UpdateStrategy = 'component-aware',
@@ -69,7 +70,7 @@ $signatureResults = foreach ($source in $sourceArtifacts | Where-Object Id -eq '
     if ($AllowUnsigned -and $signature.Status -notin @('Valid', 'NotSigned')) {
         throw "$($source.Path) heeft een onveilige of beschadigde handtekeningstatus: $($signature.Status)."
     }
-    [pscustomobject]@{ Path = $source.Path; Status = [string] $signature.Status; Subject = [string] $signature.SignerCertificate.Subject }
+    [pscustomobject]@{ Path = $source.Path; Status = [string] $signature.Status; Subject = if ($signature.SignerCertificate) { [string] $signature.SignerCertificate.Subject } else { '' } }
 }
 $releaseSigned = @($signatureResults | Where-Object Status -ne 'Valid').Count -eq 0
 if (-not $releaseSigned) {
@@ -90,12 +91,14 @@ foreach ($source in $sourceArtifacts) {
     }
     Copy-Item -LiteralPath $source.Path -Destination $destination
     $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant()
-    $sizeMb = [math]::Round((Get-Item -LiteralPath $destination).Length / 1MB, 1)
+    $bytes = [int64] (Get-Item -LiteralPath $destination).Length
+    $sizeMb = [math]::Round($bytes / 1MB, 1)
     $artifacts += [pscustomobject]@{
         id = $source.Id
         label = $source.Label
         file = "downloads/releases/$Version/$destinationName"
         sizeLabel = "$sizeMb MB"
+        bytes = $bytes
         sha256 = $hash
         signed = $releaseSigned
     }
@@ -108,7 +111,7 @@ $artifacts |
 $release = [pscustomobject]@{
     version = $Version
     channel = $Channel
-    releasedAt = (Get-Date).ToUniversalTime().ToString('o')
+    releasedAt = $PublishedAt.ToUniversalTime().ToString('o')
     published = $true
     signed = $releaseSigned
     title = $Title
@@ -128,6 +131,7 @@ $remaining = @($catalog.releases | Where-Object version -ne $Version)
 $catalog.releases = @($release) + $remaining
 
 $setup = $artifacts | Where-Object id -eq 'setup-x64' | Select-Object -First 1
+$zip = $artifacts | Where-Object id -eq 'zip-x64' | Select-Object -First 1
 $historyCandidates = @($catalog.releases | Where-Object published)
 if ($Channel -eq 'stable') {
     $historyCandidates = @($historyCandidates | Where-Object { [string]::IsNullOrWhiteSpace([string]$_.channel) -or [string]$_.channel -eq 'stable' })
@@ -155,6 +159,11 @@ $feed = [ordered]@{
     notes = $Notes
     notesEn = $NotesEn
     downloadUrl = "$BaseUrl/download.php?version=$Version&artifact=setup-x64"
+    portable = [ordered]@{
+        downloadUrl = "$BaseUrl/download.php?version=$Version&artifact=zip-x64"
+        sha256 = $zip.sha256
+        packageBytes = $zip.bytes
+    }
     releaseNotesUrl = "$BaseUrl/updates.php"
     publishedAt = $release.releasedAt
     channel = $Channel
@@ -167,7 +176,9 @@ $feed = [ordered]@{
     components = @($release.components)
     history = $history
 }
-if ($previous -and $previousSetup -and $previousSetup.sha256) {
+# In-app rollback requires Authenticode. Unsigned releases remain in the manual download archive.
+if ($previous -and $previousSetup -and $previousSetup.sha256 -and
+    $previousSetup.PSObject.Properties['signed'] -and $previousSetup.signed -eq $true) {
     $feed.rollbackVersion = $previous.version
     $feed.rollbackUrl = "$BaseUrl/download.php?version=$($previous.version)&artifact=setup-x64"
     $feed.rollbackSha256 = $previousSetup.sha256

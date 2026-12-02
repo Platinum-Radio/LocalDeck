@@ -19,7 +19,7 @@
 <p align="center">
   <img alt="Windows 11; Windows 10 compatibility" src="https://img.shields.io/badge/Windows-11%20%7C%2010%20compatibility-1677ff?style=flat-square&logo=windows11&logoColor=white">
   <img alt="PHP 8.2 through 8.6" src="https://img.shields.io/badge/PHP-8.2%E2%80%938.6-777bb4?style=flat-square&logo=php&logoColor=white">
-  <img alt="LocalDeck 1.2.0" src="https://img.shields.io/badge/release-1.2.0-22c55e?style=flat-square">
+  <img alt="LocalDeck 1.2.1" src="https://img.shields.io/badge/release-1.2.1-22c55e?style=flat-square">
   <img alt="Offline-first" src="https://img.shields.io/badge/runtime-offline--first-18bfe8?style=flat-square">
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-2ea44f?style=flat-square"></a>
 </p>
@@ -71,7 +71,7 @@ Closing the main window can minimize LocalDeck to the Windows notification area,
 
 ## Quick start
 
-1. Open the [LocalDeck download page](https://localdeck.nl/downloads.php?lang=en).
+1. Open the [LocalDeck download page](https://localdeck.nl/downloads.php?lang=en) or the [official GitHub releases](https://github.com/Platinum-Radio/LocalDeck/releases/latest).
 2. Choose the **EXE installer** or the **ZIP extract-only package**.
 3. Start LocalDeck and select app mode or Windows service mode.
 4. Select **Start all** or start only the services your project needs.
@@ -102,7 +102,9 @@ LocalDeck for Windows is published in two formats:
 | **EXE installer** | You want the standard Windows installation wizard, shortcuts, and an installed application. |
 | **ZIP extract-only** | You want to extract LocalDeck into a folder of your choice and run `LocalDeck.exe` directly. |
 
-The newest release is always shown first, while older versions remain available from the [release archive](https://localdeck.nl/downloads.php?lang=en).
+Version [1.2.1](https://github.com/Platinum-Radio/LocalDeck/releases/tag/v1.2.1) fixes Apache startup when the managed listening port differs from the dashboard setting. The Update Center can use GitHub when the official feed is unavailable, while preserving SHA-256 verification. Folder installations offer a ZIP without overwriting the running installation.
+
+The newest release is shown first. Older versions remain available from the [release archive](https://localdeck.nl/downloads.php?lang=en) or [GitHub](https://github.com/Platinum-Radio/LocalDeck/releases).
 
 For a concise, human-readable overview of every notable change, see [Latest updates](UPDATES.md).
 

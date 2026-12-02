@@ -170,7 +170,7 @@ export default function Shell() {
       </main>
       {projectModal ? <ProjectPopup state={state} action={action} close={() => setProjectModal(false)} /> : null}
       {palette ? <CommandPalette state={state} navigate={next => {setPage(next); setPalette(false);}} action={action} openProject={() => {setProjectModal(true); setPalette(false);}} close={() => setPalette(false)} /> : null}
-      <UpdatePopup update={state.update} language={state.settings.language} action={action} /><FirstRunPopup state={state} action={action} />
+      <UpdatePopup update={state.update} settings={state.settings} action={action} /><FirstRunPopup state={state} action={action} />
       {notice ? <div className={`actionToast ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'} aria-live="polite"><div className="actionToastIcon"><NoticeIcon /></div><div><b>{notice.title}</b><p>{notice.message}</p></div><button aria-label="Melding sluiten" onClick={() => setNotice(null)}><X /></button><span className="actionToastTimer" /></div> : null}
     </div>
   );

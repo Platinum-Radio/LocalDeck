@@ -1,0 +1,29 @@
+{
+  "release": {
+    "version": "1.2.1",
+    "channel": "stable",
+    "title": "LocalDeck 1.2.1",
+    "titleEn": "LocalDeck 1.2.1",
+    "publishedAt": "2026-12-02T00:00:00+01:00",
+    "notes": "Apache gebruikt weer de ingestelde poort. De updatecontrole kan bij uitval van LocalDeck.nl terugvallen op de officiële GitHub-releases.",
+    "notesEn": "Apache uses the configured port again. If LocalDeck.nl is unavailable, the updater can check the official GitHub releases.",
+    "changes": [
+      "LocalDeck herstelt een afwijkende, door LocalDeck beheerde Apache-luisterpoort zonder eigen adres- en protocolregels te vervangen.",
+      "Stabiele en bèta-updates hebben een aparte GitHub-reservebron. Een eigen updatefeed blijft uitsluitend de gekozen bron gebruiken.",
+      "De mapversie biedt een gecontroleerd ZIP-bestand aan in plaats van een installer. Downloads worden op SHA-256 gecontroleerd en je werkmap wordt niet automatisch overschreven.",
+      "Het sluiten van de updatemelding wist het resultaat niet meer. Het Updatecentrum laat zien wanneer GitHub is gebruikt."
+    ],
+    "changesEn": [
+      "LocalDeck repairs a mismatched managed Apache listening port without replacing custom address or protocol directives.",
+      "Stable and beta updates have separate GitHub fallbacks. Custom feeds continue to use only the configured source.",
+      "Folder installations offer a verified ZIP instead of an installer. Downloads are SHA-256 checked, and your workspace is not overwritten automatically.",
+      "Closing the update notification preserves the result. The Update Center indicates when GitHub was used."
+    ]
+  },
+  "runtimeChanged": false,
+  "updateStrategy": "full",
+  "components": [
+    {"id": "apache-control", "name": "Apache configuration", "currentVersion": "1.2.0", "targetVersion": "1.2.1", "status": "updated"},
+    {"id": "update-center", "name": "LocalDeck Update Center", "currentVersion": "1.2.0", "targetVersion": "1.2.1", "status": "updated"}
+  ]
+}

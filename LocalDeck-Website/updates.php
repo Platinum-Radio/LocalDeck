@@ -20,7 +20,7 @@ require __DIR__ . '/inc/header.php';
             <p><?= e(t('LocalDeck toont beschikbare versies, veranderingen, veilige downloads en herstelmogelijkheden nu rechtstreeks in het programma. Deze pagina en de updatefeeds gebruiken dezelfde releasebron.', 'LocalDeck now shows available versions, changes, safe downloads, and recovery options directly inside the application. This page and the update feeds use the same release source.')) ?></p>
             <div class="updates-actions">
                 <a class="button primary" href="<?= e(with_language('downloads.php')) ?>"><?= e(t('Downloads bekijken', 'View downloads')) ?></a>
-                <a class="button secondary" href="downloads/beta.json" target="_blank" rel="noopener"><?= e(t('Bètafeed bekijken', 'View beta feed')) ?> ↗</a>
+                <a class="button secondary" href="<?= e(LOCALDECK_GITHUB_URL . '/releases') ?>"><?= e(t('Releases op GitHub', 'Releases on GitHub')) ?></a>
             </div>
         </div>
         <aside class="update-version-panel">
@@ -34,7 +34,7 @@ require __DIR__ . '/inc/header.php';
 
 <?php if ($latestComponents !== []): ?>
 <section class="section shell release-component-overview">
-    <div class="section-heading"><span class="eyebrow"><i></i><?= e(t('ONDERDELEN VAN DEZE RELEASE', 'COMPONENTS IN THIS RELEASE')) ?></span><h2><?= e(t('Precies zichtbaar wat 1.2.0 bijwerkt.', 'See exactly what 1.2.0 updates.')) ?></h2><p><?= e(t('De desktop-app en serverruntime worden afzonderlijk beoordeeld. Je ziet vooraf welke app-onderdelen wijzigen en of de ingebouwde PHP-omgeving opnieuw is opgebouwd.', 'The desktop app and server runtime are assessed separately. You can see which app components change and whether the bundled PHP environment was rebuilt.')) ?></p></div>
+    <div class="section-heading"><span class="eyebrow"><i></i><?= e(t('ONDERDELEN VAN DEZE RELEASE', 'COMPONENTS IN THIS RELEASE')) ?></span><h2><?= e(sprintf(t('Wat verandert er in %s?', 'What changed in %s?'), $latestVersion)) ?></h2><p><?= e(t('Hier zie je welke app-onderdelen wijzigen en of de ingebouwde serverruntime is bijgewerkt.', 'See which parts of the desktop app changed and whether the bundled server runtime was updated.')) ?></p></div>
     <div class="release-component-strip">
         <?php foreach ($latestComponents as $component): ?>
             <article><span><?= e(($component['status'] ?? '') === 'added' ? '+' : (($component['status'] ?? '') === 'unchanged' ? '✓' : '↑')) ?></span><div><b><?= e((string) ($component['name'] ?? 'Onderdeel')) ?></b><small><?php if (!empty($component['currentVersion']) && $component['currentVersion'] !== ($component['targetVersion'] ?? '')): ?><?= e((string) $component['currentVersion']) ?> → <?php endif; ?><?= e((string) ($component['targetVersion'] ?? '')) ?></small></div></article>
@@ -45,12 +45,12 @@ require __DIR__ . '/inc/header.php';
 <?php endif; ?>
 
 <section class="section shell update-system-overview">
-    <div class="section-heading"><span class="eyebrow"><i></i><?= e(t('HOE HET WERKT', 'HOW IT WORKS')) ?></span><h2><?= e(t('Controleren, begrijpen en veilig bijwerken.', 'Check, understand, and update safely.')) ?></h2><p><?= e(t('Het Updatecentrum in LocalDeck blijft accountloos en gebruikt alleen de gekozen HTTPS-updatefeed.', 'The LocalDeck Update Center remains account-free and only uses the selected HTTPS update feed.')) ?></p></div>
+    <div class="section-heading"><span class="eyebrow"><i></i><?= e(t('HOE HET WERKT', 'HOW IT WORKS')) ?></span><h2><?= e(t('Controleren, begrijpen en veilig bijwerken.', 'Check, understand, and update safely.')) ?></h2><p><?= e(t('Vanaf 1.2.1 controleert LocalDeck eerst de officiële updatefeed. Is die niet bereikbaar, dan controleert het programma hetzelfde kanaal op GitHub Releases. Een eigen updatefeed blijft altijd je eigen bron. Je hebt geen account nodig.', 'From 1.2.1, LocalDeck checks the official update feed first. If it is unavailable, the app checks the same channel on GitHub Releases. Custom feeds are never replaced. No account is needed.')) ?></p></div>
     <div class="updates-summary-grid update-system-grid">
         <article><span>01</span><h3><?= e(t('Zichtbaar in de app', 'Visible in the app')) ?></h3><p><?= e(t('Een vaste optie Updates toont de huidige versie, beschikbare versie, kanaal, controletijd en volledige versiegeschiedenis.', 'A dedicated Updates option shows the current release, available release, channel, check time, and complete version history.')) ?></p></article>
         <article><span>02</span><h3><?= e(t('Duidelijke wijzigingen', 'Clear changes')) ?></h3><p><?= e(t('Iedere release bevat Nederlandse en Engelse release notes en een overzicht van de belangrijkste verbeteringen.', 'Every release contains Dutch and English release notes plus a summary of the most important improvements.')) ?></p></article>
         <article><span>03</span><h3><?= e(t('Veilig gecontroleerd', 'Safely verified')) ?></h3><p><?= e(t('Downloads worden via HTTPS opgehaald en vóór gebruik gecontroleerd met SHA-256 en, zodra beschikbaar, Authenticode.', 'Downloads use HTTPS and are verified with SHA-256 and, when available, Authenticode before use.')) ?></p></article>
-        <article><span>04</span><h3><?= e(t('Herstel vóór update', 'Recovery before update')) ?></h3><p><?= e(t('Bij atomische updates maakt LocalDeck eerst een volledig werkruimteherstelpunt en actuele databaseback-ups.', 'For atomic updates, LocalDeck first creates a complete workspace restore point and current database backups.')) ?></p></article>
+        <article><span>04</span><h3><?= e(t('EXE of ZIP', 'EXE or ZIP')) ?></h3><p><?= e(t('De installatieversie kan vóór een update een herstelpunt maken. Gebruik je de uitgepakte map, dan downloadt 1.2.1 een gecontroleerde ZIP en laat je bestaande map intact.', 'The installed app can create a restore point before an update. If you use an extracted folder, 1.2.1 downloads a verified ZIP and leaves your existing folder intact.')) ?></p></article>
     </div>
     <div class="update-feed-links">
         <div><b><?= e(t('Stabiel kanaal', 'Stable channel')) ?></b><code>https://localdeck.nl/downloads/windows.json</code></div>
@@ -67,7 +67,7 @@ require __DIR__ . '/inc/header.php';
                 <article class="update-history-card<?= $index === 0 ? ' featured-release' : '' ?>" id="version-<?= e((string) ($release['version'] ?? '')) ?>">
                     <div class="website-update-version"><span><?= e((string) ($release['version'] ?? '')) ?></span><small><?= e(strtoupper((string) ($release['channel'] ?? 'stable'))) ?></small></div>
                     <div class="website-update-content">
-                        <div class="website-update-heading"><div><h3><?= e(release_text($release, 'title')) ?></h3><time><?= e(format_release_date($release['releasedAt'] ?? null)) ?></time></div><a class="button secondary" href="<?= e(with_language('downloads.php')) ?>#older-releases"><?= e(t('Downloads', 'Downloads')) ?></a></div>
+                        <div class="website-update-heading"><div><h3><?= e(release_text($release, 'title')) ?></h3><time><?= e(format_release_date($release['releasedAt'] ?? null)) ?></time></div><a class="button secondary" href="<?= e(with_language('downloads.php') . '#' . release_download_anchor($release)) ?>"><?= e(t('Downloads', 'Downloads')) ?></a></div>
                         <p><?= e(release_text($release, 'notes')) ?></p>
                         <?php if ($changes !== []): ?><ul><?php foreach ($changes as $change): ?><li><span>✓</span><?= e($change) ?></li><?php endforeach; ?></ul><?php endif; ?>
                     </div>

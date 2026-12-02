@@ -7,13 +7,9 @@ $latest = $releases[0] ?? ['version' => '1.0.0', 'published' => false, 'artifact
 $olderReleases = array_slice($releases, 1);
 $latestIsPrerelease = ($latest['channel'] ?? 'stable') !== 'stable';
 $artifactPresentation = [
-    'setup-x64' => [t('LocalDeck installeren — EXE', 'Install LocalDeck — EXE'), t('Start het EXE-bestand en doorloop de Windows-installatiewizard.', 'Run the EXE file and follow the Windows installation wizard.'), '↓', 'EXE · INSTALLEREN'],
-    'zip-x64' => [t('Zonder installatie — ZIP uitpakken', 'No installation — extract ZIP'), t('Pak het ZIP-bestand uit in een map naar keuze en start daarna LocalDeck.exe.', 'Extract the ZIP file to any folder and then start LocalDeck.exe.'), '◇', 'ZIP · UITPAKKEN'],
+    'setup-x64' => [t('LocalDeck installeren — EXE', 'Install LocalDeck — EXE'), t('Start het EXE-bestand en doorloop de Windows-installatiewizard.', 'Run the EXE file and follow the Windows installation wizard.'), '↓', t('EXE · INSTALLEREN', 'EXE · INSTALL')],
+    'zip-x64' => [t('Zonder installatie — ZIP uitpakken', 'No installation — extract ZIP'), t('Pak het ZIP-bestand uit in een map naar keuze en start daarna LocalDeck.exe.', 'Extract the ZIP file to any folder and then start LocalDeck.exe.'), '◇', t('ZIP · UITPAKKEN', 'ZIP · EXTRACT')],
 ];
-$releaseAnchor = static function (array $release): string {
-    $version = strtolower((string) ($release['version'] ?? 'onbekend'));
-    return 'release-' . trim((string) preg_replace('/[^a-z0-9]+/i', '-', $version), '-');
-};
 
 $pageKey = 'downloads';
 $pageTitle = 'LocalDeck Downloads — Windows';
@@ -31,7 +27,7 @@ require __DIR__ . '/inc/header.php';
             <div class="version-picker-heading"><span><?= e(t('KIES JE VERSIE', 'CHOOSE YOUR VERSION')) ?></span><small><?= e((string) count($releases)) ?> <?= e(t('versies beschikbaar', 'versions available')) ?></small></div>
             <?php foreach ($releases as $index => $release): ?>
                 <?php $channel = (string) ($release['channel'] ?? 'stable'); ?>
-                <a class="version-choice<?= $index === 0 ? ' current' : '' ?>" href="#<?= e($releaseAnchor($release)) ?>">
+                <a class="version-choice<?= $index === 0 ? ' current' : '' ?>" href="#<?= e(release_download_anchor($release)) ?>">
                     <span class="version-choice-copy"><small><?= e($channel === 'stable' ? t('STABIELE VERSIE', 'STABLE VERSION') : t('TESTVERSIE', 'TEST VERSION')) ?></small><strong><?= e((string) ($release['version'] ?? '—')) ?></strong></span>
                     <span class="version-choice-format">EXE + ZIP <i aria-hidden="true">↓</i></span>
                 </a>
@@ -40,7 +36,7 @@ require __DIR__ . '/inc/header.php';
     </div>
 </section>
 
-<section class="section shell" id="<?= e($releaseAnchor($latest)) ?>">
+<section class="section shell" id="<?= e(release_download_anchor($latest)) ?>">
     <?php $totalDownloads = (int) (download_statistics()['total'] ?? 0); ?>
     <div class="download-summary<?= $totalDownloads === 0 ? ' new-release' : '' ?>">
         <?php if ($totalDownloads > 0): ?><div><span class="download-stat"><b><?= e((string) download_count((string) $latest['version'])) ?></b><?= e(t('gestarte downloads van deze versie', 'downloads initiated for this version')) ?></span><span class="download-stat"><b><?= e((string) $totalDownloads) ?></b><?= e(t('gestarte downloads in totaal', 'downloads initiated in total')) ?></span></div><?php else: ?><div class="new-release-label"><span>✦</span><b><?= e(t('Nieuwe publieke release', 'New public release')) ?></b></div><?php endif; ?>
@@ -125,7 +121,7 @@ require __DIR__ . '/inc/header.php';
                     $artifacts = array_values(array_filter($release['artifacts'] ?? [], 'is_array'));
                     $availableCount = count(array_filter($artifacts, static fn(array $artifact): bool => release_artifact_is_available($release, $artifact)));
                     ?>
-                    <details class="archive-release" id="<?= e($releaseAnchor($release)) ?>" open>
+                    <details class="archive-release" id="<?= e(release_download_anchor($release)) ?>" open>
                         <summary>
                             <span class="archive-chevron" aria-hidden="true">›</span>
                             <span class="archive-version"><b>LocalDeck <?= e($version) ?></b><small><?= e(format_release_date($release['releasedAt'] ?? null)) ?></small></span>
@@ -143,7 +139,7 @@ require __DIR__ . '/inc/header.php';
                                         <?php
                                         $artifactId = (string) ($artifact['id'] ?? '');
                                         $ready = $artifactId !== '' && release_artifact_is_available($release, $artifact);
-                                        $label = (string) ($artifact['label'] ?? ($artifactPresentation[$artifactId][0] ?? $artifactId));
+                                        $label = (string) ($artifactPresentation[$artifactId][0] ?? $artifact['label'] ?? $artifactId);
                                         ?>
                                         <article class="archive-artifact">
                                             <div>

@@ -132,6 +132,12 @@ function find_release_artifact(array $release, string $artifactId): ?array
     return null;
 }
 
+function release_download_anchor(array $release): string
+{
+    $version = strtolower((string) ($release['version'] ?? 'onbekend'));
+    return 'release-' . trim((string) preg_replace('/[^a-z0-9]+/', '-', $version), '-');
+}
+
 function published_releases(): array
 {
     return array_values(array_filter(

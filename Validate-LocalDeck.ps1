@@ -57,6 +57,8 @@ try{
   Write-Host '[controle] Runtimepakketten bevatten alleen uitvoerbare Windows-onderdelen' -ForegroundColor Green
 
   $packageConfig=Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw|ConvertFrom-Json
+  $releaseInfo=Get-Content -LiteralPath (Join-Path $root 'electron\release-info.json') -Raw -Encoding UTF8|ConvertFrom-Json
+  if($releaseInfo.release.version-ne$packageConfig.version-or!$releaseInfo.release.changes.Count-or!$releaseInfo.release.changesEn.Count){throw 'Versie of tweetalige releasenotities ontbreken of wijken af van package.json.'}
   $productionDependencies=@($packageConfig.dependencies.PSObject.Properties.Name|Sort-Object)
   if(($productionDependencies-join',')-ne'qrcode,yaml'){throw "Onverwachte productie-afhankelijkheden worden in de app verpakt: $($productionDependencies-join', ')"}
   $electronLanguages=@($packageConfig.build.electronLanguages|Sort-Object)

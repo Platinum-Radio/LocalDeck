@@ -22,6 +22,8 @@ $node=Join-Path $root 'tools\node\node.exe';if(!(Test-Path -LiteralPath $node)){
 $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw|ConvertFrom-Json).version
 if($version-notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$'){throw "Ongeldig versienummer: $version"}
 $releaseChannel=if($version-match '-'){'beta'}else{'stable'}
+$releaseInfo=Get-Content -LiteralPath (Join-Path $root 'electron\release-info.json') -Raw -Encoding UTF8|ConvertFrom-Json
+if($releaseInfo.release.version-ne$version-or$releaseInfo.release.channel-ne$releaseChannel){throw 'Versie of kanaal van de releasenotities komt niet overeen met package.json.'}
 $downloads=Join-Path $root 'downloads';$published=Join-Path $downloads $version
 if(Test-Path -LiteralPath $published){throw "Release $version bestaat al. Verhoog eerst de versie; bestaande downloads worden nooit overschreven."}
 $buildId="$version-$(Get-Date -Format 'yyyyMMdd-HHmmss')";$work=Join-Path $root ".release-work\$buildId";$stage=Join-Path $work 'stage';$release=Join-Path $work 'release';$candidate=Join-Path $work 'candidate';$nativeRuntime=Join-Path $work 'native-runtime'
@@ -71,27 +73,40 @@ try{
   if(!(Test-Path -LiteralPath $setup)){throw 'De definitieve Windows-installatie ontbreekt.'}
   $signature=Get-AuthenticodeSignature -LiteralPath $setup;if($AllowUnsigned){if($signature.Status-ne'NotSigned'){throw "Onverwachte handtekeningstatus voor ${setup}: $($signature.Status)"}}elseif($signature.Status-ne'Valid'-or$signature.SignerCertificate.Subject-notlike"*$Publisher*"){throw "Ongeldige Authenticode-handtekening: $setup"}
 
-  $shot=Join-Path $work 'folder-smoke.png';$profile=Join-Path $work 'folder-profile'
-  $folderProcess=Start-Process -FilePath $appExe -ArgumentList "--user-data-dir=`"$profile`"","--localdeck-screenshot=`"$shot`"","--localdeck-screenshot-delay=1600" -WindowStyle Hidden -PassThru -Wait
-  if($folderProcess.ExitCode-ne0-or!(Test-Path -LiteralPath $shot)){throw 'De eindtest van de uitpakbare map is mislukt.'}
-
   Copy-Item -LiteralPath $setup -Destination (Join-Path $candidate $setupName)
   $zipStage=Join-Path $work 'zip-stage';New-Item -ItemType Directory -Path $zipStage -Force|Out-Null
-  Copy-Item -LiteralPath $unpacked -Destination (Join-Path $zipStage $folderName) -Recurse
+  $zipRoot=Join-Path $zipStage $folderName
+  if(Test-Path -LiteralPath (Join-Path $unpacked 'localdeck-folder.json')){throw 'De installerversie mag geen mapmodusmarkering bevatten.'}
+  Copy-Item -LiteralPath $unpacked -Destination $zipRoot -Recurse
+  foreach($privateName in @('runtime','data','websites')){if(Test-Path -LiteralPath (Join-Path $zipRoot $privateName)){throw "Onverwachte runtime- of gebruikersmap in de schone kandidaat: $privateName"}}
+  [ordered]@{schemaVersion=1;mode='folder';runtimeDirectory='runtime';projectsDirectory='websites'}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $zipRoot 'localdeck-folder.json') -Encoding ascii
+  New-Item -ItemType Directory -Path (Join-Path $zipRoot 'websites')|Out-Null
+  Copy-Item -LiteralPath (Join-Path $root 'docs\ZIP-QUICKSTART.txt') -Destination (Join-Path $zipRoot 'LEESMIJ-README.txt')
   & tar.exe -a -cf (Join-Path $candidate $zipName) -C $zipStage $folderName
   if($LASTEXITCODE-ne0){throw 'De uitpakbare Windows-ZIP kon niet worden gemaakt.'}
+  $zipEntries=@(& tar.exe -tf (Join-Path $candidate $zipName)|ForEach-Object{$_.Replace('\','/')})
+  if($LASTEXITCODE-ne0-or$zipEntries-notcontains"$folderName/localdeck-folder.json"-or$zipEntries-notcontains"$folderName/websites/"){throw 'De distributie-ZIP mist de markering voor mapmodus of de websites-map.'}
+  if($zipEntries-match("^"+[regex]::Escape($folderName)+"/(?:runtime/|data/|websites/.+|.*(?:^|/)(?:web-control-token\.txt|state\.json|secrets\.json|private-key\.pem)$)")){throw 'De distributie-ZIP bevat lokale gebruikersgegevens.'}
+
+  # Test the ZIP layout only after sealing the archive: first-run data and keys must never be shipped.
+  $shot=Join-Path $work 'folder-smoke.png'
+  $folderProcess=Start-Process -FilePath (Join-Path $zipRoot 'LocalDeck.exe') -WorkingDirectory $zipRoot -ArgumentList "--localdeck-screenshot=`"$shot`"","--localdeck-screenshot-delay=1600" -WindowStyle Hidden -PassThru
+  if(!$folderProcess.WaitForExit(45000)){Stop-Process -Id $folderProcess.Id -ErrorAction SilentlyContinue;throw 'De eindtest van de uitpakbare map liep vast.'}
+  if($folderProcess.ExitCode-ne0-or!(Test-Path -LiteralPath $shot)){throw 'De eindtest van de uitpakbare map is mislukt.'}
+  $folderSettings=(Get-Content -LiteralPath (Join-Path $zipRoot 'runtime\state.json') -Raw -Encoding UTF8|ConvertFrom-Json).settings
+  if(!$folderSettings.folderMode-or$folderSettings.projectsDirectory-ne(Join-Path $zipRoot 'websites')){throw 'De ZIP opende niet als zelfstandige mapinstallatie.'}
 
   $runtimeManifest=Get-Content -LiteralPath (Join-Path $zipStage "$folderName\resources\installer\packages\offline-runtime.json") -Raw|ConvertFrom-Json
   if($runtimeManifest.packages.Count-ne14){throw 'De kandidaat bevat niet alle 14 runtimepakketten.'}
   foreach($package in $runtimeManifest.packages){$file=Join-Path $zipStage "$folderName\resources\installer\packages\$($package.name)";if((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash-ne$package.sha256){throw "Definitieve pakketcontrole mislukt voor $($package.name)"}}
   $setupHash=(Get-FileHash -LiteralPath (Join-Path $candidate $setupName) -Algorithm SHA256).Hash;$zipHash=(Get-FileHash -LiteralPath (Join-Path $candidate $zipName) -Algorithm SHA256).Hash;$publishedAt=(Get-Date).ToString('o')
   @("$($setupHash.ToLowerInvariant())  $setupName","$($zipHash.ToLowerInvariant())  $zipName")|Set-Content -LiteralPath (Join-Path $candidate 'SHA256SUMS.txt') -Encoding ascii
-  $releaseNotesNl='LocalDeck 1.2.0 vernieuwt de desktopbasis, maakt updates volledig inzichtelijk en houdt de complete PHP-serverruntime offline beschikbaar.'
-  $releaseNotesEn='LocalDeck 1.2.0 refreshes the desktop foundation, makes updates fully transparent, and keeps the complete PHP server runtime available offline.'
-  $updateComponents=@([ordered]@{id='electron';name='Electron';currentVersion='33.4.11';targetVersion='45.4.1';status='updated'},[ordered]@{id='react';name='React';currentVersion='18.3.1';targetVersion='19.3.1';status='updated'},[ordered]@{id='vite';name='Vite';currentVersion='6.4.3';targetVersion='8.3.8';status='updated'},[ordered]@{id='typescript';name='TypeScript';currentVersion='5.9.3';targetVersion='7.0.2';status='updated'},[ordered]@{id='electron-builder';name='Electron Builder';currentVersion='25.1.8';targetVersion='26.18.0';status='updated'})
-  $feed=[ordered]@{schemaVersion=2;version=$version;channel=$releaseChannel;title="LocalDeck $version is beschikbaar";titleEn="LocalDeck $version is available";notes=$releaseNotesNl;notesEn=$releaseNotesEn;downloadUrl="$DownloadBaseUrl/$setupName";releaseNotesUrl='https://localdeck.nl/updates.php';publishedAt=$publishedAt;sha256=$setupHash;signed=(-not $AllowUnsigned);publisher=$Publisher;packageBytes=(Get-Item -LiteralPath (Join-Path $candidate $setupName)).Length;runtimeChanged=$false;updateStrategy='component-aware';components=$updateComponents;history=@([ordered]@{version=$version;title="LocalDeck $version";titleEn="LocalDeck $version";notes=$releaseNotesNl;notesEn=$releaseNotesEn;changes=@('Moderne app-shell met Electron 45, React 19, Vite 8 en TypeScript 7.','Componentbewust Updatecentrum met pakketgrootte en runtime-impact.','Geen bekende kwetsbaarheden in de vastgezette afhankelijkheden.','Volledige offline serverruntime met PHP 8.2 tot en met 8.6.');changesEn=@('Modern app shell with Electron 45, React 19, Vite 8, and TypeScript 7.','Component-aware Update Center with package size and runtime impact.','No known vulnerabilities in the locked dependencies.','Complete offline server runtime with PHP 8.2 through 8.6.');publishedAt=$publishedAt;channel=$releaseChannel})}
+  $notes=$releaseInfo.release
+  $notes.publishedAt=$publishedAt
+  $portable=[ordered]@{downloadUrl="$DownloadBaseUrl/$zipName";sha256=$zipHash;packageBytes=(Get-Item -LiteralPath (Join-Path $candidate $zipName)).Length}
+  $feed=[ordered]@{schemaVersion=2;version=$version;channel=$releaseChannel;title=$notes.title;titleEn=$notes.titleEn;notes=$notes.notes;notesEn=$notes.notesEn;downloadUrl="$DownloadBaseUrl/$setupName";releaseNotesUrl='https://localdeck.nl/updates.php';publishedAt=$publishedAt;sha256=$setupHash;signed=(-not $AllowUnsigned);publisher=$Publisher;packageBytes=(Get-Item -LiteralPath (Join-Path $candidate $setupName)).Length;portable=$portable;runtimeChanged=$releaseInfo.runtimeChanged;updateStrategy=$releaseInfo.updateStrategy;components=@($releaseInfo.components);history=@($notes)}
   $previous=Get-ChildItem -LiteralPath $downloads -Directory -ErrorAction SilentlyContinue|Where-Object{$_.Name-ne$version-and$_.Name-match'^\d+\.\d+\.\d+$'}|Sort-Object{[version]$_.Name}|Select-Object -Last 1
-  if(!$AllowUnsigned-and$previous){$previousSetup=Get-ChildItem -LiteralPath $previous.FullName -Filter 'LocalDeck-*-Windows-Setup-x64.exe'|Select-Object -First 1;if($previousSetup){$feed.rollbackVersion=$previous.Name;$feed.rollbackUrl="$DownloadBaseUrl/$($previous.Name)/$($previousSetup.Name)";$feed.rollbackSha256=(Get-FileHash -LiteralPath $previousSetup.FullName -Algorithm SHA256).Hash}}
+  if(!$AllowUnsigned-and$previous){$previousSetup=Get-ChildItem -LiteralPath $previous.FullName -Filter 'LocalDeck-*-Windows-Setup-x64.exe'|Select-Object -First 1;if($previousSetup-and(Get-AuthenticodeSignature -LiteralPath $previousSetup.FullName).Status-eq'Valid'){$feed.rollbackVersion=$previous.Name;$feed.rollbackUrl=([uri]::new([uri]("$DownloadBaseUrl/"),"../$($previous.Name)/$($previousSetup.Name)")).AbsoluteUri;$feed.rollbackSha256=(Get-FileHash -LiteralPath $previousSetup.FullName -Algorithm SHA256).Hash}}
   $feed|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $candidate 'update-feed.json') -Encoding UTF8
   [ordered]@{version=$version;channel=$releaseChannel;publishedAt=$publishedAt;packages=14;validation='passed';signed=(-not $AllowUnsigned);publisher=$Publisher;warning=$(if($AllowUnsigned){'Windows SmartScreen of Smart App Control kan deze ongetekende bestanden blokkeren.'}else{$null});artifacts=@([ordered]@{type='installer-exe';file=$setupName;sha256=$setupHash},[ordered]@{type='folder-zip';file=$zipName;sha256=$zipHash});sourceCommit=(git -C $root rev-parse HEAD 2>$null);updateFeed='update-feed.json'}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $candidate 'release.json') -Encoding UTF8
 

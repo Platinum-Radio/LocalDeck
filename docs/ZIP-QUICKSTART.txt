@@ -1,0 +1,17 @@
+LocalDeck for Windows - ZIP
+
+Nederlands
+Pak de volledige ZIP uit in een eigen, beschrijfbare map. Open LocalDeck.exe.
+Gebruik bij de eerste start de ingebouwde runtime-installatie: de pakketten
+staan al in de ZIP. Maak en bewerk je projecten in de map websites.
+Bewaar localdeck-folder.json naast LocalDeck.exe: zo herkent de app de mapversie.
+Bij een upgrade: maak eerst een back-up, sluit LocalDeck volledig af en
+bewaar de mappen websites, runtime en data. Pak niet over actieve services uit.
+
+English
+Extract the entire ZIP into its own writable folder, then open LocalDeck.exe.
+On first launch, use the built-in runtime setup; its packages are already
+included. Create and edit projects in the websites folder.
+Keep localdeck-folder.json next to LocalDeck.exe to enable folder mode.
+When upgrading, back up first, quit LocalDeck completely and preserve
+websites, runtime and data. Do not extract over running services.

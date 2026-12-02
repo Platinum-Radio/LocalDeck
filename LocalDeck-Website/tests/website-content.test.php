@@ -19,7 +19,7 @@ assert_site(count(array_filter($published, static fn (array $release): bool => e
 $latest = latest_published_release();
 assert_site(($latest['version'] ?? '') === LOCALDECK_SITE_VERSION, 'De website- en releaseversie lopen niet gelijk.');
 if (version_compare((string) ($latest['version'] ?? '0.0.0'), '1.2.0', '>=')) {
-    assert_site(($latest['updateStrategy'] ?? '') === 'component-aware', 'De nieuwste release mist de componentbewuste updatestrategie.');
+    assert_site(in_array($latest['updateStrategy'] ?? '', ['full', 'application-only', 'component-aware'], true), 'De nieuwste release mist een geldige updatestrategie.');
     assert_site(isset($latest['runtimeChanged']) && is_bool($latest['runtimeChanged']), 'De nieuwste release mist een expliciete runtime-impact.');
     assert_site(!empty($latest['components']) && is_array($latest['components']), 'De nieuwste release mist componentinformatie.');
 }
@@ -42,6 +42,17 @@ assert_site(str_contains((string) $updatesPage, '$latestComponents'), 'De update
 assert_site(str_contains((string) $updatesPage, "t('Updatesysteem'"), 'De updatepagina is niet tweetalig ingericht.');
 $betaFeed = read_json_file(__DIR__ . '/../downloads/beta.json');
 $stableFeed = read_json_file(__DIR__ . '/../downloads/windows.json');
+if (version_compare((string) ($stableFeed['version'] ?? '0.0.0'), '1.2.1', '>=')) {
+    $stableRelease = latest_published_release_for_channel('stable');
+    assert_site($stableFeed['version'] === $stableRelease['version'], 'De stabiele website en feed verwijzen naar verschillende versies.');
+    foreach (['setup-x64' => $stableFeed, 'zip-x64' => $stableFeed['portable'] ?? []] as $id => $entry) {
+        $artifact = find_release_artifact($stableRelease, $id);
+        assert_site($artifact !== null && ($entry['sha256'] ?? '') === $artifact['sha256'], "SHA-256 komt niet overeen voor $id.");
+        assert_site(($entry['packageBytes'] ?? 0) > 0 && $entry['packageBytes'] === filesize(LOCALDECK_SITE_ROOT . '/' . $artifact['file']), "Pakketgrootte komt niet overeen voor $id.");
+        assert_site(($entry['downloadUrl'] ?? '') === 'https://localdeck.nl/download.php?version=' . rawurlencode($stableRelease['version']) . '&artifact=' . $id, "Onjuiste downloadlink voor $id.");
+    }
+    assert_site(($stableFeed['history'][0]['version'] ?? '') === $stableRelease['version'], 'De nieuwste stabiele versie staat niet bovenaan de geschiedenis.');
+}
 foreach ([$betaFeed, $stableFeed] as $feed) {
     assert_site(($feed['schemaVersion'] ?? 0) === 2, 'Een updatefeed gebruikt niet schema 2.');
     assert_site(!empty($feed['releaseNotesUrl']) && str_starts_with((string) $feed['releaseNotesUrl'], 'https://'), 'Een updatefeed mist de veilige release-noteslink.');
@@ -50,7 +61,7 @@ foreach ([$betaFeed, $stableFeed] as $feed) {
 }
 $downloadsPage = file_get_contents(__DIR__ . '/../downloads.php');
 assert_site($downloadsPage !== false && str_contains($downloadsPage, 'class="version-picker"'), 'De downloadpagina toont geen zichtbare versiekeuze.');
-assert_site(str_contains((string) $downloadsPage, 'id="<?= e($releaseAnchor($release)) ?>" open'), 'Gepubliceerde oudere versies zijn niet standaard zichtbaar.');
+assert_site(str_contains((string) $downloadsPage, 'id="<?= e(release_download_anchor($release)) ?>" open'), 'Gepubliceerde oudere versies zijn niet standaard zichtbaar.');
 assert_site(str_contains((string) $downloadsPage, 'EXE + ZIP'), 'De versiekeuze vermeldt de twee downloadvormen niet.');
 $header = file_get_contents(__DIR__ . '/../inc/header.php');
 assert_site($header !== false && str_contains($header, "filemtime(\$path)"), 'Gewijzigde website-assets krijgen geen automatische cacheverversing.');

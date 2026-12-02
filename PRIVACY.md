@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 18 August 2026
+Last updated: 2 December 2026
 
 LocalDeck is an offline-first development tool. It requires no LocalDeck account, license key, online activation, advertising identifier, or telemetry service. **Telemetry is not implemented** in the current release, even though a disabled interface setting is reserved for possible future functionality.
 
@@ -21,7 +21,8 @@ These items stay in the selected LocalDeck data and project directories. Workspa
 LocalDeck makes network requests only for documented functionality that is enabled or invoked by the user:
 
 - **Update check:** disabled by default and available as an opt-in setting. When enabled, LocalDeck requests the configured HTTPS JSON update feed. The request does not contain a LocalDeck account, installation identifier, project information, or telemetry payload. As with any web request, the hosting provider can receive ordinary connection data such as the public IP address and request headers. A manual check is also available.
-- **Update download:** starts only after user action and verifies the published SHA-256 value. Signed update enforcement can additionally verify Authenticode.
+- **Official GitHub update source:** from version 1.2.1, a check using an official LocalDeck feed can query GitHub's public release API if that feed is unreachable. Folder installations can also query the matching GitHub tag for the ZIP hash and download link. Custom update feeds do not trigger this fallback. No account, project information or installation identifier is sent to GitHub. GitHub receives ordinary connection data such as the IP address and HTTP headers.
+- **Update download:** starts only after user action and verifies the published SHA-256 value. Files provided by GitHub are delivered by GitHub's release download infrastructure. Signed update enforcement can additionally verify Authenticode.
 - **Git and package tools:** Git clone, Composer, npm, framework installers, and online templates contact the URL or registry chosen by the user and are governed by those services' privacy policies.
 - **External developer tools:** optional downloads for tools such as Git, Node.js, or an editor occur only after user action.
 - **SMTP relay:** LocalDeck sends mail outside the local Mailpit inbox only when the user configures and invokes an external SMTP server.
