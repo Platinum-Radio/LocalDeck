@@ -35,6 +35,8 @@ interface EaseProps {
 }
 
 interface ProjectWorkspaceProps extends EaseProps {
+  selectedId: string;
+  onSelect: (id:string)=>void;
   navigate: (page: EasePage) => void;
   openProject: () => void;
 }
@@ -58,8 +60,7 @@ function ProjectTool({icon: Icon, title, detail, actionLabel, onClick, tone = ''
   );
 }
 
-export function ProjectWorkspace({state, action, navigate, openProject}: ProjectWorkspaceProps) {
-  const [selectedId, setSelectedId] = useState(state.projects[0]?.id ?? '');
+export function ProjectWorkspace({state, action, navigate, openProject,selectedId,onSelect:setSelectedId}: ProjectWorkspaceProps) {
   const [branch, setBranch] = useState('test/nieuwe-versie');
   const [duration, setDuration] = useState(60);
   const selected = state.projects.find(project => project.id === selectedId) ?? state.projects[0];

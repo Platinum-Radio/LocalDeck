@@ -1,14 +1,57 @@
 import{describe,expect,it}from'vitest';
-import{existsSync,mkdtempSync,mkdirSync,readFileSync,writeFileSync}from'node:fs';
+import{existsSync,mkdtempSync,mkdirSync,readFileSync,realpathSync,writeFileSync}from'node:fs';
 import{tmpdir}from'node:os';
 import path from'node:path';
 import{createServer}from'node:net';
 import{RuntimeManager,phpPoolArgs}from'./runtime.js';
 
-const temporaryDirectory=(prefix='localdeck-project-')=>mkdtempSync(path.join(tmpdir(),prefix));
+// Windows may expose TEMP via a short 8.3 alias; use the same canonical paths as the desktop.
+const temporaryDirectory=(prefix='localdeck-project-')=>mkdtempSync(path.join(realpathSync.native(tmpdir()),prefix));
 const manager=()=>new RuntimeManager(temporaryDirectory('localdeck-test-'));
 
 describe('RuntimeManager',()=>{
+ it('deelt 80 en 443 in de lokale testmap met localhost als eerste TLS-host',async()=>{
+  const root=temporaryDirectory('localdeck-localhost-'),directory=path.join(root,'runtime'),sites=path.join(root,'websites');
+  const conf=path.join(directory,'apache','conf'),base=path.join(conf,'httpd-localdeck.conf'),vhosts=()=>readFileSync(path.join(conf,'localdeck-vhosts.conf'),'utf8');
+  const certs=path.join(directory,'certs');
+  for(const dir of [conf,certs,path.join(sites,'voorbeeld')])mkdirSync(dir,{recursive:true});
+  writeFileSync(path.join(root,'localdeck-test.json'),'{}');
+  writeFileSync(base,'Listen 80\r\nServerName localhost\r\n');
+  writeFileSync(path.join(sites,'voorbeeld','index.php'),'<?php');
+  writeFileSync(path.join(certs,'localdeck.pem'),'cert');
+  const runtime=new RuntimeManager(directory,{folderMode:true,projectsDirectory:sites,webRootDirectory:sites});
+  const project=runtime.snapshot().projects[0];
+  expect(project.profile?.isolated).toBe(false);
+  expect(vhosts()).not.toContain(':443');
+  const projectCerts=path.join(certs,'projects',project.id);
+  mkdirSync(projectCerts,{recursive:true});
+  for(const file of ['certificate.pem','private-key.pem'])writeFileSync(path.join(projectCerts,file),'fixture');
+  writeFileSync(path.join(certs,'localdeck-key.pem'),'fixture');
+  runtime.refreshProjectConfiguration();
+  const config=vhosts();
+  expect(readFileSync(base,'utf8')).toContain('Listen 127.0.0.1:80\nListen [::1]:80');
+  expect(config.match(/^Listen 127\.0\.0\.1:443$/gm)).toHaveLength(1);
+  expect(config.match(/^Listen \[::1\]:443$/gm)).toHaveLength(1);
+  expect(config.match(/<VirtualHost \*:443>/g)).toHaveLength(2);
+  expect(config.split('<VirtualHost *:443>')[1]).toContain('ServerName localhost');
+  expect(config.split('<VirtualHost *:443>')[2]).toContain('ServerName voorbeeld.localhost');
+  expect(config).not.toContain(':14080');
+  expect(config).toContain('http://127.0.0.1:8080/');
+  await expect(runtime.validateServicePort('php',443)).rejects.toThrow('HTTPS');
+  runtime.updateServicePort('phpmyadmin',18089);
+  expect(vhosts()).toContain('http://127.0.0.1:18089/');
+  runtime.updateServicePort('apache',18080);
+  expect(vhosts()).toContain('Listen 127.0.0.1:18443');
+  expect(vhosts()).toContain('<VirtualHost *:18443>');
+  expect(vhosts()).not.toContain('Listen 127.0.0.1:443');
+  expect(vhosts()).toContain('<LocationMatch');
+  await expect(runtime.validateServicePort('php',18443)).rejects.toThrow('HTTPS');
+  expect(readFileSync(base,'utf8')).toContain('Listen 127.0.0.1:18080\nListen [::1]:18080');
+  runtime.updateServicePort('apache',80);
+  expect(readFileSync(base,'utf8')).toContain('Listen 127.0.0.1:80\nListen [::1]:80');
+  const added=temporaryDirectory('localdeck-new-');
+  expect(runtime.addProject({path:added,name:'nieuw',domain:'nieuw.localhost',phpVersion:'8.5',secure:true}).projects.at(-1)?.profile?.isolated).toBe(false);
+ });
  it('isoleert Windows OPcache per PHP-map, ongeacht hoofdletters en poort',()=>{
   const first=phpPoolArgs('C:/Local Deck/runtime/php',29000),same=phpPoolArgs('c:/LOCAL DECK/runtime/php',29010),other=phpPoolArgs('D:/Local Deck/runtime/php',29000);
   expect(first).toEqual(['-d',expect.stringMatching(/^opcache\.cache_id=LocalDeck-[a-f0-9]{24}$/),'-b','127.0.0.1:29000']);
@@ -21,11 +64,11 @@ describe('RuntimeManager',()=>{
   writeFileSync(base,'Listen 18080\r\n'+extra+'ServerName localhost\r\n');
   const runtime=new RuntimeManager(directory,{folderMode:true});
   expect(runtime.snapshot().services.find(item=>item.id==='apache')?.port).toBe(80);
-  expect(readFileSync(base,'utf8')).toContain('Listen 80\r\n'+extra);
+  expect(readFileSync(base,'utf8')).toContain('Listen 127.0.0.1:80\nListen [::1]:80\r\n'+extra);
   expect(readFileSync(vhosts,'utf8')).toContain('<VirtualHost *:80>');
-  writeFileSync(base,readFileSync(base,'utf8').replace('Listen 80\r\n','Listen 18080\r\n'));
+  writeFileSync(base,readFileSync(base,'utf8').replace('Listen 127.0.0.1:80\nListen [::1]:80','Listen 127.0.0.1:18080\nListen [::1]:18080'));
   await runtime.repairRuntime();
-  expect(readFileSync(base,'utf8')).toContain('Listen 80\r\n'+extra);
+  expect(readFileSync(base,'utf8')).toContain('Listen 127.0.0.1:80\nListen [::1]:80\r\n'+extra);
   expect(readFileSync(vhosts,'utf8')).toContain('<VirtualHost *:80>');
  });
  it('laat een aangepaste Apache-bindingsconfiguratie ongemoeid bij meerdere kandidaten of een bestaande binding op de goede poort',()=>{
@@ -57,7 +100,7 @@ describe('RuntimeManager',()=>{
  it('configureert phpMyAdmin voor automatische lokale aanmelding zonder wachtwoord in het bestand',()=>{const directory=temporaryDirectory('localdeck-pma-'),phpMyAdmin=path.join(directory,'phpmyadmin');mkdirSync(phpMyAdmin,{recursive:true});writeFileSync(path.join(phpMyAdmin,'index.php'),'<?php');writeFileSync(path.join(directory,'secrets.json'),JSON.stringify({mysqlRoot:'zeer-geheim'}));new RuntimeManager(directory);const config=readFileSync(path.join(phpMyAdmin,'config.inc.php'),'utf8');expect(config).toContain("['auth_type']='config'");expect(config).toContain("getenv('LOCALDECK_MYSQL_PASSWORD')");expect(config).not.toContain('zeer-geheim')});
  it('gebruikt in mapmodus de lokale websites-map en ontdekt PHP-websites automatisch',()=>{const root=temporaryDirectory('localdeck-folder-'),runtimeDirectory=path.join(root,'runtime'),projectsDirectory=path.join(root,'websites'),website=path.join(projectsDirectory,'mijn-site');mkdirSync(path.join(runtimeDirectory,'apache','conf'),{recursive:true});mkdirSync(website,{recursive:true});writeFileSync(path.join(runtimeDirectory,'apache','conf','httpd-localdeck.conf'),'ServerName localhost\r\n');writeFileSync(path.join(website,'index.php'),'<?php echo "mapmodus";');const runtime=new RuntimeManager(runtimeDirectory,{projectsDirectory,webRootDirectory:projectsDirectory,folderMode:true});const state=runtime.snapshot();expect(state.settings.folderMode).toBe(true);expect(state.settings.projectsDirectory).toBe(path.resolve(projectsDirectory));expect(state.projects[0].path).toBe(path.resolve(website));expect(state.projects[0].domain).toBe('mijn-site.localhost');expect(readFileSync(path.join(runtimeDirectory,'apache','conf','localdeck-vhosts.conf'),'utf8')).toContain(`DocumentRoot "${projectsDirectory.replace(/\\/g,'/')}"`)});
  it('rapporteert projectgezondheid en herstelt veilige configuratie',()=>{const directory=temporaryDirectory('localdeck-doctor-'),project=temporaryDirectory();mkdirSync(path.join(directory,'apache','conf'),{recursive:true});writeFileSync(path.join(directory,'apache','conf','httpd-localdeck.conf'),'ServerName localhost\r\n');writeFileSync(path.join(project,'index.php'),'<?php');const runtime=new RuntimeManager(directory),created=runtime.addProject({name:'Gezond',path:project,domain:'gezond.localhost',phpVersion:'8.4',secure:false}).projects[0];runtime.runProjectDoctor(created.id);const report=runtime.snapshot().projectHealth.find(item=>item.projectId===created.id);expect(report?.checks.some(check=>check.id==='domain'&&check.status==='ok')).toBe(true);expect(report?.checks.some(check=>check.id==='vhost'&&check.status==='ok')).toBe(true);runtime.repairProject(created.id);expect(existsSync(path.join(project,'.localdeck.json'))).toBe(true)});
- it('gebruikt automatisch een afzonderlijk SSL-certificaat per project',()=>{const directory=temporaryDirectory('localdeck-ssl-'),project=temporaryDirectory();mkdirSync(path.join(directory,'apache','conf'),{recursive:true});writeFileSync(path.join(directory,'apache','conf','httpd-localdeck.conf'),'ServerName localhost\r\n');const runtime=new RuntimeManager(directory),created=runtime.addProject({name:'Beveiligd',path:project,domain:'beveiligd.localhost',phpVersion:'8.5',secure:false}).projects[0],certificateDirectory=path.join(directory,'certs','projects',created.id),vhostFile=path.join(directory,'apache','conf','localdeck-vhosts.conf'),httpsListen=`Listen ${created.profile?.httpsPort}`;expect(created.secure).toBe(true);expect(runtime.snapshot().projects[0].certificate?.status).toBe('missing');expect(readFileSync(vhostFile,'utf8')).not.toContain(httpsListen);mkdirSync(certificateDirectory,{recursive:true});writeFileSync(path.join(certificateDirectory,'certificate.pem'),'certificate');writeFileSync(path.join(certificateDirectory,'private-key.pem'),'private key');runtime.refreshProjectConfiguration();const state=runtime.snapshot(),vhosts=readFileSync(vhostFile,'utf8'),certificatePath=path.join(certificateDirectory,'certificate.pem').replace(/\\/g,'/'),keyPath=path.join(certificateDirectory,'private-key.pem').replace(/\\/g,'/');expect(state.projects[0].certificate?.status).toBe('active');expect(vhosts).toContain(httpsListen);expect(vhosts).toContain(`SSLCertificateFile "${certificatePath}"`);expect(vhosts).toContain(`SSLCertificateKeyFile "${keyPath}"`);expect(vhosts).not.toContain('certs/localdeck.pem');expect(state.projectHealth[0].checks.find(check=>check.id==='https')?.status).toBe('ok')});
+ it('gebruikt automatisch een afzonderlijk SSL-certificaat per project',()=>{const directory=temporaryDirectory('localdeck-ssl-'),project=temporaryDirectory();mkdirSync(path.join(directory,'apache','conf'),{recursive:true});writeFileSync(path.join(directory,'apache','conf','httpd-localdeck.conf'),'ServerName localhost\r\n');const runtime=new RuntimeManager(directory),created=runtime.addProject({name:'Beveiligd',path:project,domain:'beveiligd.localhost',phpVersion:'8.5',secure:false}).projects[0],certificateDirectory=path.join(directory,'certs','projects',created.id),vhostFile=path.join(directory,'apache','conf','localdeck-vhosts.conf'),httpsListen=`Listen 127.0.0.1:${created.profile?.httpsPort}\nListen [::1]:${created.profile?.httpsPort}`;expect(created.secure).toBe(true);expect(runtime.snapshot().projects[0].certificate?.status).toBe('missing');expect(readFileSync(vhostFile,'utf8')).not.toContain(httpsListen);mkdirSync(certificateDirectory,{recursive:true});writeFileSync(path.join(certificateDirectory,'certificate.pem'),'certificate');writeFileSync(path.join(certificateDirectory,'private-key.pem'),'private key');runtime.refreshProjectConfiguration();const state=runtime.snapshot(),vhosts=readFileSync(vhostFile,'utf8'),certificatePath=path.join(certificateDirectory,'certificate.pem').replace(/\\/g,'/'),keyPath=path.join(certificateDirectory,'private-key.pem').replace(/\\/g,'/');expect(state.projects[0].certificate?.status).toBe('active');expect(vhosts).toContain(httpsListen);expect(vhosts).toContain(`SSLCertificateFile "${certificatePath}"`);expect(vhosts).toContain(`SSLCertificateKeyFile "${keyPath}"`);expect(vhosts).not.toContain('certs/localdeck.pem');expect(state.projectHealth[0].checks.find(check=>check.id==='https')?.status).toBe('ok')});
  it('verwijdert na exacte bevestiging de volledige projectomgeving',()=>{const directory=temporaryDirectory('localdeck-delete-'),project=temporaryDirectory('localdeck-delete-project-');mkdirSync(path.join(directory,'apache','conf'),{recursive:true});writeFileSync(path.join(directory,'apache','conf','httpd-localdeck.conf'),'ServerName localhost\r\n');writeFileSync(path.join(project,'index.php'),'<?php echo "blijft niet achter";');const runtime=new RuntimeManager(directory),created=runtime.addProject({name:'Wissen',path:project,domain:'wissen.test',phpVersion:'8.5',secure:true}).projects[0],database=runtime.createDatabase('wissen_db').databases[0];runtime.updateProjectProfile(created.id,{databaseName:database.name});runtime.addMailAddress('test@wissen.test','Projectadres',created.id);runtime.addTask({projectId:created.id,name:'Projecttest',command:'php',args:['-v'],category:'test',safe:true});runtime.saveWorker({projectId:created.id,name:'Queue',command:'php',args:['worker.php']});const certificateDirectory=path.join(directory,'certs','projects',created.id),backup=path.join(directory,'backups','wissen_db-2026-08-16T10-00-00.sql');mkdirSync(certificateDirectory,{recursive:true});mkdirSync(path.dirname(backup),{recursive:true});writeFileSync(path.join(certificateDirectory,'certificate.pem'),'certificate');writeFileSync(path.join(certificateDirectory,'private-key.pem'),'private key');writeFileSync(backup,'-- backup');runtime.refreshProjectConfiguration();expect(()=>runtime.removeProject(created.id,'verkeerd')).toThrow('Typ exact');expect(existsSync(project)).toBe(true);runtime.removeProject(created.id,'Wissen');const state=runtime.snapshot(),vhosts=readFileSync(path.join(directory,'apache','conf','localdeck-vhosts.conf'),'utf8');expect(existsSync(project)).toBe(false);expect(existsSync(certificateDirectory)).toBe(false);expect(existsSync(backup)).toBe(false);expect(state.projects).toHaveLength(0);expect(state.databases.some(item=>item.name==='wissen_db')).toBe(false);expect(state.mailAddresses.some(item=>item.projectId===created.id)).toBe(false);expect(state.tasks.some(item=>item.projectId===created.id)).toBe(false);expect(state.workers.some(item=>item.projectId===created.id)).toBe(false);expect(vhosts).not.toContain('wissen.test')});
  it('weigert een projectmap met een gedeelde database of een te brede verwijderlocatie',()=>{const directory=temporaryDirectory('localdeck-delete-safety-'),firstPath=temporaryDirectory('localdeck-delete-first-'),secondPath=temporaryDirectory('localdeck-delete-second-'),runtime=new RuntimeManager(directory),first=runtime.addProject({name:'Eerste',path:firstPath,domain:'eerste.localhost',phpVersion:'8.5',secure:true}).projects[0],second=runtime.addProject({name:'Tweede',path:secondPath,domain:'tweede.localhost',phpVersion:'8.5',secure:true}).projects[1];runtime.createDatabase('gedeeld');runtime.updateProjectProfile(first.id,{databaseName:'gedeeld'});runtime.updateProjectProfile(second.id,{databaseName:'gedeeld'});expect(()=>runtime.removeProject(first.id,'Eerste')).toThrow('ander project gekoppeld');expect(existsSync(firstPath)).toBe(true);const broad=runtime.addProject({name:'Te breed',path:runtime.snapshot().settings.projectsDirectory,domain:'te-breed.localhost',phpVersion:'8.5',secure:true}).projects.at(-1)!;expect(()=>runtime.removeProject(broad.id,'Te breed')).toThrow('te breed');expect(existsSync(runtime.snapshot().settings.projectsDirectory)).toBe(true);const internalDirectory=path.join(directory,'apache');mkdirSync(internalDirectory,{recursive:true});const internal=runtime.addProject({name:'Runtime intern',path:internalDirectory,domain:'runtime-intern.localhost',phpVersion:'8.5',secure:true}).projects.at(-1)!;expect(()=>runtime.removeProject(internal.id,'Runtime intern')).toThrow('te breed');expect(existsSync(internalDirectory)).toBe(true)});
  it('beheert afgeschermde databasegebruikers en mailretentie in simulatie',()=>{const runtime=manager(),database=runtime.createDatabase('rechten').databases[0];expect(()=>runtime.createDatabaseUser(database.id,'app','kort')).toThrow('12 tekens');runtime.createDatabaseUser(database.id,'app_user','lang-en-veilig-wachtwoord');expect(runtime.getDatabaseUsers()[0].user).toBe('localdeck_demo');runtime.updateSettings({mailMaxMessages:2500,mailMaxAgeDays:14});expect(runtime.snapshot().settings.mailMaxMessages).toBe(2500);expect(runtime.snapshot().settings.mailMaxAgeDays).toBe(14)});

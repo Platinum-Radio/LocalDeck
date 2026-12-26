@@ -23,6 +23,7 @@ $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw|Convert
 if($version-notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$'){throw "Ongeldig versienummer: $version"}
 $releaseChannel=if($version-match '-'){'beta'}else{'stable'}
 $releaseInfo=Get-Content -LiteralPath (Join-Path $root 'electron\release-info.json') -Raw -Encoding UTF8|ConvertFrom-Json
+if($releaseInfo.PSObject.Properties['localOnly'] -and $releaseInfo.localOnly){throw 'Deze testversie is uitsluitend lokaal beschikbaar. Distributiebouw en publicatie zijn geblokkeerd.'}
 if($releaseInfo.release.version-ne$version-or$releaseInfo.release.channel-ne$releaseChannel){throw 'Versie of kanaal van de releasenotities komt niet overeen met package.json.'}
 $downloads=Join-Path $root 'downloads';$published=Join-Path $downloads $version
 if(Test-Path -LiteralPath $published){throw "Release $version bestaat al. Verhoog eerst de versie; bestaande downloads worden nooit overschreven."}
@@ -59,6 +60,12 @@ try{
   if($AllowUnsigned){if($appSignature.Status-ne'NotSigned'){throw "De ongetekende app heeft een onverwachte handtekeningstatus: $($appSignature.Status)."}}elseif($appSignature.Status-ne'Valid'-or$appSignature.SignerCertificate.Subject-notlike"*$Publisher*"){throw "De app is niet geldig ondertekend door $Publisher."}
 
   $installerRoot=Join-Path $unpacked 'resources\installer';$packageDirectory=Join-Path $installerRoot 'packages'
+  # Reference hashes bind future folder updates to the installed program files.
+  $integrity=[ordered]@{}
+  foreach($asset in 'LocalDeck.exe','resources/app.asar','resources/installer/apply-folder-update.ps1'){
+    $integrity[$asset]=(Get-FileHash -LiteralPath (Join-Path $unpacked $asset) -Algorithm SHA256).Hash.ToLowerInvariant()
+  }
+  [IO.File]::WriteAllText((Join-Path $installerRoot 'app-integrity.json'),($integrity|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
   Write-Host '[release] Exact verpakte runtime volledig offline installeren' -ForegroundColor Cyan
   & powershell.exe -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File (Join-Path $installerRoot 'install-runtime.ps1') -InstallDir $nativeRuntime -PackageDir $packageDirectory -SkipCertificateTrust
   if($LASTEXITCODE-ne0){throw 'De volledige offline runtime-installatie is mislukt.'}

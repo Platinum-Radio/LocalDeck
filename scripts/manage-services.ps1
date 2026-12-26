@@ -56,6 +56,41 @@ function Service-Definition([string]$Id){
 }
 function Wrapper-Path([string]$Id){return Join-Path $serviceDir "LocalDeck-$Id.exe"}
 function Xml-Path([string]$Id){return Join-Path $serviceDir "LocalDeck-$Id.xml"}
+function Assert-OwnedService([string]$Id){
+  $registered=Get-CimInstance Win32_Service -Filter "Name='LocalDeck$Id'" -ErrorAction Stop
+  if(!$registered){return}
+  $registeredPath=$registered.PathName.Trim()
+  if($registeredPath -match '^"([^"]+)"'){$registeredPath=$Matches[1]}
+  if([IO.Path]::GetFullPath($registeredPath) -ne [IO.Path]::GetFullPath((Wrapper-Path $Id))){
+    throw "De Windows-service LocalDeck$Id hoort bij een andere installatie. Er is niets gewijzigd."
+  }
+}
+function Assert-IdleMysqlService{
+  $registered=Get-CimInstance Win32_Service -Filter "Name='LocalDeckMysql'"
+  if(!$registered -or $registered.State -eq 'Stopped'){return}
+  $port=Port mysql 3306
+  $listener=Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction Stop|Where-Object LocalAddress -in @('127.0.0.1','0.0.0.0')|Select-Object -First 1
+  if(!$listener){throw "MySQL-service niet gestopt: geen eigen luisteraar op poort $port."}
+  $server=Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"
+  $expected=Join-Path $RuntimeDir 'mysql\bin\mysqld.exe'
+  if(!$server -or $server.ExecutablePath -ne $expected){throw 'Poorteigenaar verschilt van de lokale MySQL-service.'}
+  $parent=[int]$server.ParentProcessId
+  if($parent -ne $registered.ProcessId){
+    $monitor=Get-CimInstance Win32_Process -Filter "ProcessId=$parent"
+    if(!$monitor -or $monitor.ExecutablePath -ne $expected -or $monitor.ParentProcessId -ne $registered.ProcessId){throw 'De luisteraar hoort niet bij deze Windows-service.'}
+  }
+  $previous=$env:MYSQL_PWD
+  try{
+    $env:MYSQL_PWD=MySql-Password
+    $query="SELECT @@global.port, @@global.datadir, @@global.performance_schema, (SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME='Threads_connected'), (SELECT COUNT(*) FROM information_schema.innodb_trx)"
+    $result=& (Join-Path $RuntimeDir 'mysql\bin\mysql.exe') --no-defaults --no-login-paths --protocol=TCP --host=127.0.0.1 "--port=$port" --user=root --connect-timeout=4 --batch --skip-column-names --raw -e $query
+    if($LASTEXITCODE -ne 0){throw 'De MySQL-statuscontrole is mislukt.'}
+    $fields=([string]$result).Trim() -split [char]9
+    if($fields.Count -ne 5 -or $fields[0] -ne "$port" -or [IO.Path]::GetFullPath($fields[1]).TrimEnd('\') -ne (Join-Path $RuntimeDir 'mysql-data') -or $fields[2] -ne '1' -or $fields[3] -ne '1' -or $fields[4] -ne '0'){
+      throw 'MySQL blijft actief: controleer de datamap of sluit andere databaseclients en transacties.'
+    }
+  }finally{$env:MYSQL_PWD=$previous}
+}
 function Write-ServiceConfig([string]$Id){
   $definition=Service-Definition $Id
   if(!(Test-Path $definition.Exe)){throw "$($definition.Name) is niet geïnstalleerd."}
@@ -72,7 +107,7 @@ function Write-ServiceConfig([string]$Id){
   <startmode>Automatic</startmode>
   <delayedAutoStart>true</delayedAutoStart>
   <hidewindow>true</hidewindow>
-  <stoptimeout>20 sec</stoptimeout>
+  <stoptimeout>$(if($Id -eq 'mysql'){'120 sec'}else{'20 sec'})</stoptimeout>
   <onfailure action="restart" delay="5 sec" />
   <onfailure action="restart" delay="15 sec" />
   <onfailure action="none" />
@@ -88,13 +123,16 @@ function Write-ServiceConfig([string]$Id){
 }
 function Invoke-Wrapper([string]$Id,[string]$Command){
   $exe=Wrapper-Path $Id
+  if($Command -eq 'stop' -and $Id -eq 'mysql'){Assert-IdleMysqlService}
   if(!(Test-Path $exe)){Write-ServiceConfig $Id}
   & $exe $Command
-  if($LASTEXITCODE-ne0-and$Command-notin@('stop','uninstall')){throw "Serviceopdracht $Command voor $Id is mislukt."}
+  if($LASTEXITCODE-ne0-and$Command-ne'uninstall'){throw "Serviceopdracht $Command voor $Id is mislukt."}
 }
 $phpPools=@('php');$defaultPhp=[string]$state.settings.defaultPhpVersion;foreach($version in @($state.projects|ForEach-Object{$_.phpVersion}|Where-Object{$_-and$_-ne$defaultPhp}|Select-Object -Unique)){if($version-match'^(\d)\.(\d)$'-and(Test-Path (Join-Path $RuntimeDir "php-$version\php-cgi.exe"))){$phpPools+="php$($Matches[1])$($Matches[2])"}}
 $ids=@('mysql')+$phpPools+@('apache','phpmyadmin','redis','mail');if($AppExe){if($state.settings.dnsMode-eq'local-dns'){$ids+='dns'};$ids+='control'}
 if($Service-eq'php'){$ids=$phpPools}elseif($Service-ne'all'){$ids=@($Service)}
+if($Action -ne 'Status'){foreach($id in $ids){Assert-OwnedService $id}}
+if($ids -contains 'mysql' -and $Action -in @('StopAll','Uninstall')){Assert-IdleMysqlService}
 switch($Action){
   'Install' {foreach($id in $ids){Write-ServiceConfig $id;Invoke-Wrapper $id 'install'};foreach($id in $ids){Invoke-Wrapper $id 'start'}}
   'Uninstall' {foreach($id in @($ids)[($ids.Count-1)..0]){Invoke-Wrapper $id 'stop';Invoke-Wrapper $id 'uninstall'}}

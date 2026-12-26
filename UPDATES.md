@@ -2,6 +2,22 @@
 
 This page highlights the most important user-facing changes. For the complete technical history, see the [changelog](CHANGELOG.md).
 
+## 2.0.0 — December 26, 2026
+
+LocalDeck 2.0 brings website editing, database management and recovery into one Windows workspace. Press **Ctrl+K** to find a tool or switch projects.
+
+- **Dashboard and websites:** Pin sites, switch between tiles and a list, rearrange live graphs and review missing project folders. Moving a supported site to Trash keeps the live database and saves a SQL copy.
+- **Test environments:** Create an isolated copy with its own ports and linked MySQL database. Export encrypted `.localdeck` capsules. Database dumps from other installations are extracted offline for review.
+- **Website Studio:** Work across tabs, check PHP syntax and preview a page at different screen sizes. WordPress tools include temporary maintenance mode and a restore-point check before updates.
+- **Database Studio:** Browse records, inspect relationships, compare schemas and edit supported InnoDB tables with a backup before changes.
+- **Monitoring and repair:** See per-site HTTP response times and server-wide MySQL timing statistics. Doctor Pro previews port changes and supports undo during the current session.
+- **Deployment rehearsals:** Compare changes locally for SFTP, FTPS, Plesk, DirectAdmin and GitHub. Rehearsals do not publish files or modify remote servers.
+- **Update Center:** Review local package versions, verify SHA-256 checksums and choose a release channel.
+
+The Windows x64 installer and extract-only ZIP both include the full application and all 14 offline packages. The bundled server versions are unchanged from 1.2.1. Optional engines, Docker Desktop and Ollama with a local model are separate installations.
+
+**Upgrading?** Back up your sites and databases first. Stop services and quit LocalDeck from the notification area. Keep the existing installation until you have checked your projects in 2.0. Do not extract the ZIP over a preview or a running workspace.
+
 ## 1.2.1 — December 2, 2026
 
 Apache now reconciles its managed listening port with the port shown in the dashboard. This fixes a false startup failure when Apache was listening successfully, but on a different port. Custom address and protocol directives are preserved.

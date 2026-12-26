@@ -15,6 +15,20 @@ import{runCli,runMcpServer}from'./mcp.js';
 import{startLanShare}from'./share.js';
 import type{EngineeringCheck,ProjectProfile,RuntimeMode,ServiceId}from'./types.js';
 import QRCode from'qrcode';
+import {projectLab} from './project-lab.js';
+import {workbench, stopWorkbench} from './workbench.js';
+import {stopServer} from './workbench-servers.js';
+import {capsules} from './capsules.js';
+import {trash} from './trash.js';
+import {databaseStudio} from './database-studio.js';
+import {hub20} from './hub20.js';
+import {WebsiteMonitor,siteFolderStatus} from './website-monitor.js';
+import type {WebsiteRemoval} from './types.js';
+import {overview} from './overview.js';
+import {delivery} from './delivery.js';
+import {maintenance, prepareFolderUpdate, inspectFolder} from './maintenance.js';
+import releaseInfo from './release-info.json';
+import type {FolderDelta} from './types.js';
 
 let win:BrowserWindow|null=null;
 let runtime:RuntimeManager;
@@ -23,6 +37,10 @@ let webServer:Server|null=null;
 let dnsServer:DgramSocket|null=null;
 const lanShares=new Map<string,{server:Server;timer:ReturnType<typeof setTimeout>}>();
 let quitting=false;
+let rendered=false;
+let refreshRoutesOnOpen=false;
+let pendingUpdate:(()=>Promise<void>)|undefined;
+let currentDelta:FolderDelta|undefined;
 
 const packagedPath=(...parts:string[])=>app.isPackaged?path.join(process.resourcesPath,...parts):path.join(__dirname,'..',...parts);
 const installerScript=(name:string)=>app.isPackaged?packagedPath('installer',name):packagedPath('scripts',name);
@@ -83,7 +101,7 @@ async function changeServicePort(id:ServiceId,port:number,track=true){
  if(safe)runtime.updateOperation(safe.operationId,34,'Nieuwe poort en eigenaar gecontroleerd.',{index:1,status:'ok',detail:`Poort ${port} is beschikbaar en niet gereserveerd.`});
  const stop=async(serviceId:ServiceId)=>{if(windowsService)await serviceCommand('Stop',serviceId);else await runtime.toggleService(serviceId);stopped.push(serviceId)};
  const start=async(serviceId:ServiceId)=>{if(windowsService)await serviceCommand('Start',serviceId);else await runtime.toggleService(serviceId)};
- if(id==='php'){const apache=before.services.find(item=>item.id==='apache'),apachePort=await runtime.inspectPort('apache');if(apachePort.status==='localdeck'||simulation&&apache?.status==='running')await stop('apache')}
+ if(id==='php'||id==='phpmyadmin'){const apache=before.services.find(item=>item.id==='apache'),apachePort=await runtime.inspectPort('apache');if(apachePort.status==='localdeck'||simulation&&apache?.status==='running')await stop('apache')}
  if(wasRunning)await stop(id);
  let changed=false;
   try{
@@ -102,11 +120,11 @@ async function changeServicePort(id:ServiceId,port:number,track=true){
 }
 
 async function ensureService(id:ServiceId){const service=runtime.snapshot().services.find(item=>item.id===id);if(!service)throw new Error('Service niet gevonden.');if(service.status!=='running')await toggleService(id)}
-function projectUrl(project:ReturnType<RuntimeManager['snapshot']>['projects'][number],developer=false){const isolated=project.profile?.isolated,certificateDirectory=path.join(runtime.snapshot().settings.dataDirectory,'certs','projects',project.id),hasCertificate=existsSync(path.join(certificateDirectory,'certificate.pem'))&&existsSync(path.join(certificateDirectory,'private-key.pem')),secure=project.secure&&hasCertificate,port=secure?project.profile?.httpsPort:project.profile?.httpPort,base=`${secure?'https':'http'}://${project.domain}${isolated&&port?`:${port}`:''}`;return developer?`${base}/__localdeck`:base}
+function projectUrl(project:ReturnType<RuntimeManager['snapshot']>['projects'][number],developer=false){const isolated=project.profile?.isolated,certificateDirectory=path.join(runtime.snapshot().settings.dataDirectory,'certs','projects',project.id),hasCertificate=existsSync(path.join(certificateDirectory,'certificate.pem'))&&existsSync(path.join(certificateDirectory,'private-key.pem')),secure=project.secure&&hasCertificate,port=isolated?(secure?project.profile?.httpsPort:project.profile?.httpPort):(secure?runtime.sharedHttpsPort:runtime.snapshot().services.find(s=>s.id==='apache')?.port),base=`${secure?'https':'http'}://${project.domain}${port&&port!==(secure?443:80)?`:${port}`:''}`;return developer?`${base}/__localdeck`:base}
 function projectDomainConfigured(domain:string){if(runtime.snapshot().settings.dnsMode!=='hosts'||!domain.toLowerCase().endsWith('.test'))return true;try{const hosts=path.join(process.env.SystemRoot||'C:\\Windows','System32','drivers','etc','hosts'),pattern=new RegExp(`^(?:127\\.0\\.0\\.1|::1)\\s+${domain.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?:\\s|$)`,'im');return pattern.test(readFileSync(hosts,'utf8'))}catch{return false}}
 function projectCertificateConfigured(id:string){const directory=path.join(runtime.snapshot().settings.dataDirectory,'certs','projects',id);return existsSync(path.join(directory,'certificate.pem'))&&existsSync(path.join(directory,'private-key.pem'))}
-async function configureProjectRouting(force=false){const before=runtime.snapshot();if(before.settings.simulationMode)return runtime.refreshProjectConfiguration();const needsConfiguration=force||before.projects.some(project=>!projectDomainConfigured(project.domain)||project.secure&&!projectCertificateConfigured(project.id));if(!needsConfiguration)return before;const apache=before.services.find(service=>service.id==='apache'),wasRunning=apache?.status==='running';await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',before.settings.dataDirectory,...(force?['-ForceCertificates']:[])]);runtime.refreshProjectConfiguration();if(wasRunning){if(before.settings.runtimeMode==='windows-service')await serviceCommand('Refresh','apache');else{await runtime.toggleService('apache');await runtime.toggleService('apache')}}return runtime.snapshot()}
-async function ensureProjectDomain(domain:string){const project=runtime.snapshot().projects.find(item=>item.domain===domain);if(!project)return runtime.snapshot();return projectDomainConfigured(domain)&&(!project.secure||projectCertificateConfigured(project.id))?runtime.snapshot():configureProjectRouting()}
+async function configureProjectRouting(force=false){const before=runtime.snapshot();if(before.settings.simulationMode)return runtime.refreshProjectConfiguration();const needsConfiguration=force||before.projects.some(project=>!projectDomainConfigured(project.domain)||project.secure&&!projectCertificateConfigured(project.id));if(!needsConfiguration&&!refreshRoutesOnOpen)return before;const apache=before.services.find(service=>service.id==='apache'),wasRunning=apache?.status==='running';if(needsConfiguration)await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',before.settings.dataDirectory,...(force?['-ForceCertificates']:[])]);runtime.refreshProjectConfiguration();refreshRoutesOnOpen=false;if(wasRunning){if(before.settings.runtimeMode==='windows-service')await serviceCommand('Refresh','apache');else{await runtime.toggleService('apache');await runtime.toggleService('apache')}}return runtime.snapshot()}
+async function ensureProjectDomain(domain:string){const project=runtime.snapshot().projects.find(item=>item.domain===domain);if(!project)return runtime.snapshot();return !refreshRoutesOnOpen&&projectDomainConfigured(domain)&&(!project.secure||projectCertificateConfigured(project.id))?runtime.snapshot():configureProjectRouting()}
 
 function assertLocalUrl(value:string){let parsed:URL;try{parsed=new URL(value)}catch{throw new Error('Gebruik een geldige lokale URL.')}const host=parsed.hostname.toLowerCase(),allowed=host==='localhost'||host==='127.0.0.1'||host==='::1'||host.endsWith('.localhost')||host.endsWith('.test')||runtime.snapshot().projects.some(project=>project.domain.toLowerCase()===host);if(!allowed||!['http:','https:'].includes(parsed.protocol))throw new Error('LocalDeck verstuurt API- en replayverzoeken alleen naar lokale http(s)-adressen.');return parsed}
 async function runPerformanceBaseline(projectId:string){const project=runtime.snapshot().projects.find(item=>item.id===projectId);if(!project)throw new Error('Project niet gevonden.');const operationId=runtime.beginOperation('performance',`Performancebaseline · ${project.name}`,{projectId,steps:['Services gereedmaken','Vijf requests meten','Baseline vergelijken','Rapport opslaan']});try{runtime.updateOperation(operationId,15,'Apache en PHP gereedmaken…',{index:0,status:'running',detail:'Lokale services worden volgens hun afhankelijkheden gestart.'});await ensureService('php');await ensureService('apache');await ensureProjectDomain(project.domain);runtime.updateOperation(operationId,28,'Services zijn gereed.',{index:0,status:'ok',detail:projectUrl(project)});const url=projectUrl(project),samples:number[]=[],sizes:number[]=[],statuses:number[]=[];runtime.updateOperation(operationId,36,'Vijf lokale requests meten…',{index:1,status:'running',detail:'Warm-up plus vijf tijdmetingen.'});await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(12_000)}).catch(()=>undefined);for(let index=0;index<5;index++){const started=performance.now(),response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(12_000)}),bytes=Buffer.from(await response.arrayBuffer()).length;samples.push(Math.round(performance.now()-started));sizes.push(bytes);statuses.push(response.status);runtime.updateOperation(operationId,40+(index+1)*8,`Meting ${index+1}/5: ${samples.at(-1)} ms.`,{index:1,status:'running',detail:`HTTP ${response.status} · ${bytes} bytes`})}runtime.updateOperation(operationId,82,'Metingen afgerond.',{index:1,status:statuses.every(status=>status<400)?'ok':'error',detail:samples.map(value=>`${value} ms`).join(' · ')});const avg=Math.round(samples.reduce((sum,value)=>sum+value,0)/samples.length),p95=[...samples].sort((a,b)=>a-b)[Math.ceil(samples.length*.95)-1],bytes=Math.round(sizes.reduce((sum,value)=>sum+value,0)/sizes.length),previous=runtime.snapshot().engineeringReports.find(item=>item.kind==='performance'&&item.projectId===projectId),previousAvg=Number(previous?.metrics?.averageMs||0),delta=previousAvg?Math.round(((avg-previousAvg)/previousAvg)*100):0,checks:EngineeringCheck[]=[{id:'http',label:'HTTP-status',status:statuses.every(status=>status<400)?'ok':'error',detail:statuses.join(', ')},{id:'response-time',label:'Gemiddelde responstijd',status:avg<=500?'ok':avg<=1500?'warning':'error',detail:`${avg} ms gemiddeld · p95 ${p95} ms.`},{id:'regression',label:'Regressiecontrole',status:previousAvg&&delta>25?'error':previousAvg&&delta>10?'warning':'ok',detail:previousAvg?`${delta>=0?'+':''}${delta}% ten opzichte van ${previousAvg} ms.`:'Eerste baseline; toekomstige metingen worden hiermee vergeleken.'}];runtime.updateOperation(operationId,90,'Met vorige baseline vergelijken…',{index:2,status:checks[2].status,detail:checks[2].detail});return runtime.recordExternalReport('performance',{projectId,title:`Performance · ${project.name}`,summary:`${avg} ms gemiddeld, p95 ${p95} ms en ${bytes} bytes.`,checks,metrics:{averageMs:avg,p95Ms:p95,bytes,deltaPercent:delta,samples:samples.join(',')}},operationId)}catch(error){const message=error instanceof Error?error.message:String(error);runtime.completeOperation(operationId,message,'failed');throw error}}
@@ -120,14 +138,15 @@ function createWindow(){
  const screenshotArgument=process.argv.find(argument=>argument.startsWith('--localdeck-screenshot=')),widthArgument=Number(process.argv.find(argument=>argument.startsWith('--localdeck-width='))?.split('=')[1]),heightArgument=Number(process.argv.find(argument=>argument.startsWith('--localdeck-height='))?.split('=')[1]),workArea=screen.getPrimaryDisplay().workAreaSize,availableWidth=Math.max(900,workArea.width-24),availableHeight=Math.max(620,workArea.height-24),requestedWidth=Number.isFinite(widthArgument)&&widthArgument>0?Math.min(widthArgument,3840):1420,requestedHeight=Number.isFinite(heightArgument)&&heightArgument>0?Math.min(heightArgument,2160):900,width=screenshotArgument?requestedWidth:Math.min(requestedWidth,availableWidth),height=screenshotArgument?requestedHeight:Math.min(requestedHeight,availableHeight),browserPreview=process.argv.includes('--localdeck-browser-preview');win=new BrowserWindow({width,height,minWidth:900,minHeight:620,center:true,show:false,backgroundColor:'#0b0d12',titleBarStyle:'hidden',titleBarOverlay:{color:'#0b0d12',symbolColor:'#aab1c0',height:44},webPreferences:{preload:browserPreview?undefined:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  if(screenshotArgument){const destination=screenshotArgument.slice('--localdeck-screenshot='.length),delayArgument=process.argv.find(argument=>argument.startsWith('--localdeck-screenshot-delay=')),delay=Math.max(500,Number(delayArgument?.split('=')[1])||1600);win.webContents.once('did-finish-load',()=>setTimeout(async()=>{if(win)writeFileSync(destination,(await win.webContents.capturePage()).toPNG());quitting=true;app.quit()},delay))}else win.once('ready-to-show',()=>win?.show());
  const dev=process.env.VITE_DEV_SERVER_URL,pageArgument=process.argv.find(argument=>argument.startsWith('--localdeck-page='))?.slice('--localdeck-page='.length);if(dev)void win.loadURL(`${dev}${pageArgument?`?page=${encodeURIComponent(pageArgument)}`:''}`);else void win.loadFile(path.join(__dirname,'../dist/index.html'),pageArgument?{query:{page:pageArgument}}:undefined);
+ win.webContents.on('will-navigate',event=>event.preventDefault());
  win.webContents.setWindowOpenHandler(({url})=>{if(/^https?:/.test(url))void shell.openExternal(url);return{action:'deny'}});
  win.on('close',event=>{if(!quitting&&runtime.snapshot().settings.minimizeToTray){event.preventDefault();win?.hide()}});
 }
 
 function createTray(){
  const iconPath=app.isPackaged?path.join(process.resourcesPath,'icon.ico'):path.join(__dirname,'../build/icon.ico');
- tray=new Tray(nativeImage.createFromPath(iconPath));tray.setToolTip('LocalDeck');
- tray.setContextMenu(Menu.buildFromTemplate([{label:'LocalDeck openen',click:()=>{win?.show();win?.focus()}},{label:'Webbeheer openen',click:()=>void openWebControl()},{type:'separator'},{label:'Alles starten',click:()=>void toggleAll(true)},{label:'Alles stoppen',click:()=>void toggleAll(false)},{type:'separator'},{label:'Afsluiten',click:()=>{quitting=true;app.quit()}}]));
+ tray=new Tray(nativeImage.createFromPath(iconPath));tray.setToolTip(releaseInfo.localOnly?'LocalDeck '+app.getVersion()+' Preview':'LocalDeck');
+ tray.setContextMenu(Menu.buildFromTemplate([{label:releaseInfo.localOnly?'LocalDeck '+app.getVersion()+' Preview openen':'LocalDeck openen',click:()=>{win?.show();win?.focus()}},{label:'Webbeheer openen',click:()=>void openWebControl()},{type:'separator'},{label:'Alles starten',click:()=>void toggleAll(true)},{label:'Alles stoppen',click:()=>void toggleAll(false)},{type:'separator'},{label:'Afsluiten',click:()=>{quitting=true;app.quit()}}]));
  tray.on('double-click',()=>win?.show());
 }
 
@@ -143,6 +162,7 @@ function stopEmbeddedDns(){dnsServer?.close();dnsServer=null}
 async function openWebControl(page='/'){const settings=runtime.snapshot().settings,token=getWebControlToken(settings.dataDirectory),safePage=page==='/mail'?'/mail':'/';await shell.openExternal(`http://127.0.0.1:${settings.webControlPort}${safePage}?token=${encodeURIComponent(token)}`);return runtime.snapshot()}
 
 async function setRuntimeMode(mode:RuntimeMode){
+ if(releaseInfo.localOnly&&mode==='windows-service')throw Error('Gebruik app-modus in de testversie. De Windows-services van je gewone installatie blijven zo intact.');
  const state=runtime.snapshot();if(state.settings.runtimeMode===mode)return state;if(state.installation.status!=='installed'||state.settings.simulationMode)return runtime.setRuntimeMode(mode);
  if(mode==='windows-service'){
   await runtime.toggleAll(false);runtime.setRuntimeMode(mode);stopEmbeddedWebControl();stopEmbeddedDns();
@@ -155,12 +175,14 @@ const noUpdateDownload={downloadUrl:undefined,sha256:undefined,portable:undefine
 const noUpdateLinks={...noUpdateDownload,source:undefined,releaseNotesUrl:undefined,rollbackVersion:undefined,rollbackUrl:undefined,rollbackSha256:undefined};
 
 async function checkUpdates(manual=false){
+ currentDelta=undefined;
  const settings=runtime.snapshot().settings,feed=settings.updateFeedUrl||process.env.LOCALDECK_UPDATE_URL||'';
  const english=settings.language==='en';
  if(!feed){if(manual)return runtime.setUpdate({...noUpdateLinks,status:'error',latestVersion:undefined,error:english?'Set an update feed URL in Settings first.':'Stel eerst een updatefeed-URL in bij Instellingen.',checkedAt:new Date().toISOString(),showPopup:true});return runtime.snapshot()}
  runtime.setUpdate({...noUpdateLinks,status:'checking',latestVersion:undefined,error:undefined,showPopup:false});
  try{
   const manifest=await resolveUpdateManifest(feed,settings.updateChannel,net.fetch,settings.folderMode?app.getVersion():undefined),available=compareVersions(manifest.version,app.getVersion())>0;
+  if(!releaseInfo.localOnly&&available&&settings.folderMode&&settings.atomicUpdates&&settings.runtimeMode==='application'&&manifest.delta?.from===app.getVersion()&&manifest.portable&&manifest.delta.packageBytes<manifest.portable.packageBytes&&feed==='https://localdeck.nl/downloads/windows.json')currentDelta=manifest.delta;
   return runtime.setUpdate({
    ...(available?{downloadUrl:manifest.downloadUrl,sha256:manifest.sha256,portable:manifest.portable}:noUpdateDownload),
    status:available?'available':'current',latestVersion:manifest.version,title:manifest.title||`LocalDeck ${manifest.version}`,titleEn:manifest.titleEn,notes:manifest.notes,notesEn:manifest.notesEn,publishedAt:manifest.publishedAt,releaseNotesUrl:manifest.releaseNotesUrl,source:manifest.source,history:manifest.history,components:manifest.components??[],packageBytes:settings.folderMode?manifest.portable?.packageBytes:manifest.packageBytes,runtimeChanged:manifest.runtimeChanged,updateStrategy:manifest.updateStrategy,signed:manifest.signed,publisher:manifest.publisher,
@@ -199,7 +221,94 @@ async function downloadVerifiedUpdate(url:string,sha256:string,name:string,forma
 
 async function prepareUpdateRecoveryPoint(targetVersion:string){const initial=runtime.snapshot(),mysqlWasRunning=initial.services.find(item=>item.id==='mysql')?.status==='running';let mysqlStarted=false;try{if(initial.databases.length&&!initial.settings.simulationMode){await ensureService('mysql');mysqlStarted=!mysqlWasRunning&&runtime.snapshot().services.find(item=>item.id==='mysql')?.status==='running';runtime.refreshDatabases();for(const database of runtime.snapshot().databases)runtime.backupDatabase(database.id)}const safeVersion=targetVersion.replace(/[^0-9A-Za-z.-]/g,'-'),directory=path.join(initial.settings.dataDirectory,'updates','recovery'),stamp=new Date().toISOString().replace(/[:.]/g,'-'),destination=path.join(directory,`LocalDeck-${app.getVersion()}-voor-${safeVersion}-${stamp}.zip`);mkdirSync(directory,{recursive:true});await runPowerShell(installerScript('export-workspace.ps1'),['-RuntimeDir',initial.settings.dataDirectory,'-ProjectsDir',initial.settings.projectsDirectory,'-OutputFile',destination]);if(!existsSync(destination))throw new Error('Het automatische updateherstelpunt is niet gemaakt.');return destination}finally{if(mysqlStarted)try{await toggleService('mysql')}catch{}}}
 
+async function confirmHealthyStart(){
+ const trial=process.argv.find(s=>s.startsWith('--localdeck-trial='))?.split('=')[1];
+ try{
+  if(!win||win.isDestroyed()||!rendered||win.webContents.isCrashed())throw Error('Dashboard is nog niet geladen.');
+  const state=runtime.snapshot();
+  if(state.settings.simulationMode||state.installation.status!=='installed')throw Error('Runtime niet gereed.');
+  const dir=path.join(state.settings.dataDirectory,'updates');
+  let required:ServiceId[]=[];
+  if(trial){
+   if(!folderModeRoot||!/^[a-f0-9-]{36}$/.test(trial)||!existsSync(path.join(dir,'trials',trial,'plan.json')))throw Error('Invalid trial');
+   const integrity=await inspectFolder(folderModeRoot);
+   if(integrity.length!==3||integrity.some(item=>!item.ok))throw Error('Programmacontrole na update mislukt.');
+   const intent=JSON.parse(readFileSync(path.join(dir,'helpers',trial,'intent.json'),'utf8'));
+   if(intent.version!==app.getVersion()||!Array.isArray(intent.services)||!intent.services.every((id:unknown)=>state.services.some(s=>s.id===id)))throw Error('Onverwachte updateversie.');
+   required=intent.services;
+   runtime.refreshRuntimePackages(true);
+   const packages=runtime.snapshot().runtimePackages;
+   if(packages.length<14||packages.some(p=>p.required&&!p.verified))throw Error('Pakketcontrole na update mislukt.');
+   for(const id of required)await ensureService(id);
+  }
+  await runtime.refreshServiceStates();
+  const services=runtime.snapshot().services;
+  if(services.some(s=>s.status==='error'||required.includes(s.id)&&s.health!=='healthy'))throw Error('Niet alle services zijn gezond.');
+  if(services.some(s=>s.status==='starting'))throw Error('Startcontrole nog niet afgerond.');
+  runtime.markVersionHealthy();
+  if(trial)writeFileSync(path.join(dir,'trials',trial,'healthy'),app.getVersion(),{flag:'wx'});
+ }catch(error){if(trial){quitting=true;app.quit()}throw error}
+}
+
 function registerIpc(){
+ const webFolders=new WebsiteMonitor(runtime,()=>{refreshRoutesOnOpen=true});
+ const previews=new Map<string,WebsiteRemoval>();
+ let removing=false;
+ const trusted=(event:Electron.IpcMainInvokeEvent)=>{
+  if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||closing||removing)throw Error('Websitebeheer is niet beschikbaar. Probeer het opnieuw.');
+ };
+ ipcMain.handle('project:scan',event=>{trusted(event);return webFolders.scan()});
+ ipcMain.handle('project:preview-removal',async(event,id:string,startDatabase=false)=>{
+  trusted(event);
+  if(startDatabase===true&&runtime.projectRemovalPlan(id).databaseNames.length)await ensureService('mysql');
+  const preview=await webFolders.preview(id);
+  previews.clear();
+  previews.set(id,preview);
+  return preview;
+ });
+ ipcMain.handle('studio:run',async(event,scope,request)=>{
+  if(!win || event.sender!==win.webContents || event.senderFrame!==win.webContents.mainFrame || !request || typeof request!=='object' || Array.isArray(request))throw new Error('Ongeldige opdracht.');
+  switch(scope){
+   case 'hub':return hub20(runtime,request,folderModeRoot);
+   case 'database':return databaseStudio(runtime,request);
+   case 'capsules':{
+    const source=runtime.snapshot().projects.find(p=>p.id===request.projectId);
+    if(request.confirmed===true&&(request.action==='import'||(source?.profile?.databaseName&&['clone','export'].includes(request.action))))await ensureService('mysql');
+    const result:any=await capsules(runtime,request);
+    if(result?.projectId&&['import','clone'].includes(request.action)){
+     refreshRoutesOnOpen=true;
+     try{await configureProjectRouting()}catch{refreshRoutesOnOpen=true;result.routingPending=true}
+     event.sender.send('state:changed',runtime.snapshot());
+    }
+    return result;
+   }
+   case 'trash':{
+    if(request.action!=='move'&&request.action!=='restore')return trash(runtime,request);
+    if(removing)throw Error('Er wordt al een website verplaatst.');
+    removing=true;
+    const before=runtime.snapshot(),start=before.services.find(s=>s.id==='mysql')?.status!=='running';
+    try{
+     if(request.action==='move'){
+      const current=await webFolders.preview(request.id);
+      if(!request.signature||current.signature!==request.signature)throw Error('Controleer opnieuw welke gegevens worden verplaatst.');
+      if(current.projectIds.some(id=>before.shares.some(s=>s.projectId===id&&s.status==='active')))throw Error('Stop eerst de gedeelde links van deze website.');
+      for(const id of current.projectIds)await stopServer(id);
+      previews.delete(request.id);
+     }
+     if(start&&!before.settings.simulationMode&&(request.action==='restore'||runtime.projectRemovalPlan(request.id).databaseNames.length))await ensureService('mysql');
+     return await trash(runtime,request);
+    }finally{
+     try{if(start&&runtime.snapshot().services.find(s=>s.id==='mysql')?.status==='running')await toggleService('mysql')}finally{removing=false}
+    }
+   }
+   case 'projects':return projectLab(runtime,request);
+   case 'workbench':return workbench(runtime,request);
+   case 'delivery':return delivery(runtime,request);
+   case 'overview':if(request.action==='rendered'){rendered=true;return true}return overview(runtime,request);
+   case 'maintenance':return maintenance(runtime,request,folderModeRoot);
+   default:throw new Error('Onbekend onderdeel.');
+  }
+ });
  ipcMain.handle('state:get',()=>runtime.snapshot());
  ipcMain.handle('service:toggle',(_,id:ServiceId)=>toggleService(id));
  ipcMain.handle('service:all',(_,start:boolean)=>toggleAll(start));
@@ -250,20 +359,46 @@ function registerIpc(){
  ipcMain.handle('project:scaffold',async(_,project:{name:string;parentDir:string;domain:string;phpVersion:string;template:'php'|'wordpress'|'laravel'|'symfony'|'drupal'})=>{const slug=project.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');if(!slug)throw new Error('Kies een geldige projectnaam.');await runPowerShell(installerScript('scaffold-project.ps1'),['-RuntimeDir',runtime.snapshot().settings.dataDirectory,'-Template',project.template,'-ParentDir',project.parentDir,'-Slug',slug]);const projectPath=path.join(project.parentDir,slug),state=runtime.addProject({name:project.name,path:projectPath,documentRoot:['laravel','symfony','drupal'].includes(project.template)?path.join(projectPath,'public'):projectPath,domain:project.domain,phpVersion:project.phpVersion,secure:true,template:project.template==='php'?'custom':project.template}),created=state.projects.at(-1);if(created)await ensureProjectDomain(created.domain);return runtime.snapshot()});
  ipcMain.handle('project:xampp',async()=>{const result=await dialog.showOpenDialog({title:'Selecteer de XAMPP-map',properties:['openDirectory']});if(result.canceled)return runtime.snapshot();runtime.importXampp(result.filePaths[0]);await configureProjectRouting();return runtime.snapshot()});
  ipcMain.handle('project:export',async(_,id:string)=>{const project=runtime.snapshot().projects.find(item=>item.id===id);if(!project)throw new Error('Project niet gevonden.');const result=await dialog.showSaveDialog({defaultPath:`${project.name.replace(/[^a-z0-9-_]+/gi,'-')}.localdeck.zip`,filters:[{name:'LocalDeck project',extensions:['zip']}]});if(result.canceled)return runtime.snapshot();await runPowerShell(installerScript('export-project.ps1'),['-ProjectDir',project.path,'-OutputFile',result.filePath!,'-Metadata',JSON.stringify({name:project.name,domain:project.domain,phpVersion:project.phpVersion,documentRoot:project.documentRoot,template:project.template,exportedAt:new Date().toISOString()})]);runtime.setUpdate({});return runtime.snapshot()});
- ipcMain.handle('project:remove',async(_,id:string,confirmation:string)=>{
-  const initialPlan=runtime.projectRemovalPlan(id);if(confirmation!==initialPlan.project.name)throw new Error(`Typ exact "${initialPlan.project.name}" om volledige verwijdering te bevestigen.`);
+ async function changeWebsite(event:Electron.IpcMainInvokeEvent,id:string,signature:string,confirmation?:string){
+  trusted(event);
+  const approved=previews.get(id),forget=confirmation===undefined;
+  if(!approved||!signature||approved.signature!==signature)throw Error('Controleer eerst welke gegevens worden verwijderd.');
+  if(forget&&!approved.missing||!forget&&confirmation!==approved.name)throw Error('Controleer de map en de naam van de website.');
+  if(!forget&&approved.sharedDatabases.length)throw Error('Deze database wordt gedeeld met een andere website.');
+  if(!forget&&approved.missing&&approved.present===null)throw Error('Controleer eerst de database.');
+  const initialPlan=runtime.projectRemovalPlan(id);
+  previews.delete(id);removing=true;
   const initialState=runtime.snapshot(),mysqlWasRunning=initialState.services.find(item=>item.id==='mysql')?.status==='running';let mysqlStartedForRemoval=false;
   try{
-   if(initialPlan.databaseNames.length&&!initialState.settings.simulationMode){await ensureService('mysql');mysqlStartedForRemoval=!mysqlWasRunning&&runtime.snapshot().services.find(item=>item.id==='mysql')?.status==='running';runtime.refreshDatabases()}
+   if(!forget&&initialPlan.databaseNames.length&&!initialState.settings.simulationMode){await ensureService('mysql');mysqlStartedForRemoval=!mysqlWasRunning&&runtime.snapshot().services.find(item=>item.id==='mysql')?.status==='running'}
+   const current=await webFolders.preview(id);
+   if(current.signature!==signature||current.missing!==approved.missing||(!forget&&(current.present===null||approved.present!==null&&JSON.stringify(current.present)!==JSON.stringify(approved.present))))throw Error('De map of database is gewijzigd. Controleer het overzicht opnieuw.');
+   for(const projectId of current.projectIds)await stopServer(projectId);
    const plan=runtime.projectRemovalPlan(id);for(const share of runtime.snapshot().shares.filter(item=>plan.projectIds.has(item.projectId))){const active=lanShares.get(share.id);if(active){clearTimeout(active.timer);active.server.close();lanShares.delete(share.id)}}
    const before=runtime.snapshot(),apacheWasRunning=before.services.find(item=>item.id==='apache')?.status==='running',windowsService=before.settings.runtimeMode==='windows-service'&&!before.settings.simulationMode;
    if(apacheWasRunning){if(windowsService)await serviceCommand('Stop','apache');else await runtime.toggleService('apache')}
-   try{runtime.removeProject(id,confirmation);if(!before.settings.simulationMode){await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',before.settings.dataDirectory]);runtime.refreshProjectConfiguration()}return runtime.snapshot()}
+   try{
+    if(forget)runtime.forgetMissingProject(id,signature);
+    else runtime.removeProject(id,confirmation,signature);
+    if(!forget&&!before.settings.simulationMode&&!releaseInfo.localOnly){
+     await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',before.settings.dataDirectory]);
+     runtime.refreshProjectConfiguration();
+    }
+   }
    finally{if(apacheWasRunning&&runtime.snapshot().services.find(item=>item.id==='apache')?.status!=='running'){if(windowsService)await serviceCommand('Start','apache');else await runtime.toggleService('apache')}}
-  }finally{if(mysqlStartedForRemoval&&runtime.snapshot().services.find(item=>item.id==='mysql')?.status==='running')await toggleService('mysql')}
+  }finally{
+   try{if(mysqlStartedForRemoval&&runtime.snapshot().services.find(item=>item.id==='mysql')?.status==='running')await toggleService('mysql')}
+   finally{removing=false}
+  }
+  return runtime.snapshot();
+ }
+ ipcMain.handle('project:remove',(event,id:string,confirmation:string,signature:string)=>{
+  if(typeof confirmation!=='string'||!confirmation.trim())throw Error('Typ eerst de naam van de website.');
+  return changeWebsite(event,id,signature,confirmation);
  });
+ ipcMain.handle('project:forget-missing',(event,id:string,signature:string)=>changeWebsite(event,id,signature));
  ipcMain.handle('project:composer',(_,id:string,command:'install'|'update'|'audit')=>runtime.runComposer(id,command));
- ipcMain.handle('project:open',async(_,id:string,kind:'site'|'folder'|'terminal'|'code'|'developer')=>{const project=runtime.snapshot().projects.find(item=>item.id===id);if(!project)throw new Error('Project niet gevonden.');runtime.touchProject(id);if(kind==='folder')return shell.openPath(project.path);if(kind==='site'||kind==='developer'){await ensureService('php');await ensureService('apache');await ensureProjectDomain(project.domain);return shell.openExternal(projectUrl(project,kind==='developer'))}if(kind==='code')return shell.openExternal(`vscode://file/${project.path.replace(/\\/g,'/')}`);spawn('wt.exe',['-d',project.path],{cwd:project.path,windowsHide:true,shell:false,detached:true,stdio:'ignore'}).unref()});
+ ipcMain.handle('project:open',async(_,id:string,kind:'site'|'folder'|'terminal'|'code'|'developer')=>{const project=runtime.snapshot().projects.find(item=>item.id===id);if(!project)throw new Error('Project niet gevonden.');if(siteFolderStatus(project.path)==='missing')throw Error('De websitemap ontbreekt. Ga naar Websites om de koppelingen te controleren.');runtime.touchProject(id);if(kind==='folder')return shell.openPath(project.path);if(kind==='site'||kind==='developer'){for(const dependency of runtime.servicesForProject(project.id))await ensureService(dependency);await ensureProjectDomain(project.domain);return shell.openExternal(projectUrl(project,kind==='developer'))}if(kind==='code')return shell.openExternal(`vscode://file/${project.path.replace(/\\/g,'/')}`);spawn('wt.exe',['-d',project.path],{cwd:project.path,windowsHide:true,shell:false,detached:true,stdio:'ignore'}).unref()});
   ipcMain.handle('project:profile',(_,id:string,patch:Partial<ProjectProfile>)=>changeProjectProfile(id,patch));
  ipcMain.handle('project:php-version',async(_,id:string,version:string)=>{const state=runtime.setProjectPhpVersion(id,version);if(state.settings.runtimeMode==='windows-service'&&!state.settings.simulationMode)await serviceCommand('Refresh','php');return runtime.snapshot()});
  ipcMain.handle('project:manifest:write',(_,id:string)=>runtime.writeProjectManifest(id));
@@ -275,6 +410,7 @@ function registerIpc(){
   ipcMain.handle('task:add',(_,task)=>runtime.addTask(task));ipcMain.handle('task:delete',(_,id:string)=>runtime.deleteTask(id));ipcMain.handle('task:run',(_,projectId:string,taskId:string)=>runtime.runTask(projectId,taskId));
   ipcMain.handle('worker:save',(_,worker)=>runtime.saveWorker(worker));ipcMain.handle('worker:start',(_,id:string)=>runtime.startWorker(id));ipcMain.handle('worker:stop',(_,id:string)=>runtime.stopWorker(id));ipcMain.handle('worker:delete',(_,id:string)=>runtime.deleteWorker(id));
  ipcMain.handle('settings:update',async(_,patch)=>{
+  if(releaseInfo.localOnly&&['startWithWindows','dnsMode','backupSchedule','runtimeMode'].some(k=>k in patch))throw Error('Systeemwijzigingen zijn uitgeschakeld in deze lokale test.');
   const old=runtime.snapshot().settings,state=runtime.updateSettings(patch);
   if('startWithWindows'in patch)app.setLoginItemSettings({openAtLogin:Boolean(patch.startWithWindows),path:process.execPath});
   if((patch.webControlPort!==undefined||patch.webControlEnabled!==undefined)&&state.settings.runtimeMode==='application'){stopEmbeddedWebControl();await startEmbeddedWebControl()}
@@ -356,8 +492,16 @@ function registerIpc(){
   if(settings.folderMode){
    if(settings.requireSignedUpdates)throw new Error('Ondertekende updates zijn verplicht. Een ZIP kan niet op Authenticode worden gecontroleerd.');
    if(!update.portable)throw new Error('De updatebron biedt geen gecontroleerde ZIP aan voor deze uitgepakte installatie. Bekijk de release voor details.');
-   const zip=update.portable,destination=await downloadVerifiedUpdate(zip.downloadUrl,zip.sha256,`LocalDeck-${version}-Windows-x64.zip`,'zip',false,app.getPath('downloads'),zip.packageBytes);
-   shell.showItemInFolder(destination);return runtime.dismissUpdate();
+   const delta=currentDelta,zip=delta??update.portable;
+   const destination=await downloadVerifiedUpdate(zip.downloadUrl,zip.sha256,`LocalDeck-${version}-Windows-x64${delta?'-patch':''}.zip`,'zip',false,app.getPath('downloads'),zip.packageBytes);
+   if(!folderModeRoot)throw Error('De lokale map is niet beschikbaar.');
+   const launch=await prepareFolderUpdate(runtime,folderModeRoot,destination,zip.sha256,version,!!delta);
+   if(launch){
+    const backup=await prepareUpdateRecoveryPoint(version);
+    runtime.stageAtomicUpdate(version,destination,backup);
+    pendingUpdate=launch;setImmediate(()=>app.quit());
+   }
+   return runtime.dismissUpdate();
   }
   if(!update.downloadUrl||!update.sha256)throw new Error('Er is geen gecontroleerde installer beschikbaar.');
   if(settings.requireSignedUpdates&&update.signed===false)throw new Error('Ondertekende updates zijn verplicht. Deze installer is niet ondertekend.');
@@ -399,8 +543,28 @@ app.whenReady().then(async()=>{
   if(process.argv.includes('--localdeck-control-service')){await runHeadlessControl();return}
   if(process.argv.includes('--localdeck-mcp')){await runHeadlessIntegration('mcp');return}
   if(process.argv.some(arg=>arg.startsWith('--localdeck-cli='))){await runHeadlessIntegration('cli');return}
-   runtime=new RuntimeManager(runtimeDirectory(),runtimeOptions());runtime.beginSession();registerIpc();createWindow();createTray();await startEmbeddedWebControl();try{await startEmbeddedDns()}catch(error){console.warn('Lokale DNS kon niet starten:',error)}if(runtime.snapshot().settings.runtimeMode==='windows-service'&&runtime.snapshot().installation.status==='installed'){void runtime.refreshServiceStates();setInterval(()=>{runtime.reloadPersistedState();void runtime.refreshServiceStates()},3000)}else await runtime.recoverFromCrash();runtime.detectDevDrive();setInterval(()=>void runtime.applyResourcePolicy(),15_000);setTimeout(()=>runtime.markVersionHealthy(),8000);if(runtime.snapshot().settings.autoUpdateCheck)setTimeout(()=>void checkUpdates(false),3500);if(runtime.snapshot().settings.securityScanOnStart)setTimeout(()=>runtime.scanSecurity(),4500);
+   runtime=new RuntimeManager(runtimeDirectory(),runtimeOptions());runtime.beginSession();registerIpc();createWindow();createTray();await startEmbeddedWebControl();try{await startEmbeddedDns()}catch(error){console.warn('Lokale DNS kon niet starten:',error)}if(runtime.snapshot().settings.runtimeMode==='windows-service'&&runtime.snapshot().installation.status==='installed'){void runtime.refreshServiceStates();setInterval(()=>{runtime.reloadPersistedState();void runtime.refreshServiceStates()},3000)}else {await runtime.recoverFromCrash();let checking=false;setInterval(async()=>{if(checking||closing||runtime.snapshot().settings.simulationMode)return;checking=true;try{await runtime.refreshServiceStates()}catch(e){console.warn('Services:',e)}finally{checking=false}},9500)}runtime.detectDevDrive();setInterval(()=>void runtime.applyResourcePolicy(),15_000);setTimeout(()=>void confirmHealthyStart().catch(err=>console.warn('Startcontrole:',err)),8000);if(runtime.snapshot().settings.autoUpdateCheck)setTimeout(()=>void checkUpdates(false),3500);if(runtime.snapshot().settings.securityScanOnStart)setTimeout(()=>runtime.scanSecurity(),4500);
   });
 }
- app.on('before-quit',()=>{quitting=true;stopEmbeddedWebControl();stopEmbeddedDns();for(const share of lanShares.values()){clearTimeout(share.timer);share.server.close()}lanShares.clear();if(runtime)void runtime.shutdown()});
+ let closing=false, finished=false;
+ app.on('before-quit',event=>{
+  if(finished||!runtime||headlessInvocation)return;
+  event.preventDefault();
+  if(closing)return;
+  closing=true;quitting=true;
+  void (async()=>{
+   try {
+    await stopWorkbench();
+    await runtime.shutdown();
+    if(pendingUpdate){const launch=pendingUpdate;pendingUpdate=undefined;await launch()}
+    stopEmbeddedWebControl();stopEmbeddedDns();
+    for(const share of lanShares.values()){clearTimeout(share.timer);share.server.close()}
+    lanShares.clear();finished=true;app.quit();
+   }catch(error){
+    closing=false;quitting=false;pendingUpdate=undefined;
+    if(!win||win.isDestroyed())createWindow();else win.show();
+    dialog.showErrorBox('LocalDeck · Afsluiten onderbroken',error instanceof Error?error.message:String(error));
+   }
+  })();
+ });
 app.on('window-all-closed',()=>{if(!runtime?.snapshot().settings.minimizeToTray)app.quit()});

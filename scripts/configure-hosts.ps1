@@ -7,6 +7,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $runtime=[IO.Path]::GetFullPath($RuntimeDir)
+$testOnly=Test-Path -LiteralPath (Join-Path (Split-Path -Parent $runtime) 'localdeck-test.json') -PathType Leaf
 $stateFile=Join-Path $runtime 'state.json'
 if(!(Test-Path -LiteralPath $stateFile)){throw 'LocalDeck state.json ontbreekt.'}
 $state=Get-Content -LiteralPath $stateFile -Raw|ConvertFrom-Json
@@ -16,7 +17,7 @@ if(!(Test-Path -LiteralPath $mkcert)){throw 'De ingebouwde mkcert-runtime ontbre
 
 $hosts=Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
 $hostsContent=Get-Content -LiteralPath $hosts -Raw
-$usesHosts=!$state.settings.dnsMode-or$state.settings.dnsMode-eq'hosts'
+$usesHosts=(!$testOnly)-and(!$state.settings.dnsMode-or$state.settings.dnsMode-eq'hosts')
 $testDomains=@($projects|Where-Object{$_.domain-like'*.test'}|ForEach-Object{[string]$_.domain})
 $start='# LocalDeck BEGIN';$end='# LocalDeck END';$pattern='(?ms)^# LocalDeck BEGIN.*?^# LocalDeck END\s*'
 $expectedLines=@($start);foreach($domain in $testDomains){$expectedLines+="127.0.0.1`t$domain";$expectedLines+="::1`t$domain"};$expectedLines+=$end
@@ -38,6 +39,10 @@ function Test-LocalCaTrusted {
   }catch{return $false}
 }
 $caTrusted=Test-LocalCaTrusted
+if($testOnly -and !$caTrusted){
+  Write-Host 'Lokale test: Windows-certificaatopslag en hosts blijven ongewijzigd. HTTP blijft beschikbaar.'
+  return
+}
 $needsAdmin=$hostsNeedUpdate-or($needsCertificates-and!$caTrusted)
 if($needsAdmin-and!$isAdmin){
   $arguments="-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -RuntimeDir `"$runtime`""

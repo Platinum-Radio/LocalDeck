@@ -1,4 +1,5 @@
 import {useEffect, useMemo, useState} from 'react';
+import releaseInfo from '../electron/release-info.json';
 import {
   Activity, AlertTriangle, Archive, Beaker, CheckCircle2, ChevronRight, Code2, Command,
   Database, FolderInput, FolderOpen, GitFork, Globe2, Info, LayoutDashboard, ListChecks,
@@ -17,9 +18,13 @@ import {ActionCenterPage, ApiStudioPage, AutomationPage, QualityLabPage} from '.
 import {DebugInbox, LocalDeckFix, ProjectWorkspace, type EasePage} from './EaseCenter';
 import {SettingsCenter} from './SettingsCenter';
 import {UpdateCenter} from './UpdateCenter';
+import {DeckHome, StudioHub, tools, type DeckTool, useDeckTheme} from './DeckHome';
+import {DatabaseStudio} from './DatabaseStudio';
+import {Websites} from './Websites';
+import {MissingWebsites,ProjectRemovalDialog,useMissingWebsites} from './WebsiteRemoval';
 import {installDocumentTranslations, translateText} from './i18n';
 
-type Page = EasePage;
+type Page = EasePage | 'workbench';
 type CreationKind = 'new' | 'existing' | 'git';
 type ProjectCreationTemplate = 'php' | 'wordpress' | 'laravel' | 'symfony' | 'drupal';
 type ActionNotice = Omit<ActionFeedback, 'tone'> & {id: number; tone: 'success' | 'info' | 'warning' | 'error'};
@@ -27,7 +32,8 @@ interface NavigationItem {id: Page; label: string; icon: LucideIcon; simple: boo
 
 const navigation: NavigationItem[] = [
   {id: 'dashboard', label: 'Overzicht', icon: LayoutDashboard, simple: true},
-  {id: 'projects', label: 'Projecten', icon: Code2, simple: true},
+  {id: 'projects', label: 'Websites', icon: Globe2, simple: true},
+  {id: 'workbench', label: 'Werkbank', icon: Beaker, simple: true},
   {id: 'services', label: 'Services', icon: Server, simple: true},
   {id: 'databases', label: 'Databases', icon: Database, simple: true},
   {id: 'mail', label: 'E-mail', icon: Mail, simple: true},
@@ -49,8 +55,9 @@ const navigation: NavigationItem[] = [
 ];
 
 const subtitles: Record<Page, string> = {
+  workbench: 'Projectgereedschap en lokale tests.',
   dashboard: 'Alles instellen en bedienen vanuit één werkplek.',
-  projects: 'Open, beheer, test en herstel je website vanuit één scherm.',
+  projects: 'Open, bewerk en beheer je lokale websites.',
   studio: 'Git, blueprints, branchomgevingen en reproduceerbare runtimes.',
   services: 'Kies app-modus of echte Windows-services.',
   automation: 'Startprofielen, afhankelijkheden, poortbindingen, queues en schedulers.',
@@ -72,6 +79,7 @@ const subtitles: Record<Page, string> = {
 };
 
 function badgeFor(id: Page, state: AppState) {
+  if (id === 'projects') return state.projects.length;
   if (id === 'actions') return state.actionOperations.filter(item => item.status === 'running').length;
   if (id === 'logs') return state.logs.length;
   if (id === 'snapshots') return state.snapshots.length;
@@ -85,15 +93,30 @@ function badgeFor(id: Page, state: AppState) {
 
 export default function Shell() {
   const requestedPage = new URLSearchParams(window.location.search).get('page') as Page | null;
-  const initialPage = navigation.some(item => item.id === requestedPage) ? requestedPage! : 'dashboard';
+  const requestedTool=tools.find(([key])=>key===String(requestedPage))?.[0];
+  const initialPage = requestedTool?'workbench':navigation.some(item => item.id === requestedPage) ? requestedPage! : 'dashboard';
   const [state, setState] = useState<AppState | null>(null);
   const [page, setPage] = useState<Page>(initialPage);
+  const [tool,setTool]=useState<DeckTool>(requestedTool||'editor');
+  const [selected,setSelected]=useState('');
+  const theme=useDeckTheme();
+  const showTool=(next:DeckTool,projectId:string)=>{setTool(next);setSelected(projectId);setPage('workbench')};
   const [projectModal, setProjectModal] = useState(false);
+  const [managing,manage]=useState('');
+  const [removing,remove]=useState<Project|null>(null);
+  const sync=useMissingWebsites(!!state&&state.installation.status==='installed',!!removing||projectModal);
+  const missing=new Set(sync.issues.map(issue=>issue.id));
+  const details=state?.projects.find(p=>p.id===managing&&!missing.has(p.id));
+  const navigate=(next:Page)=>{manage('');setPage(next)};
+  const review=(site:Project)=>{navigate('projects');remove(site)};
   const [palette, setPalette] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<ActionNotice | null>(null);
 
+  useEffect(()=>{if(state)document.title='LocalDeck '+state.update.currentVersion+(releaseInfo.localOnly?' Preview':'')},[state?.update.currentVersion]);
+  useEffect(()=>{document.querySelector('.app>main')?.scrollTo({top:0});window.scrollTo(0,0)},[page,tool]);
   useEffect(() => {void window.localdeck.getState().then(setState); return window.localdeck.onStateChanged(setState);}, []);
+  useEffect(()=>{if(state&&window.localdeck.studio)void window.localdeck.studio('overview',{action:'rendered'}).catch(()=>{});},[!!state]);
   useEffect(() => {if (!state) return; return installDocumentTranslations(state.settings.language);}, [state?.settings.language]);
   useEffect(() => {if (!notice) return; const timer = window.setTimeout(() => setNotice(current => current?.id === notice.id ? null : current), 5600); return () => window.clearTimeout(timer);}, [notice]);
   useEffect(() => {
@@ -132,11 +155,11 @@ export default function Shell() {
   return (
     <div className={`app interface-${interfaceMode} ${state.settings.privacyMode ? 'privacyMode' : ''}`}>
       <aside>
-        <div className="brand"><div className="brandmark"><img src="./icon-512.png" alt="" /></div><div><b>LocalDeck</b><small>Windows development</small></div></div>
+        <div className="brand"><div className="brandmark"><img src="./icon-512.png" alt="" /></div><div><b>LocalDeck</b><small>{state.update.currentVersion} · {releaseInfo.localOnly?'PREVIEW':'WINDOWS'}</small></div></div>
         <nav aria-label="Hoofdnavigatie">
           {visibleNavigation.map(item => {
             const Icon = item.icon; const badge = badgeFor(item.id, state); const firstAdvanced = interfaceMode === 'advanced' && item.id === 'studio';
-            return <div className="navigationEntry" key={item.id}>{firstAdvanced ? <small className="navigationGroup">GEAVANCEERD</small> : null}<button title={item.label} className={page === item.id ? 'active' : ''} onClick={() => setPage(item.id)}><Icon /><span>{item.label}</span>{badge ? <i>{badge}</i> : null}</button></div>;
+            return <div className="navigationEntry" key={item.id}>{firstAdvanced ? <small className="navigationGroup">GEAVANCEERD</small> : null}<button title={item.label} className={page === item.id ? 'active' : ''} onClick={() => navigate(item.id)}><Icon /><span>{item.label}</span>{badge ? <i>{badge}</i> : null}</button></div>;
           })}
         </nav>
         <div className="sidebarMode" role="group" aria-label="Interfacemodus"><button title="Eenvoudige modus" className={interfaceMode === 'simple' ? 'active' : ''} onClick={() => switchMode('simple')}><Sparkles /><span>Eenvoudig</span></button><button title="Geavanceerde modus" className={interfaceMode === 'advanced' ? 'active' : ''} onClick={() => switchMode('advanced')}><Settings /><span>Geavanceerd</span></button></div>
@@ -145,22 +168,36 @@ export default function Shell() {
         <div className="version">LocalDeck v{state.update.currentVersion} · Windows</div>
       </aside>
       <main>
-        <header><div><h1>{current.label}</h1><p>{subtitles[page]}</p></div><div className="headerActions"><div className={`health ${running ? 'online' : ''}`}><span />{running ? `${running} actief` : 'Alles gestopt'}</div><button className="ghost commandButton" onClick={() => setPalette(true)}><Command />Ctrl K</button><button className="ghost privacyButton" title="Presentatie-/privacymodus" onClick={() => void action(() => window.localdeck.updateSettings({privacyMode: !state.settings.privacyMode}))}><ShieldCheck /><span>{state.settings.privacyMode ? 'Privacy aan' : 'Privacy'}</span></button><button className="ghost workspaceButton" onClick={() => void window.localdeck.openWorkspace()}><FolderOpen /><span>Websites-map</span></button><button className="ghost webControlButton" onClick={() => void action(() => window.localdeck.openTool('webcontrol'))}>Webbeheer</button><button className="primary" onClick={() => setProjectModal(true)}><Plus /><span>Nieuw project</span></button></div></header>
+        <header><div><h1>{page==='dashboard'?'LocalDeck '+(state.settings.language==='en'?'Workspace':'Werkruimte'):current.label}</h1><p>{subtitles[page]}</p></div><div className="headerActions"><div className={`health ${running ? 'online' : ''}`}><span />{running ? `${running} actief` : 'Alles gestopt'}</div><button className="ghost commandButton" onClick={() => setPalette(true)}><Command />Ctrl K</button><button className="ghost privacyButton" title="Presentatie-/privacymodus" onClick={() => void action(() => window.localdeck.updateSettings({privacyMode: !state.settings.privacyMode}))}><ShieldCheck /><span>{state.settings.privacyMode ? 'Privacy aan' : 'Privacy'}</span></button><button className="ghost workspaceButton" onClick={() => void window.localdeck.openWorkspace()}><FolderOpen /><span>Websites-map</span></button><button className="ghost webControlButton" onClick={() => void action(() => window.localdeck.openTool('webcontrol'))}>Webbeheer</button><button className="primary" onClick={() => setProjectModal(true)}><Plus /><span>Nieuw project</span></button></div></header>
         {error ? <div className="error"><ShieldCheck />{error}<button onClick={() => setError('')}><X /></button></div> : null}
-        {page === 'dashboard' ? <ControlDashboard state={state} action={action} openProject={() => setProjectModal(true)} /> : null}
-        {page === 'projects' ? <><ProjectWorkspace state={state} action={action} navigate={setPage} openProject={() => setProjectModal(true)} />{interfaceMode === 'advanced' ? <details className="advancedDrawer"><summary><Settings />Geavanceerd projectbeheer<ChevronRight /></summary><ControlProjects state={state} action={action} openProject={() => setProjectModal(true)} /><ProjectProfiles state={state} action={action} /></details> : null}</> : null}
+        <MissingWebsites state={state} items={sync.visible} review={review} close={sync.dismiss} />
+        {page === 'dashboard' ? state.installation.status==='installed'||state.settings.simulationMode?<DeckHome state={state} action={action} select={showTool} navigate={navigate} missing={missing} review={review} theme={theme} create={()=>setProjectModal(true)} />:<ControlDashboard state={state} action={action} openProject={()=>setProjectModal(true)} /> : null}
+        {page === 'workbench' ? <StudioHub state={state} tool={tool} projectId={selected} select={showTool} create={()=>setProjectModal(true)} /> : null}
+        {page === 'projects' && <>
+          {details ? <>
+            <div className="ws-manage">
+              <button type="button" className="ghost" onClick={()=>manage('')}>← {state.settings.language==='en'?'All websites':'Alle websites'}</button>
+              <button type="button" className="ghost" onClick={()=>showTool('time',details.id)}><Archive/>Time Machine</button>
+              <button type="button" className="primary" onClick={()=>showTool('editor',details.id)}><Code2/>Editor</button>
+            </div>
+            <ProjectWorkspace state={state} action={action} navigate={navigate} openProject={()=>setProjectModal(true)} selectedId={details.id} onSelect={manage}/>
+          </> : <Websites state={state} action={action} create={()=>setProjectModal(true)} showTool={showTool} manage={manage} remove={remove} missing={missing}/>}
+          {interfaceMode==='advanced'&&<details className="advancedDrawer"><summary><Settings/>Geavanceerd projectbeheer<ChevronRight/></summary>
+            <ControlProjects state={state} action={action} openProject={()=>setProjectModal(true)}/><ProjectProfiles state={state} action={action}/>
+          </details>}
+        </>}
         {page === 'studio' ? <StudioPage state={state} action={action} /> : null}
         {page === 'services' ? <ControlServices state={state} action={action} /> : null}
         {page === 'automation' ? <AutomationPage state={state} action={action} /> : null}
         {page === 'actions' ? <ActionCenterPage state={state} action={action} /> : null}
         {page === 'quality' ? <QualityLabPage state={state} action={action} /> : null}
         {page === 'api' ? <ApiStudioPage state={state} action={action} /> : null}
-        {page === 'databases' ? <><ControlDatabases state={state} action={action} /><DatabaseWorkbench state={state} /><DatabaseUsersPanel state={state} action={action} /></> : null}
+        {page === 'databases' ? <><ControlDatabases state={state} action={action} /><div className="ld13"><DatabaseStudio state={state} action={action}/></div><DatabaseWorkbench state={state} /><DatabaseUsersPanel state={state} action={action} /></> : null}
         {page === 'snapshots' ? <SnapshotsPage state={state} action={action} /> : null}
         {page === 'tasks' ? <TasksPage state={state} action={action} /> : null}
         {page === 'mail' ? <><ControlMail state={state} action={action} /><MailSettings state={state} action={action} /><MailRetentionPanel state={state} action={action} /></> : null}
-        {page === 'doctor' ? <><LocalDeckFix state={state} action={action} />{interfaceMode === 'advanced' ? <details className="advancedDrawer"><summary><Settings />Technische diagnose en overdracht<ChevronRight /></summary><OperationsCenter state={state} action={action} /></details> : null}</> : null}
-        {page === 'updates' ? <UpdateCenter state={state} action={action} /> : null}
+        {page === 'doctor' ? <><div className="ld13"><div className="d13-stat"><button className="primary" onClick={()=>showTool('assistant',selected)}><Sparkles/>Doctor Pro</button><button className="ghost" onClick={()=>showTool('monitor',selected)}><Activity/>Monitor</button></div></div><LocalDeckFix state={state} action={action} />{interfaceMode === 'advanced' ? <details className="advancedDrawer"><summary><Settings />Technische diagnose en overdracht<ChevronRight /></summary><OperationsCenter state={state} action={action} /></details> : null}</> : null}
+        {page === 'updates' ? <><div className="ld13"><div className="d13-stat"><button className="ghost" onClick={()=>showTool('maintenance',selected)}><PackageOpen/>{state.settings.language==='en'?'Offline package manager':'Offline pakketbeheer'}</button><button className="ghost" onClick={()=>showTool('catalog',selected)}><Zap/>{state.settings.language==='en'?'Extensions':'Extensies'}</button></div></div><UpdateCenter state={state} action={action} /></> : null}
         {page === 'security' ? <SecurityPage state={state} action={action} /> : null}
         {page === 'catalog' ? <CatalogPage state={state} action={action} /> : null}
         {page === 'runtime' ? <><ControlRuntime state={state} action={action} /><RuntimeExtras state={state} action={action} /></> : null}
@@ -168,18 +205,21 @@ export default function Shell() {
         {page === 'logs' ? <ControlLogs state={state} action={action} /> : null}
         {page === 'settings' ? <SettingsCenter state={state} action={action} /> : null}
       </main>
+      {removing&&<ProjectRemovalDialog key={removing.id} project={removing} state={state} action={action} close={()=>remove(null)}/>}
       {projectModal ? <ProjectPopup state={state} action={action} close={() => setProjectModal(false)} /> : null}
-      {palette ? <CommandPalette state={state} navigate={next => {setPage(next); setPalette(false);}} action={action} openProject={() => {setProjectModal(true); setPalette(false);}} close={() => setPalette(false)} /> : null}
+      {palette ? <CommandPalette tool={key=>showTool(key,selected)} state={state} navigate={next => {navigate(next); setPalette(false);}} action={action} openProject={() => {setProjectModal(true); setPalette(false);}} close={() => setPalette(false)} /> : null}
       <UpdatePopup update={state.update} settings={state.settings} action={action} /><FirstRunPopup state={state} action={action} />
       {notice ? <div className={`actionToast ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'} aria-live="polite"><div className="actionToastIcon"><NoticeIcon /></div><div><b>{notice.title}</b><p>{notice.message}</p></div><button aria-label="Melding sluiten" onClick={() => setNotice(null)}><X /></button><span className="actionToastTimer" /></div> : null}
     </div>
   );
 }
 
-function CommandPalette({state, navigate, action, openProject, close}: {state: AppState; navigate: (page: Page) => void; action: StateAction; openProject: () => void; close: () => void}) {
+function CommandPalette({state, navigate, action, openProject, close, tool}: {tool:(key:DeckTool)=>void;state: AppState; navigate: (page: Page) => void; action: StateAction; openProject: () => void; close: () => void}) {
   const [query, setQuery] = useState(''); const needle = query.trim().toLowerCase(); const language = state.settings.language;
   const pages = navigation.filter(item => !needle || translateText(item.label, language).toLowerCase().includes(needle));
   const commands = [
+    ...tools.map(([key,nl,en,icon])=>({id:'tool-'+key,label:(language==='en'?en:nl)+' · '+(language==='en'?'Workbench':'Werkbank'),icon,run:async()=>{tool(key);return true}})),
+    ...state.projects.map(p=>({id:'open-'+p.id,label:p.name+' · '+p.domain,icon:Globe2,run:async()=>action(async()=>{await window.localdeck.openProject(p.id,'site');return window.localdeck.getState()})})),
     {id: 'all-start', label: 'Alle services starten', icon: Radio, run: () => action(() => window.localdeck.toggleAll(true))},
     {id: 'all-stop', label: 'Alle services stoppen', icon: X, run: () => action(() => window.localdeck.toggleAll(false))},
     {id: 'ports', label: 'Port Autopilot 2 uitvoeren', icon: Network, run: () => action(() => window.localdeck.inspectAllPorts())},

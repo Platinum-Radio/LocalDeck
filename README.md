@@ -19,7 +19,7 @@
 <p align="center">
   <img alt="Windows 11; Windows 10 compatibility" src="https://img.shields.io/badge/Windows-11%20%7C%2010%20compatibility-1677ff?style=flat-square&logo=windows11&logoColor=white">
   <img alt="PHP 8.2 through 8.6" src="https://img.shields.io/badge/PHP-8.2%E2%80%938.6-777bb4?style=flat-square&logo=php&logoColor=white">
-  <img alt="LocalDeck 1.2.1" src="https://img.shields.io/badge/release-1.2.1-22c55e?style=flat-square">
+  <img alt="LocalDeck 2.0.0" src="https://img.shields.io/badge/release-2.0.0-22c55e?style=flat-square">
   <img alt="Offline-first" src="https://img.shields.io/badge/runtime-offline--first-18bfe8?style=flat-square">
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-2ea44f?style=flat-square"></a>
 </p>
@@ -27,6 +27,14 @@
 LocalDeck brings a complete local web-development stack into one polished Windows desktop application. Start every service individually, manage projects and databases, create local domains with automatic HTTPS, inspect captured email, and choose whether the stack runs only with LocalDeck or as persistent Windows services.
 
 The complete runtime is included. The standard setup requires no LocalDeck account, license key, online activation, or separate component downloads.
+
+## What's new in 2.0
+
+Open the **Workbench** or press **Ctrl+K**. Edit a site in Website Studio, check its PHP code, preview different screen sizes and test changes in a separate environment. Database Studio lets you inspect relationships, compare schemas and edit supported InnoDB tables with a backup before changes.
+
+The dashboard adds live graphs, favorite sites and local previews. Monitor shows HTTP timing by site and MySQL timing across the server. Doctor Pro lets you review port changes and undo the last change during the same session.
+
+Save encrypted `.localdeck` capsules or move a supported website to Trash. Trash preserves the live database and a SQL copy. Database dumps from another LocalDeck installation are extracted offline for review. Deployment rehearsals compare files locally without publishing to a remote server.
 
 ## Why LocalDeck?
 
@@ -49,6 +57,8 @@ The complete runtime is included. The standard setup requires no LocalDeck accou
 | Redis | Local cache, sessions, queues, and worker workflows |
 | Composer | PHP dependency management and project tasks |
 | mkcert, WinSW, and supporting runtimes | Automatic local certificates and optional Windows service mode |
+
+Optional integrations are separate from the bundled stack. Nginx, Caddy, Node.js and Python require compatible local executables. PostgreSQL and MariaDB connections need a running server and a compatible client. Docker inventory requires Docker Desktop. Optional local advice requires Ollama for Windows and a local model. The regular diagnostics work without AI.
 
 ## Screenshots
 
@@ -73,11 +83,11 @@ Closing the main window can minimize LocalDeck to the Windows notification area,
 
 1. Open the [LocalDeck download page](https://localdeck.nl/downloads.php?lang=en) or the [official GitHub releases](https://github.com/Platinum-Radio/LocalDeck/releases/latest).
 2. Choose the **EXE installer** or the **ZIP extract-only package**.
-3. Start LocalDeck and select app mode or Windows service mode.
+3. Start LocalDeck, select app mode or Windows service mode and complete the built-in offline runtime setup.
 4. Select **Start all** or start only the services your project needs.
 5. Open `http://localhost`, your project domain, phpMyAdmin, or Web Management directly from the dashboard.
 
-LocalDeck stores local websites in its dedicated `websites` folder. The ZIP edition can be extracted into a folder of your choice and launched through `LocalDeck.exe` without running an installer.
+The installed app uses `%APPDATA%\LocalDeck\runtime\www` by default. For the ZIP, extract the whole archive into a new writable folder and run `LocalDeck.exe` there. Keep `localdeck-folder.json` next to the executable. The ZIP workspace uses the `websites` folder alongside `runtime` and `data`.
 
 ## Highlights
 
@@ -95,14 +105,14 @@ LocalDeck stores local websites in its dedicated `websites` folder. The ZIP edit
 
 ## Downloads
 
-LocalDeck for Windows is published in two formats:
+LocalDeck 2.0.0 is one full Windows x64 edition in two formats:
 
 | Download | Use it when… |
 | --- | --- |
-| **EXE installer** | You want the standard Windows installation wizard, shortcuts, and an installed application. |
-| **ZIP extract-only** | You want to extract LocalDeck into a folder of your choice and run `LocalDeck.exe` directly. |
+| **EXE installer** · `LocalDeck-2.0.0-Windows-Setup-x64.exe` | You want the standard Windows installation wizard, shortcuts, and an installed application. |
+| **ZIP extract-only** · `LocalDeck-2.0.0-Windows-x64.zip` | You want to extract LocalDeck into a folder of your choice and run `LocalDeck.exe` directly. |
 
-Version [1.2.1](https://github.com/Platinum-Radio/LocalDeck/releases/tag/v1.2.1) fixes Apache startup when the managed listening port differs from the dashboard setting. The Update Center can use GitHub when the official feed is unavailable, while preserving SHA-256 verification. Folder installations offer a ZIP without overwriting the running installation.
+Both formats include the 14 offline packages from 1.2.1. Compare your download's SHA-256 hash with the matching entry in `SHA256SUMS.txt`. Before upgrading, back up websites and databases, stop services and quit LocalDeck from the notification area. Do not extract the ZIP over an existing workspace or preview.
 
 The newest release is shown first. Older versions remain available from the [release archive](https://localdeck.nl/downloads.php?lang=en) or [GitHub](https://github.com/Platinum-Radio/LocalDeck/releases).
 

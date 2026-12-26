@@ -90,6 +90,8 @@ export function installBrowserPreview(){
   if(property==='compareDatabaseSchemas')return async()=>({left:'webshop',right:'webshop_test',onlyLeft:['audit_log'],onlyRight:[],changed:[{table:'products',left:'18 kolommen',right:'17 kolommen'}]});
   if(property==='getDatabaseUsers')return async()=>[{user:'root',host:'localhost',plugin:'caching_sha2_password',locked:false},{user:'webshop_app',host:'127.0.0.1',plugin:'caching_sha2_password',locked:false}];
   if(property==='openProject')return async()=>undefined;
+  if(property==='scanWebsites')return async()=>[];
+  if(property==='projectRemovalPreview')return async()=>{throw Error('Alleen beschikbaar in de Windows-app. / Available in the Windows app only.')};
   if(property==='toggleService')return async(id:ServiceId)=>{previewState={...previewState,services:previewState.services.map(service=>service.id===id?{...service,status:service.status==='running'?'stopped':'running',health:service.status==='running'?'unknown':'healthy'}:service)};return publish()};
   if(property==='toggleAll')return async(start:boolean)=>{previewState={...previewState,services:previewState.services.map(service=>({...service,status:start?'running':'stopped',health:start?'healthy':'unknown'}))};return publish()};
   if(property==='setRuntimeMode')return async(mode:AppState['settings']['runtimeMode'])=>{previewState={...previewState,settings:{...previewState.settings,runtimeMode:mode}};return publish()};

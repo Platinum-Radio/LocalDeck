@@ -19,7 +19,7 @@ $server = $_SERVER['SERVER_SOFTWARE'] ?? 'Apache';
     <div class="cards">
       <div class="card"><b>PHP</b><?=htmlspecialchars($phpVersion)?></div>
       <div class="card"><b>Webserver</b><?=htmlspecialchars($server)?></div>
-      <div class="card"><b>Adres</b>localhost/voorbeeld-website</div>
+      <div class="card"><b>Poort</b><?= (int)($_SERVER['SERVER_PORT'] ?? 0) ?></div>
     </div>
   </main>
 </body>

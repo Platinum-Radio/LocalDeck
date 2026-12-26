@@ -1,0 +1,24 @@
+.ld13 .ld-bin,.ld-bin-panel{display:grid;min-width:0;gap:14px;overflow-wrap:anywhere}
+.ld-bin :is(.ld-bin-top,.ld-bin-actions,article,h2,h3,label){display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ld-bin .ld-bin-top{justify-content:space-between}
+.ld-bin .ld-bin-actions{justify-content:flex-end}
+.ld-bin h2{font-size:21px}
+.ld-bin h3{font-size:16px}
+.ld-bin h2 svg,.ld-bin h3 svg{color:var(--accent);width:20px;height:20px}
+.ld-bin-panel,.ld-bin dialog{padding:18px;border:1px solid var(--stroke);border-radius:16px;background:var(--dk);color:var(--ink);font-size:13px}
+.ld-bin article,.ld-bin .ld-bin-empty{border-top:1px solid var(--stroke);padding-top:14px}
+.ld-bin article>div{flex:1 1 235px;min-width:0}
+.ld-bin article strong{font-size:15px}
+.ld-bin article svg{vertical-align:middle;margin-right:3px}
+.ld-bin article details{margin-top:5px;color:var(--soft);user-select:text;font-size:12px}
+.ld-bin summary{cursor:pointer;color:var(--accent)}
+.ld-bin summary:hover{text-decoration:underline}
+.ld-bin :is(input,select){background:var(--entry);color:var(--ink);border:1px solid var(--stroke);padding:8px 11px;border-radius:8px;font-size:13px}
+.ld-bin .ld-bin-error,.ld-bin .ld-bin-due{color:#e48952}
+[data-deck-theme=light] .ld-bin :is(.ld-bin-error,.ld-bin-due){color:#9e3e1a}
+.ld-bin .ld-bin-success{color:var(--jade)}
+.ld-bin dialog{margin:auto;box-shadow:0 20px 70px #0005;width:min(470px,90vw);max-height:85vh;overflow:auto;overscroll-behavior:contain}
+.ld-bin dialog p,.ld-bin dialog .ld-bin-actions{margin-top:15px}
+.ld-bin dialog input{max-width:145px}
+.ld-bin dialog::backdrop{background:#040713aa;backdrop-filter:blur(4px)}
+.ld-bin dialog .primary{background:#bd3449;color:white;border:0}

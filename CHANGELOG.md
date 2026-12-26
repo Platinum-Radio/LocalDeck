@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0 — Nieuwe werkruimte voor Windows x64 (26 december 2026)
+
+- Het dashboard toont websitevoorbeelden, favorieten en verplaatsbare grafieken van de actieve services. Met Ctrl+K zoek je ook in de Werkbank.
+- Het websiteoverzicht meldt ontbrekende mappen. De prullenbak bewaart bij zelfstandige websites de bestanden, certificaten en een kopie van de gekoppelde database. De actieve database blijft behouden. Definitief verwijderen is een aparte keuze.
+- Met versleutelde `.localdeck`-capsules en aparte test- en acceptatieomgevingen kun je wijzigingen buiten de oorspronkelijke website uitproberen. SQL uit andere installaties wordt alleen offline uitgepakt.
+- Website Studio heeft tabbladen, syntaxcontrole en voorbeelden op verschillende schermformaten. De WordPress-gereedschappen controleren herstelpunten vóór updates en bieden een tijdelijke onderhoudsmodus.
+- Database Studio toont tabellen en relaties, vergelijkt schema's en ondersteunt bewerkingen met voorafgaande back-up voor geschikte InnoDB-tabellen.
+- De servermonitor toont HTTP-verkeer per website en serverbrede MySQL-tijden. Doctor Pro controleert poorten en kan de laatste eigen poortwijziging binnen dezelfde sessie terugdraaien.
+- Proefuitrol voor SFTP, FTPS, Plesk, DirectAdmin en GitHub vergelijkt bestanden en bewaart lokale controlepunten zonder bestanden te publiceren.
+- Het Updatecentrum toont pakketversies en SHA-256-controles. Webbeheer gebruikt per poort een eigen cookie.
+- Eén volledige versie, als installatie-EXE en als uitpak-ZIP. De 14 offline pakketten zijn ongewijzigd ten opzichte van 1.2.1. Extra servers, Docker Desktop en lokale AI via Ollama zijn optioneel en niet meegeleverd.
+
 ## 1.2.1 — Apache en updateherstel (2 december 2026)
 
 - Bij het starten of herstellen zet LocalDeck een afwijkende, door LocalDeck beheerde Apache-luisterpoort weer gelijk aan de dashboardinstelling. Eigen adres- en protocolregels blijven behouden.

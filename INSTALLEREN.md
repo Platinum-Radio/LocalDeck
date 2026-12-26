@@ -1,53 +1,55 @@
-# LocalDeck-runtime installeren
-
-Gebruik bij voorkeur `installer\Install-LocalDeck-Silent.vbs`. Dit opent alleen de normale Windows UAC-bevestiging; het PowerShell/DOS-venster blijft verborgen. Beheerrechten zijn alleen nodig om de actuele Microsoft Visual C++ Runtime te installeren; LocalDeck zelf en de databases blijven in je gebruikersprofiel.
-
-Handmatig via een zichtbaar PowerShell-venster kan ook:
-
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\install-runtime.ps1
-```
-
-De installatie komt uitsluitend in `%APPDATA%\LocalDeck\runtime`. Een bestaande XAMPP-, Apache- of MySQL-installatie wordt niet aangepast. Alle 14 runtimepakketten zijn ingebouwd; tijdens de runtime-installatie wordt niets gedownload. Daarom zijn de distributiebestanden groter dan eerdere previews.
+# LocalDeck 2.0.0 voor Windows x64 installeren
 
 ## Installeren of uitpakken
 
-- `LocalDeck-1.0.0-Windows-Setup-x64.exe` installeert LocalDeck via de normale Windows-installatiewizard.
-- `LocalDeck-1.0.0-Windows-x64.zip` kun je uitpakken in iedere map waarop je schrijfrechten hebt. Start daarna `LocalDeck.exe` in die map; het dashboard en de runtimegegevens blijven gescheiden.
+Er is één volledige versie. Kies één van de twee bestanden:
 
-Dit zijn de enige twee openbare downloadbestanden: één EXE om te installeren en één ZIP om alleen uit te pakken. Ze worden pas aangemaakt nadat de interne startklare map op Windows is goedgekeurd. Voor tussentijdse controle gebruik je `LocalDeck-Startklaar\LocalDeck.exe`.
+- `LocalDeck-2.0.0-Windows-Setup-x64.exe` opent de installatie-assistent. LocalDeck bewaart de runtime standaard in `%APPDATA%\LocalDeck\runtime` en de websites in de submap `www`.
+- `LocalDeck-2.0.0-Windows-x64.zip` pak je volledig uit in een nieuwe, beschrijfbare map. Open daarna `LocalDeck.exe`. Laat `localdeck-folder.json` naast het programma staan. De mappen `websites`, `runtime` en `data` horen bij deze werkruimte. De installatie-EXE is hiervoor niet nodig.
 
-De uitpakbare ZIP hoeft niet in `Program Files` te staan. Windows-services en de lokale DNS-modus vragen, net als bij de geïnstalleerde versie, eenmalig UAC-toestemming.
+Controleer de SHA-256 van het gekozen bestand met de bijbehorende regel in `SHA256SUMS.txt`. Voorbeeld voor de ZIP, vanuit de downloadmap:
 
-Je kunt de installatie ook volledig vanuit LocalDeck starten via **Installatie → Nu installeren**. Achtergrondprocessen starten zonder CMD- of PowerShell-vensters.
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\LocalDeck-2.0.0-Windows-x64.zip
+```
 
-Na installatie kun je op het dashboard **Open localhost** of **phpMyAdmin** kiezen. LocalDeck start de vereiste services stil op de achtergrond. De startpagina is bereikbaar via zowel `http://localhost` als `http://127.0.0.1`; bij een aangepaste Apache-poort gebruikt de dashboardknop automatisch het juiste adres.
+## Overstappen van 1.2.1 of een preview
+
+Maak eerst een back-up van je websites en exporteer de bijbehorende databases. Stop de services en kies **Afsluiten** via het LocalDeck-pictogram in het Windows-systeemvak. Het rode kruis kan de app alleen verbergen.
+
+Pak de nieuwe ZIP niet over een bestaande werkruimte of preview uit. Bewaar de oude map totdat je je websites, databases, poorten en certificaten in de nieuwe omgeving hebt gecontroleerd. De standaardpoorten kunnen verschillen van de preview. Gebruik de dashboardknoppen voor de juiste adressen.
+
+## Eerste start
+
+Kies de uitvoermodus en klik bij een nieuwe werkruimte op **Runtime installeren en doorgaan**. De 14 pakketten zijn inbegrepen. Je hebt hiervoor geen LocalDeck-account, activatie of losse downloads nodig. Windows kan om toestemming vragen voor de Microsoft Visual C++ Runtime, lokale certificaten, domeininstellingen of Windows-services.
+
+Klik op **Alles starten** of start per service. Open vervolgens **localhost** of **phpMyAdmin** via het dashboard. Standaard is de startpagina bereikbaar op `http://localhost` en `http://127.0.0.1`. Bij een poortconflict kun je via **Werkbank → Servers & tools → Doctor Pro** eerst de voorgestelde wijzigingen bekijken.
 
 ## Uitvoermodus
 
-Bij de eerste start kiest de gebruiker:
+- **Zoals XAMPP:** de services draaien zolang LocalDeck actief is en stoppen bij volledig afsluiten.
+- **Windows-services:** services kunnen zelfstandig met Windows starten, ook zonder geopend dashboard.
 
-- **Zoals XAMPP:** processen draaien alleen wanneer LocalDeck actief is en stoppen bij volledig afsluiten.
-- **Windows-services:** de zes runtimeonderdelen worden via WinSW geregistreerd en starten zelfstandig met Windows. Hiervoor verschijnt eenmalig een normale UAC-bevestiging.
+Omschakelen kan later via **Services** of **Instellingen**.
 
-Beide modi verbergen consolevensters. Omschakelen kan later via **Services** of **Instellingen**.
+## Websites en gegevens
+
+Open **Websites** om een site toe te voegen of verder te werken. Druk op **Ctrl+K** om een functie te zoeken. Met de prullenbak kun je een geschikte zelfstandige website terugzetten. De gekoppelde database blijft bij het verplaatsen bestaan. Een handmatig in Verkenner verwijderde map kan LocalDeck niet uit zichzelf herstellen.
+
+Maak voor overdracht een versleutelde `.localdeck`-capsule. Bewaar de wachtzin apart. De app kan databasekopieën van een andere installatie alleen offline uitpakken voor controle. Deel niet de hele in gebruik genomen programmamap: deze bevat ook privégegevens en sleutels.
 
 ## Webbeheer en testmail
 
-**Webbeheer** opent standaard op `http://127.0.0.1:7331`. Toegang verloopt via een willekeurig lokaal token dat de desktopapp als beveiligde cookie instelt. De server luistert nooit op het lokale netwerk. Je beheert er services, projecten, databases, testmail, resource-instellingen en inspectorgebeurtenissen. Mailpit accepteert alle lokale ontvangers; de pagina **E-mail** beheert een overzichtelijk testadresboek.
+**Webbeheer** opent standaard op `http://127.0.0.1:7331`. Open het vanuit de app voor de lokale toegangscookie. **E-mail** beheert je testadresboek en de door Mailpit opgevangen berichten.
 
-LocalDeck vereist geen account, aanmelding of online activatie. De basisruntime werkt volledig offline. Alleen bewuste vervolgacties zoals Git-clones, Composer/projecttemplates en updatecontroles gebruiken internet. De tijdelijke deeloptie is beperkt tot het lokale netwerk.
+## Optionele onderdelen
 
-## Updates
+Voor extra servers zoals Nginx, Caddy, Node.js en Python zijn afzonderlijke lokale programma's nodig. Docker Desktop is nodig voor de containerlijst. Lokaal AI-advies vereist Ollama voor Windows met een lokaal model. De gewone diagnose werkt zonder AI.
 
-LocalDeck gebruikt standaard `https://localdeck.nl/downloads/windows.json` en versie 1.0.0 volgt het stabiele kanaal. Zodra de feed een hogere versie meldt, verschijnt automatisch de LocalDeck-updatepopup. De URL en het kanaal zijn desgewenst onder **Instellingen → Updates en back-ups** aan te passen. Iedere download wordt verplicht met SHA-256 gecontroleerd. Versie 1.0.0 is nog niet Authenticode-ondertekend en kan daarom door Windows SmartScreen of Smart App Control worden gewaarschuwd of geblokkeerd; dit verdwijnt pas betrouwbaar met een vertrouwd uitgeverscertificaat en opgebouwde reputatie.
+Proefuitrol naar de profielen SFTP, FTPS, Plesk, DirectAdmin en GitHub vergelijkt bestanden lokaal. Hiermee wordt je website niet online gezet.
 
-Verwijderen, inclusief lokale databases:
+## Updates en verwijderen
 
-```powershell
-.\scripts\uninstall-runtime.ps1 -WhatIf
-.\scripts\uninstall-runtime.ps1
-```
+LocalDeck 2.0.0 volgt standaard het stabiele kanaal. Open **Updates** om het kanaal, de geïnstalleerde versie en de controlesommen van de offline pakketten te bekijken. Online updatecontroles, Git, Composer en externe projecttemplates kunnen internettoegang gebruiken.
 
-Gebruik eerst `-WhatIf` om het doel te controleren. Het verwijderen van de runtime verwijdert ook alle LocalDeck-databases.
+Maak vóór verwijderen een afzonderlijke back-up en stop de services. Schakel Windows-services eerst terug naar app-modus. Verwijder de geïnstalleerde app via Windows of bewaar de uitgepakte ZIP-werkmap op een veilige plek. Verwijder nooit zomaar de map `runtime`: deze bevat onder andere lokale databases, back-ups en certificaten.

@@ -1,0 +1,43 @@
+LocalDeck 1.3.0  |  Lokale Windows-test
+=======================================
+Open LocalDeck.exe in deze map. De gewone installatie staat los van deze test.
+Je hoeft niets te installeren, over te zetten of te activeren.
+
+1. Sluit de andere LocalDeck-versie eerst af via het systeemvak. Andere servers
+   zoals XAMPP kunnen niet tegelijkertijd dezelfde poorten gebruiken.
+   Klik op Alles starten. Webbeheer hoort dezelfde status te tonen als Services.
+   Apache: HTTP 80 en HTTPS 443. PHP 9000, MySQL 3306, phpMyAdmin 8080,
+   Mailpit 8025, SMTP 1025, Redis 6379 en Webbeheer 7331.
+   Startpagina: http://localhost/ of https://localhost/ (ook via 127.0.0.1).
+   Voorbeeld: https://voorbeeld-website.localhost/ of http://localhost/voorbeeld-website/.
+   http://localhost/phpmyadmin/ stuurt je door naar de lokale beheerservice op 8080.
+   Gebruik .localhost voor testprojecten. In deze test worden de Windows-hosts
+   en de vertrouwde certificaatautoriteiten niet aangepast. Zonder al vertrouwde
+   lokale certificaatautoriteit blijft de site via HTTP bereikbaar.
+2. Open Websites. Je kunt zoeken, sorteren, bewerken, beheren en verwijderen.
+   Verwijderen toont eerst de mappen, database, certificaten en back-ups.
+   Alleen de exact ingevoerde websitenaam bevestigt het definitief wissen.
+   Test dit alleen met een oefensite zonder belangrijke gegevens.
+   Als je een map in Verkenner verwijdert of verplaatst, verschijnt na enkele
+   seconden 'Map ontbreekt'. Klik op Controleren. Is MySQL uit, dan kun je het
+   daar starten. Kies Later om de map terug te zetten, Bewaren om alleen de
+   vermelding te verwijderen of bevestig dat ook de restanten weg mogen.
+   Een gedeelde database wordt niet automatisch verwijderd.
+3. Kies Werkbank > Time Machine. Maak een herstelpunt van het voorbeeld.
+   Wijzig de voorbeeldtekst in de Editor, sla op en vergelijk opnieuw.
+   Controleer bij PHP-test dezelfde code met verschillende versies.
+4. Gebruik uitsluitend oefenprojecten en testdata. Een externe map bewerken
+   wijzigt de echte bestanden daarin. Een herstelpunt is geen externe back-up.
+5. WordPress vereist een WordPress-project. Sommige optionele programma's
+   vereisen een reeds aanwezige lokale installatie. Extra servers zijn geen
+   vervanging van de standaard Apache-server.
+6. Website uitrollen vergelijkt met eerdere LOKALE proefmappen. Er is geen
+   live overdracht. Release Manager controleert de installatie; de distributie
+   en publicatie van deze test zijn geblokkeerd.
+7. Om af te sluiten: rechtsklik het pictogram in het systeemvak > Afsluiten.
+   Het kruisje verbergt het venster. Gebruik voor deze test de app-modus.
+   Laat Windows-serviceregistratie en systeem-DNS bij de gewone installatie.
+
+De testprojecten staan in websites. Je bestaande installatie, websites en
+databases zijn niet gekopieerd. Houd deze map apart en deel hem niet:
+hij bevat lokale gegevens, sleutels en wachtwoorden voor de testruntime.

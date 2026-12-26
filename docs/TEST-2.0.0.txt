@@ -1,0 +1,69 @@
+LocalDeck 2.0.0 Preview | Windows x64 | Eén lokale testversie
+=============================================================
+
+Start LocalDeck.exe in deze map en klik op Alles starten. Geen installatie,
+aanmelding of activatie. Deze werkmap is voor dit Windows-account en is niet
+bedoeld om te delen: runtime bevat een eigen database, sleutels en instellingen.
+Gebruik alleen vertrouwde testsites. Kopieer geen bestaande runtime naar deze map.
+
+Snel beginnen
+  Startpagina          http://localhost:18080/ of https://localhost:18443/
+  Voorbeeldwebsite     https://voorbeeld-website.localhost:14081/
+  Zonder HTTPS         http://voorbeeld-website.localhost:14080/
+  phpMyAdmin           http://127.0.0.1:18081/ of via het dashboard
+  Webbeheer            open via LocalDeck (eigen poort 17331)
+  PHP 19000, MySQL 13306, Mailpit 18025, SMTP 11025, Redis 16379.
+  Deze poorten zijn gekozen zodat de gewone LocalDeck-installatie kan blijven
+  draaien. Open een website via Websites voor de juiste poort en PHP-versie.
+  Het rode kruis verbergt de app in het Windows-systeemvak. Klik rechts op
+  het pictogram met de naam LocalDeck 2.0.0 Preview en kies Afsluiten om de
+  preview echt te stoppen. Ctrl+K zoekt ook naar alle werkbankfuncties.
+
+Aanbevolen testronde
+  1. Start en stop één service en daarna alle services. Sleep de grafieken aan
+     de stippen of gebruik de pijltjestoetsen. Controleer dat de website na
+     het starten van Apache een miniatuur krijgt (niet in privacymodus).
+  2. Open Websites. Maak via Nieuw project een oefensite, of plaats een
+     eigen map met index.html of index.php onder websites. Gebruik .localhost.
+     De preview verandert geen hosts-bestand of Windows-vertrouwensinstellingen.
+  3. Werkbank > Website: kies de voorbeeldsite. Neem een herstelpunt in Time
+     Machine. Open Website Studio, bewerk een bestand en bekijk de pagina op
+     telefoon-, tablet- en desktopformaat. Gebruik de PHP-test voor 8.2 t/m 8.6.
+  4. Maak via Omgevingen een test- of acceptatiekopie. Controleer de nieuwe
+     URL en database voordat je wijzigingen aanbrengt. Bij maatwerk kan een
+     vast ingestelde databaseverbinding handmatig aangepast moeten worden.
+  5. Werkbank > Overdracht & herstel > Capsules: exporteer een vertrouwd
+     project naar een nieuw .localdeck-bestand en bewaar de wachtzin apart.
+     Importeer onder een andere naam. Limiet 256 MiB en 24.000 bestanden,
+     SQL tot 128 MiB. Onbekende externe SQL wordt alleen offline uitgepakt.
+  6. Databases: database voorbeeld_website is gekoppeld aan de voorbeeldsite.
+     Test in Database Studio de tabellen artikelen en rubrieken, de relatie,
+     bewerkingen en vergelijking met een kopie. De PHP-pagina is een los
+     codevoorbeeld; databasewijzigingen verschijnen niet op die pagina.
+     WordPress: controleer URL's en probeer de tijdelijke onderhoudsmodus
+     op een eigen testinstallatie. Updates via WordPress vereisen een herstelpunt.
+  7. Verplaats een oefensite naar de prullenbak en zet die terug. De gekoppelde
+     database blijft actief; er is ook een SQL-kopie. Verlopen items wis je na
+     bevestiging. Definitief verwijderen is een andere actie. Verwijder hiervoor
+     nooit zelf een belangrijke map: een handmatig gewiste map kan LocalDeck niet
+     terughalen. Het programma meldt ontbrekende mappen en biedt een keuze.
+  8. Werkbank > Servers & tools: open Monitor, laad de site enkele keren en
+     controleer de responstijden. De SQL-cijfers zijn voor de hele server.
+     Doctor Pro kan poortwijzigingen vooraf tonen en in dezelfde sessie ongedaan
+     maken. Laat de standaardpoorten ongemoeid zolang een andere versie draait.
+  9. Extensies: activeer lokaal JSON, CSV, URL of SHA-256. Updates: controleer
+     de 14 meegeleverde pakketten, versies en het gekozen kanaal.
+
+Grenzen van de preview
+  - Windows-services, computerbrede wijzigingen, automatische installatie van
+    app-updates en live publicatie zijn bewust geblokkeerd. Proefuitrol voor
+    SFTP, FTPS, Plesk, DirectAdmin en GitHub werkt lokaal. Terugdraaien
+    raakt alleen de lokale uitrolvergelijking, niet de bron of een echte server.
+  - Apache, PHP, MySQL, phpMyAdmin, Mailpit, Redis en Composer zijn inbegrepen.
+    Optionele engines (Nginx, Caddy, Python, Node.js) en databaseclients staan
+    onder Extra servers. Installeer deze desgewenst zelf op de aangegeven plek.
+    Docker toont lokale containers alleen-lezen. AI-advies vereist een bestaand
+    lokaal Ollama-model. De gewone diagnose werkt zonder AI of account.
+  - Externe acties zoals WordPress-updates, Git, Composer en zoeken naar
+    online updates kunnen een internetverbinding en externe toegang vereisen.
+  - Dit is geen officiële release of distributiepakket.

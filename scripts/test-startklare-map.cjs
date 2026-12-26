@@ -51,7 +51,8 @@ async function main(){
   const websiteBody=await website.text();
   assert(website.ok,`De voorbeeldwebsite is niet bereikbaar (${website.status}): ${websiteBody.slice(0,300)}`);
   assert(websiteBody.includes('De mapmodus'),`De PHP-voorbeeldwebsite is niet uitgevoerd: ${websiteBody.slice(0,300)}`);
-  const php86=await requestVhost(apachePort,example.domain,'/localdeck-php-version.php'),php86Body=php86.body;
+  const projectPort=example.profile?.isolated?example.profile.httpPort:apachePort;
+  const php86=await requestVhost(projectPort,example.domain,'/localdeck-php-version.php'),php86Body=php86.body;
   assert(php86.status>=200&&php86.status<300,`De PHP 8.6-projectpool is niet bereikbaar (${php86.status}): ${php86Body.slice(0,300)}`);
   assert(php86Body.startsWith('8.6.0'),`Het PHP 8.6-project gebruikte niet de verwachte runtime: ${php86Body.slice(0,100)}`);
   const phpMyAdmin=await fetch(`http://127.0.0.1:${phpMyAdminPort}/`);

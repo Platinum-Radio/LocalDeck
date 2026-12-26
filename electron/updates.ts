@@ -64,6 +64,16 @@ export async function fetchUpdateManifest(feedUrl:string,channel:UpdateChannel,r
  if(manifest.rollbackUrl){secureUrl(manifest.rollbackUrl,'De rollbacklink');if(typeof manifest.rollbackVersion!=='string'||!versionPattern.test(manifest.rollbackVersion)||!isSha256(manifest.rollbackSha256))throw new Error('De rollbackversie of SHA-256 ontbreekt of is ongeldig.')}
  if(manifest.releaseNotesUrl)secureUrl(manifest.releaseNotesUrl,'De release-noteslink');
  delete manifest.source;
+ if(manifest.delta!==undefined){
+  const d=manifest.delta;
+  if(!d||typeof d.from!=='string'||!versionPattern.test(d.from)||compareVersions(d.from,manifest.version)>=0||
+   !isSha256(d.sha256)||!Number.isSafeInteger(d.packageBytes)||d.packageBytes<1||d.packageBytes>500*1024*1024||
+   typeof d.downloadUrl!=='string'||secureUrl(d.downloadUrl,'Delta').origin!==url.origin||
+   !new URL(d.downloadUrl).pathname.endsWith('.zip')||manifest.runtimeChanged!==false){
+   throw Error('De deelupdate is ongeldig of komt niet van dezelfde server.');
+  }
+  manifest.delta={from:d.from,downloadUrl:d.downloadUrl,sha256:d.sha256,packageBytes:d.packageBytes};
+ }
  if(manifest.portable!==undefined){
   const artifact=manifest.portable;
   if(!artifact||typeof artifact.downloadUrl!=='string'||!isSha256(artifact.sha256)||!Number.isSafeInteger(artifact.packageBytes)||artifact.packageBytes<=0)throw new Error('De downloadgegevens voor het ZIP-pakket zijn ongeldig.');

@@ -1,0 +1,22 @@
+.d20-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.d20-strip article{border:1px solid var(--stroke);border-radius:16px;display:flex;align-items:center;overflow:hidden;background:linear-gradient(112deg,var(--dk),color-mix(in srgb,var(--dk) 91%,currentColor));color:var(--accent)}
+.d20-strip .d20-mysql{color:var(--jade)}
+.d20-strip .d20-ram{color:#5daaf0}
+.d20-strip button{display:flex;padding:0;background:none;color:inherit;border:0}
+.d20-strip .d20-grab{cursor:grab;color:var(--soft);padding:12px 5px 12px 9px;opacity:.65}
+.d20-strip button:focus-visible,.d20-strip button:hover{opacity:1;color:var(--ink)}
+.d20-strip .d20-reading{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;gap:4px 8px;padding:13px 15px 13px 2px;text-align:left;flex:1}
+.d20-reading span{display:flex;align-items:center;gap:7px;font-size:11px;letter-spacing:.045em;font-weight:650;white-space:nowrap;color:var(--soft)}
+.d20-reading strong{font-size:clamp(16px,1.52vw,24px);line-height:1.2;color:var(--ink);font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.d20-strip .d20-reading>svg{grid-column:2;grid-row:1/3;align-self:center;justify-self:end;width:100%;height:34px;max-width:128px}
+.d20-strip .d20-reading>svg.lucide{width:26px;height:26px;opacity:.6}
+.d20-groups{display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-bottom:1px solid var(--stroke);padding-top:4px}
+.d20-groups button{border:0;background:none;color:var(--soft);font-size:13px;padding:6px 2px 10px;border-bottom:2px solid transparent}
+.d20-groups button[aria-pressed=true]{color:var(--accent);border-bottom-color:currentColor}
+.d20-groups button:hover{color:var(--ink)}
+.d13-home.compact .d20-strip{display:none}
+.d13-home.compact .d13-projects{display:flex;flex-direction:column}
+.d13-home.compact .d13-project-body{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 15px}
+.d13-home.compact .d13-links{display:none}
+@media(max-width:970px){.d20-strip .d20-reading>svg{display:none}.d20-strip{gap:7px}.d20-strip .d20-reading{padding:10px 2px}}
+@media(max-width:700px){.d20-strip{grid-template-columns:1fr}.d20-strip .d20-reading>svg{display:block}}

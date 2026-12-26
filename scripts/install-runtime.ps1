@@ -64,12 +64,86 @@ function Copy-Tree([string]$Source,[string]$Destination){
   $global:LASTEXITCODE=0
 }
 function Find-Root([string]$Path,[string]$Marker){$hit=Get-ChildItem $Path -Recurse -Filter $Marker|Where-Object{!$_.PSIsContainer}|Select-Object -First 1;if(!$hit){throw "$Marker ontbreekt in het ingebouwde pakket."};return $hit.Directory.Parent.FullName}
-function Get-FreeLoopbackPort {
-  $listener=[System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback,0)
-  try{$listener.Start();return ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port}finally{$listener.Stop()}
+function Start-PrivateMySqlClient([string]$Client,[string]$Channel,[string]$Statement){
+  # Never include SQL or credentials in command lines, transcripts or connection settings.
+  $proc=New-Object Diagnostics.Process
+  $proc.StartInfo.FileName=$Client
+  $proc.StartInfo.Arguments="--no-defaults --no-login-paths --protocol=MEMORY --shared-memory-base-name=$Channel --user=root --connect-timeout=2 --batch --skip-column-names"
+  $proc.StartInfo.UseShellExecute=$false
+  $proc.StartInfo.CreateNoWindow=$true
+  $proc.StartInfo.RedirectStandardInput=$true
+  $proc.StartInfo.RedirectStandardOutput=$true
+  $proc.StartInfo.RedirectStandardError=$true
+  $proc.StartInfo.EnvironmentVariables.Remove('MYSQL_PWD')
+  try{
+    [void]$proc.Start()
+    $outTask=$proc.StandardOutput.ReadToEndAsync()
+    $errTask=$proc.StandardError.ReadToEndAsync()
+    $proc.StandardInput.WriteLine($Statement)
+    $proc.StandardInput.Close()
+    if(!$proc.WaitForExit(15000)){$proc.Kill();throw 'MySQL-configuratie duurde te lang.'}
+    return ($proc.ExitCode -eq 0)
+  }finally{$proc.Dispose()}
+}
+function Initialize-PrivateMySql([string]$Root,[string]$MysqlDir){
+  $data=Join-Path $Root 'mysql-data'
+  $secretsFile=Join-Path $Root 'secrets.json'
+  if((Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $secretsFile)){throw 'De database of het sleutelbestand bestaat al. Geen gegevens overschreven.'}
+  $channel='LocalDeckInit'+[guid]::NewGuid().ToString('N')
+  $stage=Join-Path $Root $channel
+  [void](New-Item -ItemType Directory -Path $stage)
+  $fresh=Join-Path $stage 'mysql-data'
+  $key=Join-Path $stage 'secrets.json'
+  $daemon=Join-Path $MysqlDir 'bin\mysqld.exe'
+  $client=Join-Path $MysqlDir 'bin\mysql.exe'
+  $common=@('--no-defaults',"--basedir=$MysqlDir","--datadir=$fresh",'--skip-log-bin','--secure-file-priv=NULL','--mysqlx=OFF','--skip-networking')
+  & $daemon @common '--initialize-insecure'
+  if($LASTEXITCODE -ne 0){throw 'Initialisatie van de nieuwe MySQL-datamap is mislukt.'}
+  $bytes=New-Object byte[] 32
+  $random=[System.Security.Cryptography.RandomNumberGenerator]::Create()
+  try{$random.GetBytes($bytes)}finally{$random.Dispose()}
+  $password=[BitConverter]::ToString($bytes).Replace('-','')+'aA1!'
+  $protected=[System.Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($password),$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+  $verified=[System.Security.Cryptography.ProtectedData]::Unprotect($protected,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+  if([Text.Encoding]::UTF8.GetString($verified) -cne $password){throw 'Windows kon de beveiligde MySQL-sleutel niet teruglezen.'}
+  [Array]::Clear($verified,0,$verified.Length)
+  @{mysqlRootProtected=[Convert]::ToBase64String($protected)}|ConvertTo-Json|Set-Content -LiteralPath $key -Encoding UTF8
+  $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+  & icacls.exe $key /inheritance:r /grant:r ('*'+$sid+':F')|Out-Null
+  if($LASTEXITCODE -ne 0){throw 'Het lokale MySQL-sleutelbestand kon niet worden beschermd.'}
+  $params=@($common|ForEach-Object{'"'+$_+'"'})+@('--shared-memory',"--shared-memory-base-name=$channel")
+  $server=Start-Process -FilePath $daemon -ArgumentList $params -WorkingDirectory $stage -WindowStyle Hidden -PassThru
+  try{
+    $ready=$false
+    for($n=0;$n -lt 100 -and !$server.HasExited;$n++){
+      Start-Sleep -Milliseconds 200
+      if(Start-PrivateMySqlClient $client $channel 'SELECT 1;'){$ready=$true;break}
+    }
+    if(!$ready){throw 'De lokale MySQL-initialisatie is niet tijdig gestart.'}
+    $statement="CREATE USER 'root'@'127.0.0.1' IDENTIFIED BY '$password'; GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION; ALTER USER 'root'@'localhost' IDENTIFIED BY '$password'; SHUTDOWN;"
+    if(!(Start-PrivateMySqlClient $client $channel $statement)){throw 'Instellen van de nieuwe MySQL-accounts is mislukt.'}
+    if(!$server.WaitForExit(30000) -or $server.ExitCode -ne 0){throw 'De tijdelijke MySQL-instantie is niet correct afgesloten.'}
+  }finally{
+    if(!$server.HasExited){$server.Kill();[void]$server.WaitForExit(5000)}
+    $server.Dispose()
+  }
+  # Activate only a secured and cleanly stopped instance. Never replace a live installation.
+  [IO.File]::Move($key,$secretsFile)
+  [IO.Directory]::Move($fresh,$data)
+  [IO.Directory]::Delete($stage)
 }
 Write-Host 'LocalDeck Windows Runtime installeren' -ForegroundColor Magenta
 Assert-PackageSet;Install-VCRuntime;if($PrerequisitesOnly){Write-Host 'Ingebouwde prerequisites zijn gereed.' -ForegroundColor Green;Stop-Transcript|Out-Null;exit 0}
+$data=Join-Path $InstallDir 'mysql-data'
+$secretsFile=Join-Path $InstallDir 'secrets.json'
+$existingDatabase=Test-Path -LiteralPath (Join-Path $data 'mysql') -PathType Container
+if($existingDatabase){
+  if(!(Test-Path -LiteralPath $secretsFile -PathType Leaf) -or !(Test-Path -LiteralPath (Join-Path $InstallDir 'my.ini') -PathType Leaf)){throw 'Controleer de bestaande MySQL-configuratie en sleutel voordat je bijwerkt. De database is niet gewijzigd.'}
+}elseif((Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $secretsFile)){throw 'Een eerdere MySQL-installatie is onvolledig. Controleer de datamap en sleutel. Er is niets overschreven.'}
+$runtimePrefix=$InstallDir.TrimEnd('\')+'\'
+foreach($running in Get-Process -Name 'mysqld','httpd','php','php-cgi','mailpit','redis-server' -ErrorAction SilentlyContinue){
+  if($running.Path -and $running.Path.StartsWith($runtimePrefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Stop eerst de services van deze LocalDeck-installatie.'}
+}
 $apacheStage=Get-Package 'apache';$apacheRoot=Find-Root $apacheStage 'httpd.exe';Copy-Tree $apacheRoot (Join-Path $InstallDir 'apache')
 $phpStage=Get-Package 'php';$phpExe=Get-ChildItem $phpStage -Recurse -Filter 'php.exe'|Where-Object{!$_.PSIsContainer}|Select-Object -First 1;$phpRoot=$phpExe.Directory.FullName;Copy-Tree $phpRoot (Join-Path $InstallDir 'php')
 $phpMatrix=@('8.2','8.3','8.4','8.6');foreach($v in $phpMatrix){$stage=Get-Package "php-$v";$exe=Get-ChildItem $stage -Recurse -Filter php.exe|Where-Object{!$_.PSIsContainer}|Select-Object -First 1;Copy-Tree $exe.Directory.FullName (Join-Path $InstallDir "php-$v")}
@@ -84,7 +158,9 @@ foreach($dir in Get-ChildItem $InstallDir -Directory -Filter 'php-*'){if(Test-Pa
 $apacheDir=Join-Path $InstallDir 'apache';$apacheSlash=$apacheDir.Replace('\','/');$phpSlash=$phpDir.Replace('\','/');$htdocs=Join-Path $InstallDir 'www';New-Item -ItemType Directory -Force $htdocs|Out-Null
 $httpd=@"
 ServerRoot "$apacheSlash"
-Listen 80
+# LocalDeck HTTP loopback
+Listen 127.0.0.1:80
+Listen [::1]:80
 LoadModule dir_module modules/mod_dir.so
 LoadModule actions_module modules/mod_actions.so
 LoadModule cgi_module modules/mod_cgi.so
@@ -111,9 +187,11 @@ SSLSessionCache "shmcb:$($InstallDir.Replace('\','/'))/sslcache(512000)"
 IncludeOptional conf/localdeck-vhosts.conf
 "@;Set-Content (Join-Path $apacheDir 'conf\httpd-localdeck.conf') $httpd -Encoding ASCII
 Set-Content (Join-Path $apacheDir 'conf\localdeck-vhosts.conf') '' -Encoding ASCII
-$mysqlDir=Join-Path $InstallDir 'mysql';$data=Join-Path $InstallDir 'mysql-data';New-Item -ItemType Directory -Force $data|Out-Null
+$mysqlDir=Join-Path $InstallDir 'mysql'
+if(!$existingDatabase){
 $myIni=@"
 [mysqld]
+mysqlx=OFF
 basedir=$($mysqlDir.Replace('\','/'))
 datadir=$($data.Replace('\','/'))
 port=3306
@@ -125,16 +203,11 @@ innodb_redo_log_capacity=64M
 port=3306
 user=root
 "@;Set-Content (Join-Path $InstallDir 'my.ini') $myIni -Encoding ASCII
-$secretsFile=Join-Path $InstallDir 'secrets.json';$newDatabase=!(Test-Path (Join-Path $data 'mysql'));if(Test-Path $secretsFile){$savedSecret=Get-Content $secretsFile -Raw|ConvertFrom-Json;if($savedSecret.mysqlRootProtected){$protected=[Convert]::FromBase64String($savedSecret.mysqlRootProtected);$dbPassword=[Text.Encoding]::UTF8.GetString([System.Security.Cryptography.ProtectedData]::Unprotect($protected,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser))}else{$dbPassword=$savedSecret.mysqlRoot}}else{$dbPassword=-join((48..57)+(65..90)+(97..122)|Get-Random -Count 32|ForEach-Object{[char]$_})}
-if($newDatabase){
-  Write-Host '[config]   MySQL datamap initialiseren'; & (Join-Path $mysqlDir 'bin\mysqld.exe') --defaults-file="$(Join-Path $InstallDir 'my.ini')" --initialize-insecure;if($LASTEXITCODE-ne0){throw 'MySQL initialisatie mislukt.'}
-  $bootstrapPort=Get-FreeLoopbackPort;$server=Start-Process (Join-Path $mysqlDir 'bin\mysqld.exe') -ArgumentList "--defaults-file=`"$(Join-Path $InstallDir 'my.ini')`"","--port=$bootstrapPort","--console" -WindowStyle Hidden -PassThru;$ready=$null
-  for($n=0;$n-lt80;$n++){Start-Sleep -Milliseconds 250;$ready=Test-NetConnection 127.0.0.1 -Port $bootstrapPort -WarningAction SilentlyContinue;if($ready.TcpTestSucceeded){break}}
-  if(!$ready-or!$ready.TcpTestSucceeded){if(!$server.HasExited){Stop-Process -Id $server.Id -Force};throw 'De tijdelijke MySQL-instantie werd niet op tijd bereikbaar.'}
-  & (Join-Path $mysqlDir 'bin\mysql.exe') -u root -h 127.0.0.1 -P $bootstrapPort -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '$dbPassword'; CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY '$dbPassword'; GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION; FLUSH PRIVILEGES;";if($LASTEXITCODE-ne0){if(!$server.HasExited){Stop-Process -Id $server.Id -Force};throw 'MySQL-wachtwoord instellen mislukt.'}
-  $previousMysqlPassword=$env:MYSQL_PWD;try{$env:MYSQL_PWD=$dbPassword;& (Join-Path $mysqlDir 'bin\mysqladmin.exe') -u root -h 127.0.0.1 -P $bootstrapPort shutdown;if($LASTEXITCODE-ne0){if(!$server.HasExited){Stop-Process -Id $server.Id -Force};throw 'De tijdelijke MySQL-instantie kon niet gecontroleerd worden afgesloten.'}}finally{$env:MYSQL_PWD=$previousMysqlPassword}
+  Write-Host '[config]   Afgeschermde MySQL-datamap initialiseren.'
+  Initialize-PrivateMySql $InstallDir $mysqlDir
+}else{
+  Write-Host '[config]   Bestaande MySQL-datamap, accounts en instellingen behouden.'
 }
-$protectedPassword=[System.Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($dbPassword),$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser);@{mysqlRootProtected=[Convert]::ToBase64String($protectedPassword)}|ConvertTo-Json|Set-Content $secretsFile -Encoding UTF8;& icacls.exe $secretsFile /inheritance:r /grant:r "$env:USERNAME`:F"|Out-Null
 $secret=-join((48..57)+(65..90)+(97..122)|Get-Random -Count 32|ForEach-Object{[char]$_});$pmaConfig="<?php`n`$cfg['blowfish_secret']='$secret';`n`$localDeckState=json_decode((string) @file_get_contents(dirname(__DIR__).'/state.json'),true);`n`$localDeckMySqlPort='3306';`nforeach((`$localDeckState['services']??[]) as `$localDeckService){if((`$localDeckService['id']??'')==='mysql'){`$localDeckMySqlPort=(string)(`$localDeckService['port']??3306);break;}}`n`$i=1;`n`$cfg['Servers'][`$i]['auth_type']='config';`n`$cfg['Servers'][`$i]['user']='root';`n`$cfg['Servers'][`$i]['password']=(string)(getenv('LOCALDECK_MYSQL_PASSWORD')?:'');`n`$cfg['Servers'][`$i]['host']='127.0.0.1';`n`$cfg['Servers'][`$i]['port']=`$localDeckMySqlPort;`n`$cfg['Servers'][`$i]['connect_type']='tcp';`n`$cfg['Servers'][`$i]['AllowNoPassword']=false;";Set-Content (Join-Path $InstallDir 'phpmyadmin\config.inc.php') $pmaConfig -Encoding UTF8
 $startpage=Join-Path $PSScriptRoot 'startpage';if(Test-Path $startpage){Copy-Item (Join-Path $startpage '*') $htdocs -Recurse -Force}else{Set-Content (Join-Path $htdocs 'index.html') '<!doctype html><title>LocalDeck</title><h1>LocalDeck draait</h1>' -Encoding UTF8};@{apache=80;php=9000;mysql=3306;phpmyadmin=8080}|ConvertTo-Json|Set-Content (Join-Path $htdocs 'localdeck-runtime.json') -Encoding UTF8;$automation=Join-Path $InstallDir 'automation';New-Item -ItemType Directory -Force $automation|Out-Null;Copy-Item (Join-Path $PSScriptRoot 'get-secret.ps1') $automation -Force
 $toolsDir=Join-Path $InstallDir 'tools';New-Item -ItemType Directory -Force $toolsDir|Out-Null;$mkcert=Join-Path $toolsDir 'mkcert.exe';Copy-Item -LiteralPath (Join-Path $PackageDir 'mkcert.exe') -Destination $mkcert -Force;Write-Host '[offline]  Ingebouwde mkcert voor lokaal HTTPS' -ForegroundColor Cyan;$certs=Join-Path $InstallDir 'certs';New-Item -ItemType Directory -Force $certs|Out-Null;if(!$SkipCertificateTrust){& $mkcert -install|Out-Host;if($LASTEXITCODE-ne0){throw 'Het lokale HTTPS-rootcertificaat kon niet worden vertrouwd.'}};& $mkcert -cert-file (Join-Path $certs 'localdeck.pem') -key-file (Join-Path $certs 'localdeck-key.pem') '*.test' localhost 127.0.0.1 ::1|Out-Host;if($LASTEXITCODE-ne0){throw 'Het lokale HTTPS-certificaat kon niet worden gemaakt.'}
