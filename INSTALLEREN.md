@@ -1,19 +1,21 @@
-# LocalDeck 2.0.0 voor Windows x64 installeren
+# LocalDeck 2.0.1 voor Windows x64 installeren
+
+Deze handleiding hoort bij de versie in voorbereiding. Gebruik voor de huidige downloads alleen de [gepubliceerde versies](https://localdeck.nl/downloads.php?lang=nl).
 
 ## Installeren of uitpakken
 
 Er is één volledige versie. Kies één van de twee bestanden:
 
-- `LocalDeck-2.0.0-Windows-Setup-x64.exe` opent de installatie-assistent. LocalDeck bewaart de runtime standaard in `%APPDATA%\LocalDeck\runtime` en de websites in de submap `www`.
-- `LocalDeck-2.0.0-Windows-x64.zip` pak je volledig uit in een nieuwe, beschrijfbare map. Open daarna `LocalDeck.exe`. Laat `localdeck-folder.json` naast het programma staan. De mappen `websites`, `runtime` en `data` horen bij deze werkruimte. De installatie-EXE is hiervoor niet nodig.
+- `LocalDeck-2.0.1-Windows-Setup-x64.exe` opent de installatie-assistent. LocalDeck bewaart de runtime standaard in `%APPDATA%\LocalDeck\runtime` en de websites in de submap `www`.
+- `LocalDeck-2.0.1-Windows-x64.zip` pak je volledig uit in een nieuwe, beschrijfbare map. Open daarna `LocalDeck.exe`. Laat `localdeck-folder.json` naast het programma staan. De mappen `websites`, `runtime` en `data` horen bij deze werkruimte. De installatie-EXE is hiervoor niet nodig.
 
-Controleer de SHA-256 van het gekozen bestand met de bijbehorende regel in `SHA256SUMS.txt`. Voorbeeld voor de ZIP, vanuit de downloadmap:
+Vergelijk de SHA-256 van het gekozen bestand met de waarde op de downloadpagina. Voorbeeld voor de ZIP, vanuit de downloadmap:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\LocalDeck-2.0.0-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\LocalDeck-2.0.1-Windows-x64.zip
 ```
 
-## Overstappen van 1.2.1 of een preview
+## Overstappen van een eerdere versie of een preview
 
 Maak eerst een back-up van je websites en exporteer de bijbehorende databases. Stop de services en kies **Afsluiten** via het LocalDeck-pictogram in het Windows-systeemvak. Het rode kruis kan de app alleen verbergen.
 
@@ -50,6 +52,6 @@ Proefuitrol naar de profielen SFTP, FTPS, Plesk, DirectAdmin en GitHub vergelijk
 
 ## Updates en verwijderen
 
-LocalDeck 2.0.0 volgt standaard het stabiele kanaal. Open **Updates** om het kanaal, de geïnstalleerde versie en de controlesommen van de offline pakketten te bekijken. Online updatecontroles, Git, Composer en externe projecttemplates kunnen internettoegang gebruiken.
+LocalDeck volgt standaard het stabiele kanaal. Open **Updates** om het kanaal, de geïnstalleerde versie en de controlesommen van de offline pakketten te bekijken. Is je installatie nieuwer dan het kanaal, dan toont LocalDeck beide versies en installeert het geen oudere versie. Online updatecontroles, Git, Composer en externe projecttemplates kunnen internettoegang gebruiken.
 
 Maak vóór verwijderen een afzonderlijke back-up en stop de services. Schakel Windows-services eerst terug naar app-modus. Verwijder de geïnstalleerde app via Windows of bewaar de uitgepakte ZIP-werkmap op een veilige plek. Verwijder nooit zomaar de map `runtime`: deze bevat onder andere lokale databases, back-ups en certificaten.

@@ -2,6 +2,12 @@
 
 This page highlights the most important user-facing changes. For the complete technical history, see the [changelog](CHANGELOG.md).
 
+## 2.0.1 — In development
+
+If your installation is newer than the selected update channel, the Update Center and its notification show both versions. Package details from the older release are hidden. The 14 offline server packages are unchanged.
+
+The Windows installer and ZIP are pending code signing and Windows testing. See [published downloads](https://localdeck.nl/downloads.php?lang=en) for the latest available files.
+
 ## 2.0.0 — December 26, 2026
 
 LocalDeck 2.0 brings website editing, database management and recovery into one Windows workspace. Press **Ctrl+K** to find a tool or switch projects.

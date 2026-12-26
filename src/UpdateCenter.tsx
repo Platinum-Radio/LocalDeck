@@ -1,5 +1,6 @@
 import {ArrowRight, CalendarDays, CheckCircle2, Download, ExternalLink, FileKey2, History, Layers3, PackageCheck, RefreshCw, RotateCcw, ShieldCheck, Sparkles} from 'lucide-react';
 import {updateDownloadOptions, type StateAction} from './ControlCenter';
+import {updateChannelNotice} from './updateChannelNotice';
 import {useState} from 'react';
 import releaseInfo from '../electron/release-info.json';
 import './updates20.css';
@@ -97,6 +98,7 @@ export function UpdateCenter({state, action}: UpdateProps) {
   const [saving,setSaving]=useState(false);
   const stale=changedAt!==null&&changedAt===(update.checkedAt||'');
   const available = !stale&&update.status === 'available';
+  const ahead = stale ? undefined : updateChannelNotice(update, english);
   const checking = update.status === 'checking';
   const {zip, canDownload:downloadAllowed, useGitHub, unavailable, downloadLabel} = updateDownloadOptions(update, state.settings);
   const canDownload=downloadAllowed&&!stale&&!saving;
@@ -118,7 +120,7 @@ export function UpdateCenter({state, action}: UpdateProps) {
   const title = english ? update.titleEn || update.title : update.title;
   const notes = english ? update.notesEn || update.notes : update.notes;
   const updateComponents = update.components ?? [];
-  const statusLabel = checking ? (english ? 'Checking…' : 'Controleren…') : available ? (english ? 'Update available' : 'Update beschikbaar') : update.status === 'error' ? (english ? 'Check failed' : 'Controle mislukt') : update.status === 'current' ? (english ? 'Up to date' : 'Actueel') : (english ? 'Not checked yet' : 'Nog niet gecontroleerd');
+  const statusLabel = checking ? (english ? 'Checking…' : 'Controleren…') : available ? (english ? 'Update available' : 'Update beschikbaar') : update.status === 'error' ? (english ? 'Check failed' : 'Controle mislukt') : update.status === 'current' ? ahead?.label ?? (english ? 'Up to date' : 'Actueel') : (english ? 'Not checked yet' : 'Nog niet gecontroleerd');
 
   return <div className="updateCenter">
     <section className={`updateHero ${available ? 'available' : ''}`}>
@@ -126,7 +128,7 @@ export function UpdateCenter({state, action}: UpdateProps) {
       <div className="updateHeroCopy">
         <span className="eyebrow">{english ? 'LOCALDECK UPDATE CENTER' : 'LOCALDECK UPDATECENTRUM'}</span>
         <h2>{available ? title || `LocalDeck ${update.latestVersion}` : english ? `You are using LocalDeck ${update.currentVersion}` : `Je gebruikt LocalDeck ${update.currentVersion}`}</h2>
-        <p>{available ? notes || (english ? 'A new LocalDeck version is ready.' : 'Er staat een nieuwe LocalDeck-versie klaar.') : update.status === 'error' ? update.error : english ? 'View versions, changes, verification, and recovery from one place.' : 'Bekijk versies, wijzigingen, controle en herstel vanuit één plek.'}</p>
+        <p>{available ? notes || (english ? 'A new LocalDeck version is ready.' : 'Er staat een nieuwe LocalDeck-versie klaar.') : update.status === 'error' ? update.error : ahead?.message ?? (english ? 'View versions, changes, verification, and recovery from one place.' : 'Bekijk versies, wijzigingen, controle en herstel vanuit één plek.')}</p>
         {stale?<p role="status">{english?'Channel saved. Check for updates to load releases for this channel.':'Kanaal opgeslagen. Controleer op updates om de versies van dit kanaal te laden.'}</p>:update.source === 'github' ? <p>{english ? 'Checked through GitHub Releases.' : 'Gecontroleerd via GitHub Releases.'}</p> : null}
         {available && !canDownload && unavailable ? <p>{unavailable}</p> : null}
         <div className="updateHeroActions">
@@ -152,7 +154,7 @@ export function UpdateCenter({state, action}: UpdateProps) {
 
     {installed&&<InstalledNotes release={installed} english={english}/>}
     <OfflineOverview state={state} action={action}/>
-    {!stale&&(!installed||available||updateComponents.length>0)&&<section className="updateComposition" aria-label={english ? 'Release composition' : 'Samenstelling van de release'}>
+    {!stale&&!ahead&&(!installed||available||updateComponents.length>0)&&<section className="updateComposition" aria-label={english ? 'Release composition' : 'Samenstelling van de release'}>
       <div className="updateCompositionIntro"><span><Layers3 /></span><div><small>{english ? 'SMART UPDATE INSIGHT' : 'SLIM UPDATE-INZICHT'}</small><h3>{english ? 'Know exactly what changes' : 'Zie precies wat er verandert'}</h3><p>{english ? 'LocalDeck separates the desktop app from the bundled server runtime, so every release is transparent before you install it.' : 'LocalDeck maakt onderscheid tussen de desktop-app en de ingebouwde serverruntime, zodat elke release vóór installatie helder is.'}</p></div></div>
       <div className="updateCompositionFacts">
         <article><PackageCheck /><span><small>{zipMode ? 'ZIP' : 'EXE'}</small><b>{formatBytes(zipMode && available ? zip?.packageBytes : update.packageBytes, language)}</b></span></article>

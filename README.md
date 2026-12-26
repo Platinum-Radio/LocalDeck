@@ -19,7 +19,7 @@
 <p align="center">
   <img alt="Windows 11; Windows 10 compatibility" src="https://img.shields.io/badge/Windows-11%20%7C%2010%20compatibility-1677ff?style=flat-square&logo=windows11&logoColor=white">
   <img alt="PHP 8.2 through 8.6" src="https://img.shields.io/badge/PHP-8.2%E2%80%938.6-777bb4?style=flat-square&logo=php&logoColor=white">
-  <img alt="LocalDeck 2.0.0" src="https://img.shields.io/badge/release-2.0.0-22c55e?style=flat-square">
+  <img alt="LocalDeck 2.0.1 in development" src="https://img.shields.io/badge/development-2.0.1-1677ff?style=flat-square">
   <img alt="Offline-first" src="https://img.shields.io/badge/runtime-offline--first-18bfe8?style=flat-square">
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-2ea44f?style=flat-square"></a>
 </p>
@@ -105,14 +105,14 @@ The installed app uses `%APPDATA%\LocalDeck\runtime\www` by default. For the ZIP
 
 ## Downloads
 
-LocalDeck 2.0.0 is one full Windows x64 edition in two formats:
+The source tree is currently at **2.0.1 (in development)**. This is not a published Windows release. See the [download page](https://localdeck.nl/downloads.php?lang=en) for the latest available version. LocalDeck comes in two Windows x64 formats:
 
 | Download | Use it when… |
 | --- | --- |
-| **EXE installer** · `LocalDeck-2.0.0-Windows-Setup-x64.exe` | You want the standard Windows installation wizard, shortcuts, and an installed application. |
-| **ZIP extract-only** · `LocalDeck-2.0.0-Windows-x64.zip` | You want to extract LocalDeck into a folder of your choice and run `LocalDeck.exe` directly. |
+| **EXE installer** · `LocalDeck-<version>-Windows-Setup-x64.exe` | You want the standard Windows installation wizard, shortcuts, and an installed application. |
+| **ZIP extract-only** · `LocalDeck-<version>-Windows-x64.zip` | You want to extract LocalDeck into a folder of your choice and run `LocalDeck.exe` directly. |
 
-Both formats include the 14 offline packages from 1.2.1. Compare your download's SHA-256 hash with the matching entry in `SHA256SUMS.txt`. Before upgrading, back up websites and databases, stop services and quit LocalDeck from the notification area. Do not extract the ZIP over an existing workspace or preview.
+Both formats include the offline runtime. Compare your download's SHA-256 hash with the matching value on the download page. Before upgrading, back up websites and databases, stop services and quit LocalDeck from the notification area. Do not extract the ZIP over an existing workspace or preview.
 
 The newest release is shown first. Older versions remain available from the [release archive](https://localdeck.nl/downloads.php?lang=en) or [GitHub](https://github.com/Platinum-Radio/LocalDeck/releases).
 

@@ -8,7 +8,11 @@ $manifest=Get-Content -LiteralPath (Join-Path $root 'runtime-packages\offline-ru
 $results=@()
 function Add-Result([string]$Name,[bool]$Ok,[string]$Detail){$script:results+=[pscustomobject]@{Check=$Name;Status=$(if($Ok){'OK'}else{'FOUT'});Detail=$Detail}}
 Add-Result 'Windows x64' ($env:PROCESSOR_ARCHITECTURE-eq'AMD64') "$([Environment]::OSVersion.VersionString) · $env:PROCESSOR_ARCHITECTURE"
-Add-Result 'Runtimepakket-aantal' ($manifest.packages.Count-eq13) "$($manifest.packages.Count)/13"
+$sources=Get-Content -LiteralPath (Join-Path $root 'runtime-packages\runtime-sources.json') -Raw|ConvertFrom-Json
+$expected=@($sources.packages.id | Sort-Object -Unique)
+$installed=@($manifest.packages.id | Sort-Object -Unique)
+$complete=$expected.Count -eq 14 -and $manifest.packages.Count -eq $expected.Count -and !(Compare-Object $expected $installed)
+Add-Result 'Runtimepakketten volgens bronlijst' $complete "$($manifest.packages.Count)/$($expected.Count)"
 foreach($package in $manifest.packages){$file=Join-Path $root "runtime-packages\$($package.name)";$ok=(Test-Path -LiteralPath $file)-and((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash-eq$package.sha256);Add-Result "Pakket $($package.id)" $ok $package.version}
 Add-Result 'Publicatiescript' (Test-Path -LiteralPath (Join-Path $root 'Publish-LocalDeck.ps1')) 'Fail-closed Authenticode-pijplijn'
 Add-Result 'Uitgever' (![string]::IsNullOrWhiteSpace($Publisher)) $(if($Publisher){$Publisher}else{'Nog niet ingesteld'})

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1 — In voorbereiding
+
+- Het Updatecentrum en de pop-up tonen beide versies wanneer de lokale installatie nieuwer is dan het gekozen kanaal. De oudere pakketsamenstelling wordt dan niet meer bij de geïnstalleerde versie getoond.
+- De releasecontrole vergelijkt de 14 pakket-ID's met de vastgelegde bronlijst. De serverpakketten zelf zijn niet gewijzigd.
+- De bouwafhankelijkheden voor HTTP-caching, HTTP-verzoeken en versiecontrole zijn bijgewerkt. Dit is nog geen openbare Windows-uitgave.
+
 ## 2.0.0 — Nieuwe werkruimte voor Windows x64 (26 december 2026)
 
 - Het dashboard toont websitevoorbeelden, favorieten en verplaatsbare grafieken van de actieve services. Met Ctrl+K zoek je ook in de Werkbank.

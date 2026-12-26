@@ -1,5 +1,6 @@
 import{useMemo,useState}from'react';
 import {ProjectRemovalDialog} from './WebsiteRemoval';
+import {updateChannelNotice} from './updateChannelNotice';
 import{Activity,AlertTriangle,ArchiveRestore,Box,CheckCircle2,CircleStop,Code2,Copy,Database,Download,ExternalLink,FolderOpen,Globe2,HardDrive,Inbox,LockKeyhole,Mail,MonitorCog,Pencil,Play,Plus,RefreshCw,RotateCcw,Save,Server,Settings,ShieldCheck,Sparkles,Terminal,Trash2,Wrench,X,Zap}from'lucide-react';
 
 export type ActionTone='success'|'info'|'warning';
@@ -84,11 +85,12 @@ export function UpdatePopup({update,settings,action}:{update:UpdateState;setting
  if(!update.showPopup)return null;
  const available=update.status==='available',current=update.status==='current',english=settings.language==='en',title=english?update.titleEn||update.title:update.title,notes=english?update.notesEn||update.notes:update.notes;
  const {canDownload,unavailable,downloadLabel,useGitHub}=updateDownloadOptions(update,settings);
+ const ahead=updateChannelNotice(update,english);
  return <div className="backdrop updateBackdrop"><section role="dialog" aria-modal="true" aria-labelledby="update-popup-title" className="updatePopup">
   <button aria-label={english?'Close':'Sluiten'} className="updateClose" onClick={()=>action(()=>window.localdeck.dismissUpdate())}><X/></button><div className="updateGlow">{current?<CheckCircle2/>:available?<Sparkles/>:<RotateCcw/>}</div>
-  <span className="eyebrow">{available?(english?'NEW VERSION AVAILABLE':'NIEUWE VERSIE BESCHIKBAAR'):current?(english?'LOCALDECK IS UP TO DATE':'LOCALDECK IS ACTUEEL'):(english?'UPDATE CHECK':'UPDATECONTROLE')}</span>
-  <h2 id="update-popup-title">{available?title||'LocalDeck '+update.latestVersion:current?(english?'You are using the latest version.':'Je gebruikt de nieuwste versie.'):(english?'The update check failed.':'Controleren is niet gelukt.')}</h2>
-  <p>{available?notes||(english?'A new LocalDeck version is ready.':'Er staat een nieuwe LocalDeck-versie klaar.'):current?(english?'Your installed version is up to date.':'Je geïnstalleerde versie is actueel.'):update.error}</p>
+  <span className="eyebrow">{available?(english?'NEW VERSION AVAILABLE':'NIEUWE VERSIE BESCHIKBAAR'):current&&!ahead?(english?'LOCALDECK IS UP TO DATE':'LOCALDECK IS ACTUEEL'):(english?'UPDATE CHECK':'UPDATECONTROLE')}</span>
+  <h2 id="update-popup-title">{available?title||'LocalDeck '+update.latestVersion:current?ahead?.title??(english?'You are using the latest version.':'Je gebruikt de nieuwste versie.'):(english?'The update check failed.':'Controleren is niet gelukt.')}</h2>
+  <p>{available?notes||(english?'A new LocalDeck version is ready.':'Er staat een nieuwe LocalDeck-versie klaar.'):current?ahead?.message??(english?'Your installed version is up to date.':'Je geïnstalleerde versie is actueel.'):update.error}</p>
   {update.source==='github'&&<small>{english?'Checked through GitHub Releases.':'Gecontroleerd via GitHub Releases.'}</small>}
   {available&&<div className="versionJump"><span>v{update.currentVersion}</span><b>→</b><span>v{update.latestVersion}</span></div>}
   {available&&!canDownload&&unavailable&&<p>{unavailable}</p>}
