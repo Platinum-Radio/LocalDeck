@@ -4,9 +4,104 @@
   "platform": "windows",
   "releases": [
     {
+      "version": "2.0.0",
+      "channel": "stable",
+      "releasedAt": "2026-12-26T08:50:44.0709495+00:00",
+      "published": true,
+      "signed": false,
+      "title": "LocalDeck 2.0.0",
+      "titleEn": "LocalDeck 2.0.0",
+      "notes": "Beheer lokale websites, databases en services vanuit één Windows-werkruimte. Beschikbaar als installatie-EXE en als ZIP om uit te pakken.",
+      "notesEn": "Manage local websites, databases and services in one Windows workspace. Available as a setup EXE or an extractable ZIP.",
+      "changes": [
+        "Vernieuwd dashboard met livegrafieken, websitevoorbeelden, favorieten en een lijstweergave.",
+        "Versleutelde projectcapsules, aparte test- en acceptatieomgevingen, herstelbare prullenbak en detectie van ontbrekende websitemappen.",
+        "Website Studio met tabbladen, PHP-controles en WordPress-beheer. Database Studio biedt tabelvergelijkingen en bewerkingen met back-ups.",
+        "Servermonitor met HTTP- en MySQL-statistieken, Doctor Pro met herstel van poortwijzigingen en optionele lokale AI.",
+        "Lokale proefuitrol voor vijf bestemmingen, extensies en een updatecentrum met controle van alle 14 offline pakketten."
+      ],
+      "changesEn": [
+        "Redesigned dashboard with live charts, site previews, favorites and a list view.",
+        "Encrypted project capsules, isolated test and acceptance environments, recoverable trash and missing website folder detection.",
+        "Website Studio with tabs, PHP checks and WordPress tools. Database Studio adds schema comparisons and edits with backups.",
+        "Server monitor with HTTP and MySQL statistics, Doctor Pro with port rollback and optional local AI.",
+        "Local deployment rehearsals for five targets, extensions and an update center with checks for all 14 offline packages."
+      ],
+      "packageBytes": 433784245,
+      "runtimeChanged": false,
+      "updateStrategy": "full",
+      "components": [
+        {
+          "id": "localdeck",
+          "name": "LocalDeck",
+          "currentVersion": "1.2.1",
+          "targetVersion": "2.0.0",
+          "status": "updated"
+        },
+        {
+          "id": "website-studio",
+          "name": "Website Studio",
+          "targetVersion": "2.0.0",
+          "status": "added"
+        },
+        {
+          "id": "database-studio",
+          "name": "Database Studio",
+          "targetVersion": "2.0.0",
+          "status": "added"
+        },
+        {
+          "id": "capsules",
+          "name": "Project Capsules",
+          "targetVersion": "2.0.0",
+          "status": "added"
+        },
+        {
+          "id": "doctor-pro",
+          "name": "Doctor Pro",
+          "targetVersion": "2.0.0",
+          "status": "added"
+        },
+        {
+          "id": "monitor",
+          "name": "Server Monitor",
+          "targetVersion": "2.0.0",
+          "status": "added"
+        },
+        {
+          "id": "update-center",
+          "name": "LocalDeck Update Center",
+          "currentVersion": "1.2.1",
+          "targetVersion": "2.0.0",
+          "status": "updated"
+        }
+      ],
+      "warning": null,
+      "artifacts": [
+        {
+          "id": "setup-x64",
+          "label": "LocalDeck installeren — EXE",
+          "file": "downloads/releases/2.0.0/LocalDeck-2.0.0-Windows-Setup-x64.exe",
+          "sizeLabel": "413.7 MB",
+          "bytes": 433784245,
+          "sha256": "d7ad62ea68ba09a2a053f9735df0de4b468d845c0d658733bf4068c9eea81872",
+          "signed": false
+        },
+        {
+          "id": "zip-x64",
+          "label": "Zonder installatie — ZIP uitpakken",
+          "file": "downloads/releases/2.0.0/LocalDeck-2.0.0-Windows-x64.zip",
+          "sizeLabel": "450.5 MB",
+          "bytes": 472336859,
+          "sha256": "65e8b20b2a5ee3d48f8485e9227cf666a8cb9079cf8b93f42157baa79eeecbc2",
+          "signed": false
+        }
+      ]
+    },
+    {
       "version": "1.2.1",
       "channel": "stable",
-      "releasedAt": "2026-12-02T20:03:52.0560836+00:00",
+      "releasedAt": "2026-12-02T21:03:52.0560836+01:00",
       "published": true,
       "signed": false,
       "title": "LocalDeck 1.2.1",

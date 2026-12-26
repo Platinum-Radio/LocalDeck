@@ -1,49 +1,95 @@
 {
   "schemaVersion": 2,
-  "version": "1.2.1",
-  "title": "LocalDeck 1.2.1",
-  "titleEn": "LocalDeck 1.2.1",
-  "notes": "Apache gebruikt weer de ingestelde poort. De updatecontrole kan bij uitval van LocalDeck.nl terugvallen op de officiële GitHub-releases.",
-  "notesEn": "Apache uses the configured port again. If LocalDeck.nl is unavailable, the updater can check the official GitHub releases.",
-  "downloadUrl": "https://localdeck.nl/download.php?version=1.2.1&artifact=setup-x64",
+  "version": "2.0.0",
+  "title": "LocalDeck 2.0.0",
+  "titleEn": "LocalDeck 2.0.0",
+  "notes": "Beheer lokale websites, databases en services vanuit één Windows-werkruimte. Beschikbaar als installatie-EXE en als ZIP om uit te pakken.",
+  "notesEn": "Manage local websites, databases and services in one Windows workspace. Available as a setup EXE or an extractable ZIP.",
+  "downloadUrl": "https://localdeck.nl/download.php?version=2.0.0&artifact=setup-x64",
   "portable": {
-    "downloadUrl": "https://localdeck.nl/download.php?version=1.2.1&artifact=zip-x64",
-    "sha256": "a8eaac509e54235e6028cb53adbd0e16846f9f14afd6e2ebe3a9c0d9af0dbd1c",
-    "packageBytes": 472191634
+    "downloadUrl": "https://localdeck.nl/download.php?version=2.0.0&artifact=zip-x64",
+    "sha256": "65e8b20b2a5ee3d48f8485e9227cf666a8cb9079cf8b93f42157baa79eeecbc2",
+    "packageBytes": 472336859
   },
   "releaseNotesUrl": "https://localdeck.nl/updates.php",
-  "publishedAt": "2026-12-02T20:03:52.0560836+00:00",
+  "publishedAt": "2026-12-26T08:50:44.0709495+00:00",
   "channel": "stable",
-  "sha256": "d50608356e283cc0530cca7a234b24d425a82c9573e8b687ae19e9fb2ea56ec6",
+  "sha256": "d7ad62ea68ba09a2a053f9735df0de4b468d845c0d658733bf4068c9eea81872",
   "signed": false,
   "publisher": "Niet digitaal ondertekend",
-  "packageBytes": 433672512,
+  "packageBytes": 433784245,
   "runtimeChanged": false,
   "updateStrategy": "full",
   "components": [
     {
-      "id": "apache-control",
-      "name": "Apache configuration",
-      "currentVersion": "1.2.0",
-      "targetVersion": "1.2.1",
+      "id": "localdeck",
+      "name": "LocalDeck",
+      "currentVersion": "1.2.1",
+      "targetVersion": "2.0.0",
       "status": "updated"
     },
     {
-      "id": "php-control",
-      "name": "PHP FastCGI pool isolation",
-      "currentVersion": "1.2.0",
-      "targetVersion": "1.2.1",
-      "status": "updated"
+      "id": "website-studio",
+      "name": "Website Studio",
+      "targetVersion": "2.0.0",
+      "status": "added"
+    },
+    {
+      "id": "database-studio",
+      "name": "Database Studio",
+      "targetVersion": "2.0.0",
+      "status": "added"
+    },
+    {
+      "id": "capsules",
+      "name": "Project Capsules",
+      "targetVersion": "2.0.0",
+      "status": "added"
+    },
+    {
+      "id": "doctor-pro",
+      "name": "Doctor Pro",
+      "targetVersion": "2.0.0",
+      "status": "added"
+    },
+    {
+      "id": "monitor",
+      "name": "Server Monitor",
+      "targetVersion": "2.0.0",
+      "status": "added"
     },
     {
       "id": "update-center",
       "name": "LocalDeck Update Center",
-      "currentVersion": "1.2.0",
-      "targetVersion": "1.2.1",
+      "currentVersion": "1.2.1",
+      "targetVersion": "2.0.0",
       "status": "updated"
     }
   ],
   "history": [
+    {
+      "version": "2.0.0",
+      "title": "LocalDeck 2.0.0",
+      "titleEn": "LocalDeck 2.0.0",
+      "notes": "Beheer lokale websites, databases en services vanuit één Windows-werkruimte. Beschikbaar als installatie-EXE en als ZIP om uit te pakken.",
+      "notesEn": "Manage local websites, databases and services in one Windows workspace. Available as a setup EXE or an extractable ZIP.",
+      "changes": [
+        "Vernieuwd dashboard met livegrafieken, websitevoorbeelden, favorieten en een lijstweergave.",
+        "Versleutelde projectcapsules, aparte test- en acceptatieomgevingen, herstelbare prullenbak en detectie van ontbrekende websitemappen.",
+        "Website Studio met tabbladen, PHP-controles en WordPress-beheer. Database Studio biedt tabelvergelijkingen en bewerkingen met back-ups.",
+        "Servermonitor met HTTP- en MySQL-statistieken, Doctor Pro met herstel van poortwijzigingen en optionele lokale AI.",
+        "Lokale proefuitrol voor vijf bestemmingen, extensies en een updatecentrum met controle van alle 14 offline pakketten."
+      ],
+      "changesEn": [
+        "Redesigned dashboard with live charts, site previews, favorites and a list view.",
+        "Encrypted project capsules, isolated test and acceptance environments, recoverable trash and missing website folder detection.",
+        "Website Studio with tabs, PHP checks and WordPress tools. Database Studio adds schema comparisons and edits with backups.",
+        "Server monitor with HTTP and MySQL statistics, Doctor Pro with port rollback and optional local AI.",
+        "Local deployment rehearsals for five targets, extensions and an update center with checks for all 14 offline packages."
+      ],
+      "publishedAt": "2026-12-26T08:50:44.0709495+00:00",
+      "channel": "stable"
+    },
     {
       "version": "1.2.1",
       "title": "LocalDeck 1.2.1",
@@ -64,7 +110,7 @@
         "Folder installations offer a verified ZIP instead of an installer. Downloads are SHA-256 checked, and your workspace is not overwritten automatically.",
         "Closing the update notification preserves the result. The Update Center indicates when GitHub was used."
       ],
-      "publishedAt": "2026-12-02T20:03:52.0560836+00:00",
+      "publishedAt": "2026-12-02T21:03:52.0560836+01:00",
       "channel": "stable"
     },
     {
