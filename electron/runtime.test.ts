@@ -3,7 +3,7 @@ import{existsSync,mkdtempSync,mkdirSync,readFileSync,realpathSync,writeFileSync}
 import{tmpdir}from'node:os';
 import path from'node:path';
 import{createServer}from'node:net';
-import{RuntimeManager,phpPoolArgs}from'./runtime.js';
+import{RuntimeManager,phpMyAdminArgs,phpPoolArgs}from'./runtime.js';
 
 // Windows may expose TEMP via a short 8.3 alias; use the same canonical paths as the desktop.
 const temporaryDirectory=(prefix='localdeck-project-')=>mkdtempSync(path.join(realpathSync.native(tmpdir()),prefix));
@@ -56,6 +56,14 @@ describe('RuntimeManager',()=>{
   const first=phpPoolArgs('C:/Local Deck/runtime/php',29000),same=phpPoolArgs('c:/LOCAL DECK/runtime/php',29010),other=phpPoolArgs('D:/Local Deck/runtime/php',29000);
   expect(first).toEqual(['-d',expect.stringMatching(/^opcache\.cache_id=LocalDeck-[a-f0-9]{24}$/),'-b','127.0.0.1:29000']);
   expect(first[1]).toBe(same[1]);expect(first[1]).not.toBe(other[1]);
+ });
+ it('geeft phpMyAdmin een eigen OPcache naast FastCGI en andere installaties',()=>{
+  const php='C:/Local Deck/runtime/php',root='C:/Local Deck/runtime/phpmyadmin';
+  const args=phpMyAdminArgs(php,28081,root);
+  expect(args).toEqual(['-d',phpPoolArgs(php,29000)[1]+'-pma','-S','127.0.0.1:28081','-t',root]);
+  expect(args[1]).toBe(phpMyAdminArgs(php.toUpperCase(),8080,root)[1]);
+  expect(args[1]).not.toBe(phpMyAdminArgs('D:/Local Deck/runtime/php',28081,root)[1]);
+  expect(args[1]).not.toBe(phpMyAdminArgs(php+'-8.6',28081,root)[1]);
  });
  it('synchroniseert Apache Listen tijdens opstarten en herstellen zonder eigen luisteradressen te wijzigen',async()=>{
   const directory=temporaryDirectory('localdeck-apache-listen-'),conf=path.join(directory,'apache','conf'),base=path.join(conf,'httpd-localdeck.conf'),vhosts=path.join(conf,'localdeck-vhosts.conf');

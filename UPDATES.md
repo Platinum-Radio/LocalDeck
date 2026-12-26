@@ -4,6 +4,8 @@ This page highlights the most important user-facing changes. For the complete te
 
 ## 2.0.1 — In development
 
+phpMyAdmin now has a separate PHP opcode cache for each installation. This fixes a startup failure when running another LocalDeck installation on different ports, and applies to both app and Windows service configurations.
+
 If your installation is newer than the selected update channel, the Update Center and its notification show both versions. Package details from the older release are hidden. The 14 offline server packages are unchanged.
 
 The Windows installer and ZIP are pending code signing and Windows testing. See [published downloads](https://localdeck.nl/downloads.php?lang=en) for the latest available files.

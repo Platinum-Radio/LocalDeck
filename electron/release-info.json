@@ -6,14 +6,16 @@
     "title": "LocalDeck 2.0.1",
     "titleEn": "LocalDeck 2.0.1",
     "publishedAt": "2026-12-26T00:00:00+01:00",
-    "notes": "Het Updatecentrum maakt duidelijk wanneer je installatie nieuwer is dan de versie op het gekozen kanaal.",
-    "notesEn": "The Update Center now explains when your installation is newer than the version on the selected channel.",
+    "notes": "phpMyAdmin kan naast een tweede LocalDeck-installatie starten. Het Updatecentrum laat zien wanneer je installatie nieuwer is dan het gekozen kanaal.",
+    "notesEn": "phpMyAdmin can start alongside another LocalDeck installation. The Update Center shows when your installation is newer than the selected channel.",
     "changes": [
-      "Het Updatecentrum en de melding tonen in dat geval beide versienummers.",
+      "phpMyAdmin gebruikt een eigen PHP-cache per installatie, ook in de Windows-serviceconfiguratie.",
+      "Het Updatecentrum en de melding tonen beide versienummers als je installatie nieuwer is.",
       "De pakketinformatie van een oudere versie verschijnt niet meer bij je eigen installatie.",
       "De bouwtools zijn bijgewerkt en de releasecontrole vergelijkt alle 14 offline pakketten met de bronlijst."
     ],
     "changesEn": [
+      "phpMyAdmin uses its own PHP cache per installation, including in the Windows service configuration.",
       "The Update Center and notification show both version numbers when your installation is newer.",
       "Package details from an older release are no longer shown for your installation.",
       "Build dependencies have been updated and the release check matches all 14 offline packages against the source list."
