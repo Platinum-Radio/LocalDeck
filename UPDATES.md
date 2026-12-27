@@ -4,6 +4,10 @@ This page highlights the most important user-facing changes. For the complete te
 
 ## 2.0.1 — In development
 
+The window now fits smaller Windows desktops at higher display scaling, accounting for the taskbar. With LocalDeck Connect enabled, a link from the website opens the PHP, WordPress, Laravel or Symfony wizard. You review the settings before anything is created.
+
+LocalDeck now checks the identity and size of files used for maintenance, deployment history and project discovery. Capsule exports and new SQLite databases use exclusive creation. The dashboard migrates existing favorites to separate flags without keeping a list of project IDs in browser storage.
+
 phpMyAdmin now has a separate PHP opcode cache for each installation. This fixes a startup failure when running another LocalDeck installation on different ports, and applies to both app and Windows service configurations.
 
 If your installation is newer than the selected update channel, the Update Center and its notification show both versions. Package details from the older release are hidden. The 14 offline server packages are unchanged.

@@ -9,12 +9,18 @@
     "notes": "phpMyAdmin kan naast een tweede LocalDeck-installatie starten. Het Updatecentrum laat zien wanneer je installatie nieuwer is dan het gekozen kanaal.",
     "notesEn": "phpMyAdmin can start alongside another LocalDeck installation. The Update Center shows when your installation is newer than the selected channel.",
     "changes": [
+      "Het venster past nu ook op kleine schermen met een hoge Windows-schaal.",
+      "Met LocalDeck Connect open je vanuit de website een projectsjabloon. Je kiest zelf of je het project aanmaakt.",
+      "Strengere bestandscontroles bij onderhoud, uitrol en projectdetectie. Het dashboard zet favorieten automatisch om naar afzonderlijke markeringen.",
       "phpMyAdmin gebruikt een eigen PHP-cache per installatie, ook in de Windows-serviceconfiguratie.",
       "Het Updatecentrum en de melding tonen beide versienummers als je installatie nieuwer is.",
       "De pakketinformatie van een oudere versie verschijnt niet meer bij je eigen installatie.",
       "De bouwtools zijn bijgewerkt en de releasecontrole vergelijkt alle 14 offline pakketten met de bronlijst."
     ],
     "changesEn": [
+      "The window now fits smaller screens at high Windows display scaling.",
+      "LocalDeck Connect opens a project template from the website. You decide whether to create it.",
+      "Stricter file checks for maintenance, deployment and project discovery. The dashboard automatically migrates favorites to individual flags.",
       "phpMyAdmin uses its own PHP cache per installation, including in the Windows service configuration.",
       "The Update Center and notification show both version numbers when your installation is newer.",
       "Package details from an older release are no longer shown for your installation.",

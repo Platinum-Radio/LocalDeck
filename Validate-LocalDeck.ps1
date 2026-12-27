@@ -71,12 +71,15 @@ try{
   if($releaseBuilder-match'(?i)--win\s+nsis\s+portable'){throw 'De releasebuilder maakt nog een overbodige portable EXE.'}
   Write-Host '[controle] App-afhankelijkheden, talen en compressie zijn distributiecompact' -ForegroundColor Green
 
-  foreach($script in Get-ChildItem -LiteralPath (Join-Path $root 'scripts') -Filter '*.ps1' -File){
+  $validationScripts=@(Get-ChildItem -LiteralPath (Join-Path $root 'scripts') -Filter '*.ps1' -File -Recurse)
+  $validationScripts+=Get-Item -LiteralPath (Join-Path $root 'Publish-LocalDeck.ps1')
+  foreach($script in $validationScripts){
     $tokens=$null;$parseErrors=$null
     [System.Management.Automation.Language.Parser]::ParseFile($script.FullName,[ref]$tokens,[ref]$parseErrors)|Out-Null
     if($parseErrors.Count){throw "PowerShell-syntaxfout in $($script.Name): $($parseErrors[0].Message)"}
   }
   Write-Host '[controle] Alle PowerShell-scripts hebben geldige syntax' -ForegroundColor Green
+  & (Join-Path $root 'scripts\qa\Test-ReleaseChecks.ps1')
 
   & (Join-Path $root 'scripts\Test-SupportBundlePrivacy.ps1')
   if($LASTEXITCODE-ne0){throw 'De privacytest voor supportbundels is mislukt.'}

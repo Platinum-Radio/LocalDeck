@@ -21,7 +21,9 @@ $DownloadBaseUrl=$DownloadBaseUrl.TrimEnd('/')
 $node=Join-Path $root 'tools\node\node.exe';if(!(Test-Path -LiteralPath $node)){$node=(Get-Command node.exe -ErrorAction Stop).Source}
 $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw|ConvertFrom-Json).version
 if($version-notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$'){throw "Ongeldig versienummer: $version"}
-$releaseChannel=if($version-match '-'){'beta'}else{'stable'}
+$releaseChannel=if($version -match '^\d+\.\d+\.\d+-'){'beta'}else{'stable'}
+. (Join-Path $root 'scripts\qa\ReleaseChecks.ps1')
+Assert-ReleaseMode $releaseChannel ([bool]$AllowUnsigned)
 $releaseInfo=Get-Content -LiteralPath (Join-Path $root 'electron\release-info.json') -Raw -Encoding UTF8|ConvertFrom-Json
 if($releaseInfo.PSObject.Properties['localOnly'] -and $releaseInfo.localOnly){throw 'Deze testversie is uitsluitend lokaal beschikbaar. Distributiebouw en publicatie zijn geblokkeerd.'}
 if($releaseInfo.release.version-ne$version-or$releaseInfo.release.channel-ne$releaseChannel){throw 'Versie of kanaal van de releasenotities komt niet overeen met package.json.'}
@@ -56,8 +58,9 @@ try{
   if($AllowUnsigned){$env:CSC_IDENTITY_AUTO_DISCOVERY='false';$directoryBuildArguments+='--config.win.verifyUpdateCodeSignature=false'}else{$directoryBuildArguments+=@('--config.win.verifyUpdateCodeSignature=true',"--config.win.publisherName=$Publisher")}
   Invoke-Node $directoryBuildArguments $(if($AllowUnsigned){'Ongetekende Windows-app samenstellen'}else{'Ondertekende Windows-app samenstellen'})
   $unpacked=Join-Path $stage 'win-unpacked';$appExe=Join-Path $unpacked 'LocalDeck.exe'
-  $appSignature=Get-AuthenticodeSignature -LiteralPath $appExe
-  if($AllowUnsigned){if($appSignature.Status-ne'NotSigned'){throw "De ongetekende app heeft een onverwachte handtekeningstatus: $($appSignature.Status)."}}elseif($appSignature.Status-ne'Valid'-or$appSignature.SignerCertificate.Subject-notlike"*$Publisher*"){throw "De app is niet geldig ondertekend door $Publisher."}
+  if($AllowUnsigned){
+    if((Get-AuthenticodeSignature -LiteralPath $appExe).Status -ne 'NotSigned'){throw 'Onverwachte handtekening van de test-app.'}
+  }else{Assert-ReleaseSignature $appExe $Publisher}
 
   $installerRoot=Join-Path $unpacked 'resources\installer';$packageDirectory=Join-Path $installerRoot 'packages'
   # Reference hashes bind future folder updates to the installed program files.
@@ -78,7 +81,9 @@ try{
   $setupName="LocalDeck-$version-Windows-Setup-x64.exe";$folderName="LocalDeck-$version-Windows-x64";$zipName="$folderName.zip"
   $setup=Join-Path $release $setupName
   if(!(Test-Path -LiteralPath $setup)){throw 'De definitieve Windows-installatie ontbreekt.'}
-  $signature=Get-AuthenticodeSignature -LiteralPath $setup;if($AllowUnsigned){if($signature.Status-ne'NotSigned'){throw "Onverwachte handtekeningstatus voor ${setup}: $($signature.Status)"}}elseif($signature.Status-ne'Valid'-or$signature.SignerCertificate.Subject-notlike"*$Publisher*"){throw "Ongeldige Authenticode-handtekening: $setup"}
+  if($AllowUnsigned){
+    if((Get-AuthenticodeSignature -LiteralPath $setup).Status -ne 'NotSigned'){throw 'Onverwachte handtekening van de testinstaller.'}
+  }else{Assert-ReleaseSignature $setup $Publisher}
 
   Copy-Item -LiteralPath $setup -Destination (Join-Path $candidate $setupName)
   $zipStage=Join-Path $work 'zip-stage';New-Item -ItemType Directory -Path $zipStage -Force|Out-Null
@@ -92,6 +97,9 @@ try{
   & tar.exe -a -cf (Join-Path $candidate $zipName) -C $zipStage $folderName
   if($LASTEXITCODE-ne0){throw 'De uitpakbare Windows-ZIP kon niet worden gemaakt.'}
   $zipEntries=@(& tar.exe -tf (Join-Path $candidate $zipName)|ForEach-Object{$_.Replace('\','/')})
+  if(!$AllowUnsigned -and $LASTEXITCODE -eq 0){
+    & (Join-Path $root 'scripts\qa\Test-SignedCandidate.ps1') -Directory $candidate -Publisher $Publisher | Out-Null
+  }
   if($LASTEXITCODE-ne0-or$zipEntries-notcontains"$folderName/localdeck-folder.json"-or$zipEntries-notcontains"$folderName/websites/"){throw 'De distributie-ZIP mist de markering voor mapmodus of de websites-map.'}
   if($zipEntries-match("^"+[regex]::Escape($folderName)+"/(?:runtime/|data/|websites/.+|.*(?:^|/)(?:web-control-token\.txt|state\.json|secrets\.json|private-key\.pem)$)")){throw 'De distributie-ZIP bevat lokale gebruikersgegevens.'}
 
@@ -113,7 +121,18 @@ try{
   $portable=[ordered]@{downloadUrl="$DownloadBaseUrl/$zipName";sha256=$zipHash;packageBytes=(Get-Item -LiteralPath (Join-Path $candidate $zipName)).Length}
   $feed=[ordered]@{schemaVersion=2;version=$version;channel=$releaseChannel;title=$notes.title;titleEn=$notes.titleEn;notes=$notes.notes;notesEn=$notes.notesEn;downloadUrl="$DownloadBaseUrl/$setupName";releaseNotesUrl='https://localdeck.nl/updates.php';publishedAt=$publishedAt;sha256=$setupHash;signed=(-not $AllowUnsigned);publisher=$Publisher;packageBytes=(Get-Item -LiteralPath (Join-Path $candidate $setupName)).Length;portable=$portable;runtimeChanged=$releaseInfo.runtimeChanged;updateStrategy=$releaseInfo.updateStrategy;components=@($releaseInfo.components);history=@($notes)}
   $previous=Get-ChildItem -LiteralPath $downloads -Directory -ErrorAction SilentlyContinue|Where-Object{$_.Name-ne$version-and$_.Name-match'^\d+\.\d+\.\d+$'}|Sort-Object{[version]$_.Name}|Select-Object -Last 1
-  if(!$AllowUnsigned-and$previous){$previousSetup=Get-ChildItem -LiteralPath $previous.FullName -Filter 'LocalDeck-*-Windows-Setup-x64.exe'|Select-Object -First 1;if($previousSetup-and(Get-AuthenticodeSignature -LiteralPath $previousSetup.FullName).Status-eq'Valid'){$feed.rollbackVersion=$previous.Name;$feed.rollbackUrl=([uri]::new([uri]("$DownloadBaseUrl/"),"../$($previous.Name)/$($previousSetup.Name)")).AbsoluteUri;$feed.rollbackSha256=(Get-FileHash -LiteralPath $previousSetup.FullName -Algorithm SHA256).Hash}}
+  if(!$AllowUnsigned -and $previous){
+    $previousSetup=Get-ChildItem -LiteralPath $previous.FullName -Filter 'LocalDeck-*-Windows-Setup-x64.exe' | Select-Object -First 1
+    if($previousSetup){
+      try{Assert-ReleaseSignature $previousSetup.FullName $Publisher}
+      catch{Write-Warning 'Vorige installatie voldoet niet aan de huidige ondertekeningsvoorwaarden. Geen terugzetlink.';$previousSetup=$null}
+    }
+    if($previousSetup){
+      $feed.rollbackVersion=$previous.Name
+      $feed.rollbackUrl=([uri]::new([uri]("$DownloadBaseUrl/"),"../$($previous.Name)/$($previousSetup.Name)")).AbsoluteUri
+      $feed.rollbackSha256=(Get-FileHash -LiteralPath $previousSetup.FullName -Algorithm SHA256).Hash
+    }
+  }
   $feed|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $candidate 'update-feed.json') -Encoding UTF8
   [ordered]@{version=$version;channel=$releaseChannel;publishedAt=$publishedAt;packages=14;validation='passed';signed=(-not $AllowUnsigned);publisher=$Publisher;warning=$(if($AllowUnsigned){'Windows SmartScreen of Smart App Control kan deze ongetekende bestanden blokkeren.'}else{$null});artifacts=@([ordered]@{type='installer-exe';file=$setupName;sha256=$setupHash},[ordered]@{type='folder-zip';file=$zipName;sha256=$zipHash});sourceCommit=(git -C $root rev-parse HEAD 2>$null);updateFeed='update-feed.json'}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $candidate 'release.json') -Encoding UTF8
 

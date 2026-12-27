@@ -1,3 +1,4 @@
+import {connectRequest} from '../electron/connect';
 import {useEffect, useMemo, useState} from 'react';
 import releaseInfo from '../electron/release-info.json';
 import {
@@ -102,6 +103,22 @@ export default function Shell() {
   const theme=useDeckTheme();
   const showTool=(next:DeckTool,projectId:string)=>{setTool(next);setSelected(projectId);setPage('workbench')};
   const [projectModal, setProjectModal] = useState(false);
+  const [connectKind,setConnectKind]=useState<ProjectCreationTemplate>();
+  const [pendingConnect,queueConnect]=useState<import('../electron/connect').ConnectTemplate>();
+  useEffect(()=>window.localdeck.listenConnect?.(kind=>queueConnect(kind)),[]);
+  useEffect(()=>{
+    if(!pendingConnect||!state||projectModal)return;
+    const showRequest=()=>{
+      if(document.querySelector('[role="dialog"], .backdrop'))return false;
+      setConnectKind(pendingConnect);queueConnect(undefined);setProjectModal(true);
+      return true;
+    };
+    if(showRequest())return;
+    // Do not discard an incoming link or overwrite an unfinished wizard.
+    const watch=new MutationObserver(()=>{if(showRequest())watch.disconnect()});
+    watch.observe(document.body,{childList:true,subtree:true});
+    return ()=>watch.disconnect();
+  },[pendingConnect,!!state,projectModal]);
   const [managing,manage]=useState('');
   const [removing,remove]=useState<Project|null>(null);
   const sync=useMissingWebsites(!!state&&state.installation.status==='installed',!!removing||projectModal);
@@ -206,9 +223,9 @@ export default function Shell() {
         {page === 'settings' ? <SettingsCenter state={state} action={action} /> : null}
       </main>
       {removing&&<ProjectRemovalDialog key={removing.id} project={removing} state={state} action={action} close={()=>remove(null)}/>}
-      {projectModal ? <ProjectPopup state={state} action={action} close={() => setProjectModal(false)} /> : null}
+      {projectModal ? <ProjectPopup initial={connectKind} state={state} action={action} close={() => {setProjectModal(false);setConnectKind(undefined)}} /> : null}
       {palette ? <CommandPalette tool={key=>showTool(key,selected)} state={state} navigate={next => {navigate(next); setPalette(false);}} action={action} openProject={() => {setProjectModal(true); setPalette(false);}} close={() => setPalette(false)} /> : null}
-      <UpdatePopup update={state.update} settings={state.settings} action={action} /><FirstRunPopup state={state} action={action} />
+      <UpdatePopup update={state.update} settings={state.settings} action={action} /><FirstRunPopup state={state} action={action} connect={pendingConnect} />
       {notice ? <div className={`actionToast ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'} aria-live="polite"><div className="actionToastIcon"><NoticeIcon /></div><div><b>{notice.title}</b><p>{notice.message}</p></div><button aria-label="Melding sluiten" onClick={() => setNotice(null)}><X /></button><span className="actionToastTimer" /></div> : null}
     </div>
   );
@@ -231,11 +248,32 @@ function CommandPalette({state, navigate, action, openProject, close, tool}: {to
   return <div className="backdrop commandBackdrop" onMouseDown={event => event.target === event.currentTarget && close()}><section className="commandPalette" role="dialog" aria-modal="true" aria-label="Opdrachten zoeken"><div className="commandSearch"><Command /><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="Zoek pagina of actie…" /><kbd>ESC</kbd></div><div className="commandResults"><small>PAGINA'S</small>{pages.map(item => <button key={item.id} onClick={() => navigate(item.id)}><item.icon /><span>{translateText(item.label, language)}</span><ChevronRight /></button>)}<small>SNELLE ACTIES</small>{commands.map(item => <button key={item.id} onClick={() => {void item.run(); close();}}><item.icon /><span>{translateText(item.label, language)}</span><ChevronRight /></button>)}{!pages.length && !commands.length ? <p>Geen opdrachten gevonden.</p> : null}</div><footer><span>{state.projects.length} projecten · {state.services.filter(item => item.status === 'running').length} services actief</span><span><kbd>Ctrl</kbd> <kbd>K</kbd></span></footer></section></div>;
 }
 
-function ProjectPopup({state, action, close}: {state: AppState; action: StateAction; close: () => void}) {
+function ProjectPopup({state, action, close, initial}: {initial?: ProjectCreationTemplate;state: AppState; action: StateAction; close: () => void}) {
   const [kind, setKind] = useState<CreationKind>('new'); const [name, setName] = useState('');
   const [folder, setFolder] = useState(state.settings.projectsDirectory); const [root, setRoot] = useState('');
   const [domain, setDomain] = useState(''); const [php, setPhp] = useState(state.settings.defaultPhpVersion);
-  const [template, setTemplate] = useState<ProjectCreationTemplate>('php'); const [repository, setRepository] = useState('');
+  const [template, setTemplate] = useState<ProjectCreationTemplate>(initial || 'php');
+  const [templateError,setTemplateError]=useState(false);
+  async function importTemplate(file?:File) {
+    if(!file)return;
+    try {
+      const proposed=file.size<=80&&file.name.toLowerCase().endsWith('.localdeck')?connectRequest([await file.text()]):null;
+      if(!proposed){setTemplateError(true);return}
+      setTemplate(proposed);setKind('new');setTemplateError(false);
+    } catch {setTemplateError(true)}
+  }
+  const [connected,setConnected]=useState<boolean|null>(null);
+  const [connectError,setConnectError]=useState(false);
+  const [changing,setChanging]=useState(false);
+  const setLinks=async(enable?:boolean)=>{
+    if(!window.localdeck.connectSetting)return;
+    setChanging(true);setConnectError(false);
+    try {setConnected(await window.localdeck.connectSetting(enable))}
+    catch {setConnectError(true)}
+    finally {setChanging(false)}
+  };
+  useEffect(()=>{void setLinks()},[]);
+  const [repository, setRepository] = useState('');
   const [advanced, setAdvanced] = useState(false);
   const slug = useMemo(() => name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), [name]);
   useEffect(() => {if (name) setDomain(`${slug}.${state.settings.localDomainSuffix}`);}, [slug, state.settings.localDomainSuffix]);
@@ -254,5 +292,5 @@ function ProjectPopup({state, action, close}: {state: AppState; action: StateAct
     }, {pending: {title: 'Project wordt ingericht', message: 'Map, runtime, domein, HTTPS, databaseprofiel en IDE-instellingen worden voorbereid.', tone: 'info'}, success: {title: 'Project is klaar', message: 'De volledige lokale ontwikkelomgeving is aangemaakt en gecontroleerd.'}});
     if (saved) close();
   };
-  return <div className="backdrop" onMouseDown={event => event.target === event.currentTarget && close()}><section className="modal projectPopup smartProjectPopup" role="dialog" aria-modal="true" aria-label="Project toevoegen"><div className="modalHead"><div><span className="eyebrow"><Sparkles />SLIMME PROJECTWIZARD</span><h2>Wat wil je maken?</h2><p>LocalDeck vult de technische instellingen automatisch in.</p></div><button className="iconButton" aria-label="Sluiten" onClick={close}><X /></button></div><div className="creationKinds"><button type="button" className={kind === 'new' ? 'active' : ''} onClick={() => setKind('new')}><Plus /><span><b>Nieuwe website</b><small>PHP of populair framework</small></span></button><button type="button" className={kind === 'existing' ? 'active' : ''} onClick={() => setKind('existing')}><FolderInput /><span><b>Bestaande map</b><small>Laat LocalDeck hem herkennen</small></span></button><button type="button" className={kind === 'git' ? 'active' : ''} onClick={() => setKind('git')}><GitFork /><span><b>Vanuit Git</b><small>Klonen en automatisch inrichten</small></span></button></div>{kind === 'new' ? <label>Type website<select value={template} onChange={event => setTemplate(event.target.value as ProjectCreationTemplate)}><option value="php">PHP-website (volledig offline)</option><option value="wordpress">WordPress</option><option value="laravel">Laravel</option><option value="symfony">Symfony</option><option value="drupal">Drupal</option></select></label> : null}{kind === 'git' ? <label>Git-adres<input autoFocus value={repository} onChange={event => setRepository(event.target.value)} placeholder="https://github.com/team/project.git" /></label> : <label>Projectnaam<input autoFocus value={name} onChange={event => setName(event.target.value)} placeholder="Mijn project" /></label>}{kind === 'git' ? <label>Projectnaam <small>(optioneel)</small><input value={name} onChange={event => setName(event.target.value)} placeholder="Wordt uit het Git-adres gehaald" /></label> : null}<label>{kind === 'existing' ? 'Bestaande projectmap' : 'Websites-map'}<div className="inputAction"><input value={folder} onChange={event => setFolder(event.target.value)} placeholder={state.settings.projectsDirectory} /><button type="button" onClick={() => void chooseFolder()}><FolderOpen />Kiezen</button></div></label><button className="advancedToggle" type="button" aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}><Settings />Geavanceerde instellingen<ChevronRight /></button>{advanced && kind !== 'git' ? <div className="advancedProjectFields">{kind === 'existing' ? <label>Document root<input value={root} onChange={event => setRoot(event.target.value)} placeholder={folder || 'Projectmap'} /></label> : null}<div className="formRow"><label>Lokaal domein<input value={domain} onChange={event => setDomain(event.target.value)} placeholder={`project.${state.settings.localDomainSuffix}`} /><small>.localhost werkt zonder beheerderstoestemming.</small></label><label>PHP-versie<select value={php} onChange={event => setPhp(event.target.value)}>{state.phpVersions.map(version => <option key={version.version}>{version.version}</option>)}</select></label></div></div> : null}<div className="wizardPromise"><ShieldCheck /><div><b>Automatisch startklaar</b><p>LocalDeck regelt de juiste PHP-versie, lokale URL, HTTPS, databaseprofiel, foutregistratie en IDE-integratie. Je hoeft niets te activeren of in te loggen.</p></div></div><div className="modalFoot"><button className="ghost" onClick={close}>Annuleren</button><button className="primary" disabled={!canSave} onClick={() => void save()}><Sparkles />Project maken en inrichten</button></div></section></div>;
+  return <div className="backdrop" onMouseDown={event => event.target === event.currentTarget && close()}><section className="modal projectPopup smartProjectPopup" role="dialog" aria-modal="true" aria-label="Project toevoegen"><div className="modalHead"><div><span className="eyebrow"><Sparkles />SLIMME PROJECTWIZARD</span><h2>{initial?'LocalDeck Connect · '+({php:'PHP',wordpress:'WordPress',symfony:'Symfony',laravel:'Laravel',drupal:'Drupal'}[template]):'Wat wil je maken?'}</h2><p>LocalDeck vult de technische instellingen automatisch in.</p></div><button className="iconButton" aria-label="Sluiten" onClick={close}><X /></button></div><div className="creationKinds"><button type="button" className={kind === 'new' ? 'active' : ''} onClick={() => setKind('new')}><Plus /><span><b>Nieuwe website</b><small>PHP of populair framework</small></span></button><button type="button" className={kind === 'existing' ? 'active' : ''} onClick={() => setKind('existing')}><FolderInput /><span><b>Bestaande map</b><small>Laat LocalDeck hem herkennen</small></span></button><button type="button" className={kind === 'git' ? 'active' : ''} onClick={() => setKind('git')}><GitFork /><span><b>Vanuit Git</b><small>Klonen en automatisch inrichten</small></span></button></div>{kind === 'new' ? <label>Type website<select value={template} onChange={event => setTemplate(event.target.value as ProjectCreationTemplate)}><option value="php">PHP-website (volledig offline)</option><option value="wordpress">WordPress</option><option value="laravel">Laravel</option><option value="symfony">Symfony</option><option value="drupal">Drupal</option></select></label> : null}{kind === 'git' ? <label>Git-adres<input autoFocus value={repository} onChange={event => setRepository(event.target.value)} placeholder="https://github.com/team/project.git" /></label> : <label>Projectnaam<input autoFocus value={name} onChange={event => setName(event.target.value)} placeholder="Mijn project" /></label>}{kind === 'git' ? <label>Projectnaam <small>(optioneel)</small><input value={name} onChange={event => setName(event.target.value)} placeholder="Wordt uit het Git-adres gehaald" /></label> : null}<label>{kind === 'existing' ? 'Bestaande projectmap' : 'Websites-map'}<div className="inputAction"><input value={folder} onChange={event => setFolder(event.target.value)} placeholder={state.settings.projectsDirectory} /><button type="button" onClick={() => void chooseFolder()}><FolderOpen />Kiezen</button></div></label><button className="advancedToggle" type="button" aria-expanded={advanced} onClick={() => setAdvanced(value => !value)}><Settings />Geavanceerde instellingen<ChevronRight /></button>{advanced && kind !== 'git' ? <div className="advancedProjectFields">{kind === 'existing' ? <label>Document root<input value={root} onChange={event => setRoot(event.target.value)} placeholder={folder || 'Projectmap'} /></label> : null}<div className="formRow"><label>Lokaal domein<input value={domain} onChange={event => setDomain(event.target.value)} placeholder={`project.${state.settings.localDomainSuffix}`} /><small>.localhost werkt zonder beheerderstoestemming.</small></label><label>PHP-versie<select value={php} onChange={event => setPhp(event.target.value)}>{state.phpVersions.map(version => <option key={version.version}>{version.version}</option>)}</select></label></div></div> : null}{window.localdeck.connectSetting?<div className="wizardPromise"><ShieldCheck/><div><b>LocalDeck Connect{connected===true?(state.settings.language==='en'?' · Active':' · Actief'):null}</b><label>{state.settings.language==='en'?'Import template':'Sjabloon laden'}<input type="file" accept=".localdeck" onChange={event=>void importTemplate(event.currentTarget.files?.[0])}/></label>{templateError?<small role="alert">{state.settings.language==='en'?'Invalid LocalDeck template':'Ongeldig LocalDeck-sjabloon'}</small>:null}<p>{state.settings.language==='en'?'Website links only suggest a template. Creating a project can download dependencies and set up HTTPS and a database.':'Weblinks stellen alleen een sjabloon voor. Bij aanmaken kan LocalDeck pakketten downloaden, HTTPS en een database inrichten.'}</p>{connectError?<small role="alert">{state.settings.language==='en'?'Could not change link settings. You can still load a template.':'Koppeling wijzigen mislukt. Je kunt wel een sjabloon laden.'}</small>:null}{connected!==null?<button className="ghost" type="button" disabled={changing} onClick={()=>void setLinks(!connected)}>{state.settings.language==='en'?(connected?'Disable links':'Enable links'):(connected?'Koppeling uitschakelen':'Koppeling inschakelen')}</button>:null}</div></div>:null}<div className="wizardPromise"><ShieldCheck /><div><b>Automatisch startklaar</b><p>LocalDeck regelt de juiste PHP-versie, lokale URL, HTTPS, databaseprofiel, foutregistratie en IDE-integratie. Je hoeft niets te activeren of in te loggen.</p></div></div><div className="modalFoot"><button className="ghost" onClick={close}>Annuleren</button><button className="primary" disabled={!canSave} onClick={() => void save()}><Sparkles />Project maken en inrichten</button></div></section></div>;
 }

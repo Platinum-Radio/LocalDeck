@@ -1,6 +1,12 @@
 import{contextBridge,ipcRenderer}from'electron';
 
 contextBridge.exposeInMainWorld('localdeck',{
+ connectSetting:(enable?:boolean)=>ipcRenderer.invoke('connect:setting',enable),
+ listenConnect:(open:(kind:string)=>void)=>{
+   const take=()=>{void ipcRenderer.invoke('connect:take').then(kind=>{if(kind)open(kind)}).catch(()=>console.warn('Connect is tijdelijk niet beschikbaar.'))};
+   ipcRenderer.on('connect:ready',take);take();
+   return ()=>{ipcRenderer.off('connect:ready',take)};
+ },
  studio:(scope:string,request:Record<string,unknown>)=>ipcRenderer.invoke('studio:run',scope,request),
  getState:()=>ipcRenderer.invoke('state:get'),toggleService:(id:string)=>ipcRenderer.invoke('service:toggle',id),toggleAll:(start:boolean)=>ipcRenderer.invoke('service:all',start),updateServicePort:(id:string,port:number)=>ipcRenderer.invoke('service:port',id,port),autoPort:(id:string)=>ipcRenderer.invoke('service:auto-port',id),inspectPort:(id:string)=>ipcRenderer.invoke('service:port:inspect',id),portAutopilot:(id:string)=>ipcRenderer.invoke('service:port-autopilot',id),inspectAllPorts:()=>ipcRenderer.invoke('ports:inspect-all'),saveStartProfile:(profile:unknown)=>ipcRenderer.invoke('start-profile:save',profile),deleteStartProfile:(id:string)=>ipcRenderer.invoke('start-profile:delete',id),applyStartProfile:(id:string)=>ipcRenderer.invoke('start-profile:apply',id),cancelOperation:(id:string)=>ipcRenderer.invoke('action:cancel',id),retryOperation:(id:string)=>ipcRenderer.invoke('action:retry',id),dismissOperation:(id:string)=>ipcRenderer.invoke('action:dismiss',id),clearCompletedOperations:()=>ipcRenderer.invoke('action:clear'),rollbackSafeChange:(id:string)=>ipcRenderer.invoke('safe-change:rollback',id),
  runDiagnostics:()=>ipcRenderer.invoke('diagnostics:run'),exportDiagnostics:()=>ipcRenderer.invoke('diagnostics:export'),exportSupportBundle:()=>ipcRenderer.invoke('diagnostics:bundle'),repairRuntime:()=>ipcRenderer.invoke('runtime:repair'),installRuntime:()=>ipcRenderer.invoke('runtime:install'),setRuntimeMode:(mode:string)=>ipcRenderer.invoke('runtime:mode',mode),syncDomains:()=>ipcRenderer.invoke('network:sync'),
