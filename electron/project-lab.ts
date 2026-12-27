@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {existsSync,lstatSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
+import {existsSync,unlinkSync,writeFileSync} from 'node:fs';
+import {readBounded} from './capsule-format.js';
 import {lstat,open,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {RuntimeManager} from './runtime';
@@ -47,10 +48,12 @@ const marker=(project:Project,at:number)=>
   '<?php\n// LocalDeck maintenance '+createHash('sha256').update(project.id).digest('hex')+'\n$upgrading = '+at+';\n';
 async function maintenance(project:Project){
   const file=plainPath(await safePath(project.path,'.maintenance',true));
-  if(!existsSync(file))return {status:'off',until:null};
-  const info=lstatSync(file);
-  if(!info.isFile()||info.nlink!==1||info.size>256)return {status:'external',until:null};
-  const contents=readFileSync(file,'utf8');
+  let contents:string;
+  try { contents=(await readBounded(file,256)).toString('utf8'); }
+  catch(error){
+    if((error as NodeJS.ErrnoException).code==='ENOENT')return {status:'off',until:null};
+    return {status:'external',until:null};
+  }
   const at=Number(/\$upgrading = (\d{10});/.exec(contents)?.[1]);
   if(!at||contents!==marker(project,at))return {status:'external',until:null};
   const until=(at+600)*1000;
@@ -143,7 +146,7 @@ export async function projectLab(runtime:RuntimeManager,request:Record<string,un
           writeFileSync(file,marker(project,Math.floor(Date.now()/1000)),{flag:'wx'});
         }else{
           if(!wp.maintenance.until||request.until!==wp.maintenance.until||
-             readFileSync(file,'utf8')!==marker(project,request.until/1000-600))
+             (await readBounded(file,256)).toString('utf8')!==marker(project,request.until/1000-600))
             throw Error('Maintenance file changed or not managed by LocalDeck.');
           unlinkSync(file);
         }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {RuntimeManager} from './runtime.js';
 import type {AppState,Project} from './types.js';
 import {plainPath,projectDatabases,siteTargets,treeIdentity,privateSitesRoot} from './removal-safety.js';
+import {readBounded} from './capsule-format.js';
 
 type Saved=Parameters<RuntimeManager['commitRecycle']>[0];
 type Record20=Saved & {
@@ -170,7 +171,7 @@ function restore(runtime:RuntimeManager,state:AppState,id:string){
  return {projectId:p.id};
 }
 
-function scan(state:AppState,archived:Project[]){
+async function scan(state:AppState,archived:Project[]){
  const sites=plainPath(state.settings.projectsDirectory);
  const known=[...state.projects,...archived],used=new Set<string>();
  for(const project of known){
@@ -190,8 +191,7 @@ function scan(state:AppState,archived:Project[]){
   // Compare only explicit LocalDeck manifests, not arbitrary site content.
   try{
    const manifest=plainPath(path.join(dir,'.localdeck.yml'));
-   if(!existsSync(manifest)||lstatSync(manifest).size>256*1024)continue;
-   const content=readFileSync(manifest,'utf8');
+   const content=(await readBounded(manifest,256*1024)).toString('utf8');
    if(!/^kind:\s*LocalDeckProjectCapsule\s*$/m.test(content))continue;
    const fingerprint=sha(content),first=origins.get(fingerprint);
    if(first)matches.push(first+' ↔ '+name);
@@ -204,7 +204,7 @@ function scan(state:AppState,archived:Project[]){
  return {databases,folders,matches:[...new Set(matches)]};
 }
 
-function list(state:AppState){
+async function list(state:AppState){
  const bin=root(state),days=retention(bin),problems:string[]=[],archived:Project[]=[];
  const items=readDir(bin).filter(id=>idPattern.test(id)).flatMap(id=>{
   try{
@@ -214,7 +214,7 @@ function list(state:AppState){
     database:item.database?.name,due:days?Date.parse(item.created)+days*86400000:null,...measure(dir)}];
   }catch(error){problems.push((error as Error).message);return []}
  }).sort((a,b)=>b.created.localeCompare(a.created));
- return {days,items,problems,...scan(state,archived)};
+ return {days,items,problems,...await scan(state,archived)};
 }
 
 function purge(state:AppState,request:any){

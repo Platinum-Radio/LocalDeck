@@ -1,6 +1,5 @@
 import {execFile,spawn} from 'node:child_process';
 import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
-import {existsSync} from 'node:fs';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -16,11 +15,18 @@ const limit=128*1024**2;
 // Only a dump generated on this installation may enter a fresh database.
 async function proof(data:string,db:string,sql:Buffer,create:boolean){
   const file=plainPath(path.join(data,'.capsule-origin-v1'));
-  if(!existsSync(file)){
-    if(!create)return;
-    await writeFile(file,randomBytes(32),{flag:'wx',mode:0o600});
+  if(create){
+    const seed=randomBytes(32);
+    try { await writeFile(file,seed,{flag:'wx',mode:0o600}); }
+    catch(error){ if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error; }
+    finally { seed.fill(0); }
   }
-  const key=await readBounded(file,32);
+  let key:Buffer;
+  try { key=await readBounded(file,32); }
+  catch(error){
+    if(!create && (error as NodeJS.ErrnoException).code==='ENOENT')return;
+    throw error;
+  }
   try{
     if(key.length!==32)throw new Error('Controlebestand beschadigd / Invalid local trust key');
     return createHmac('sha256',key).update('LDCP1:'+db+'\0').update(sql).digest();
