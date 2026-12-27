@@ -2,6 +2,7 @@
 param(
   [switch]$Finalize,
   [switch]$PrepareCandidate,
+  [switch]$TrustCandidate,
   [Parameter(Mandatory=$true)][ValidatePattern('^https://')][string]$DownloadBaseUrl,
   [string]$Publisher,
   [switch]$AllowUnsigned
@@ -11,6 +12,15 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($PSScriptRoot)
 if([bool]$Finalize -eq [bool]$PrepareCandidate){throw 'Kies -PrepareCandidate voor interne controle of -Finalize voor de goedgekeurde versie.'}
+if($TrustCandidate){
+  if(!$PrepareCandidate -or $Finalize -or $AllowUnsigned -or $Publisher){throw 'TrustCandidate is uitsluitend een aparte interne bouwstap.'}
+  $AllowUnsigned=$true
+}
+if($TrustCandidate){
+  $buildRef=git -C $root rev-parse --verify HEAD
+  $buildStatus=git -C $root status --porcelain --untracked-files=normal
+  $cleanBuild=($LASTEXITCODE -eq 0 -and !$buildStatus -and $buildRef -cmatch '^[a-f0-9]{40}$')
+}
 if($Finalize){
   $sourceCommit=git -C $root rev-parse --verify HEAD
   if($LASTEXITCODE -ne 0 -or $sourceCommit -notmatch '^[a-f0-9]{40}$'){throw 'Broncommit ontbreekt.'}
@@ -31,7 +41,9 @@ $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw|Convert
 if($version-notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$'){throw "Ongeldig versienummer: $version"}
 $releaseChannel=if($version -match '^\d+\.\d+\.\d+-'){'beta'}else{'stable'}
 . (Join-Path $root 'scripts\qa\ReleaseChecks.ps1')
-Assert-ReleaseMode $releaseChannel ([bool]$AllowUnsigned) $version
+if ($TrustCandidate) {
+  Assert-TrustCandidateVersion $version
+} else { Assert-ReleaseMode $releaseChannel ([bool]$AllowUnsigned) $version }
 $releaseInfo=Get-Content -LiteralPath (Join-Path $root 'electron\release-info.json') -Raw -Encoding UTF8|ConvertFrom-Json
 if($releaseInfo.PSObject.Properties['localOnly'] -and $releaseInfo.localOnly){throw 'Deze testversie is uitsluitend lokaal beschikbaar. Distributiebouw en publicatie zijn geblokkeerd.'}
 if($releaseInfo.release.version-ne$version-or$releaseInfo.release.channel-ne$releaseChannel){throw 'Versie of kanaal van de releasenotities komt niet overeen met package.json.'}
@@ -112,6 +124,8 @@ try{
   $zipEntries=@(& tar.exe -tf (Join-Path $candidate $zipName)|ForEach-Object{$_.Replace('\','/')})
   if(!$AllowUnsigned -and $LASTEXITCODE -eq 0){
     & (Join-Path $root 'scripts\qa\Test-SignedCandidate.ps1') -Directory $candidate -Publisher $Publisher | Out-Null
+  }elseif($TrustCandidate -and $LASTEXITCODE -eq 0){
+    & (Join-Path $root 'scripts\qa\Test-SignedCandidate.ps1') -Directory $candidate -TrustCandidate | Out-Null
   }elseif($releaseChannel -eq 'stable' -and $LASTEXITCODE -eq 0){
     & (Join-Path $root 'scripts\qa\Test-SignedCandidate.ps1') -Directory $candidate -AllowUnsigned | Out-Null
   }
@@ -132,6 +146,12 @@ try{
   $setupHash=(Get-FileHash -LiteralPath (Join-Path $candidate $setupName) -Algorithm SHA256).Hash;$zipHash=(Get-FileHash -LiteralPath (Join-Path $candidate $zipName) -Algorithm SHA256).Hash;$publishedAt=(Get-Date).ToString('o')
   @("$($setupHash.ToLowerInvariant())  $setupName","$($zipHash.ToLowerInvariant())  $zipName")|Set-Content -LiteralPath (Join-Path $candidate 'SHA256SUMS.txt') -Encoding ascii
   if($PrepareCandidate){
+    if($TrustCandidate){
+      $finalStatus=git -C $root status --porcelain --untracked-files=normal
+      $eligible=$cleanBuild -and $LASTEXITCODE -eq 0 -and !$finalStatus -and (git -C $root rev-parse HEAD) -ceq $buildRef
+      [ordered]@{version=$version;commit=$buildRef;clean=[bool]$eligible;exe=$setupHash;zip=$zipHash;builtAt=$publishedAt} |
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $candidate 'candidate-build.json') -Encoding utf8NoBOM
+    }
     Write-Host "Interne kandidaat, niet publiceren: $candidate"
     return
   }

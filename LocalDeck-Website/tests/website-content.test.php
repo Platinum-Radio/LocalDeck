@@ -66,8 +66,9 @@ assert_site(str_contains((string) $downloadsPage, 'EXE + ZIP'), 'De versiekeuze 
 $header = file_get_contents(__DIR__ . '/../inc/header.php');
 assert_site($header !== false && str_contains($header, "filemtime(\$path)"), 'Gewijzigde website-assets krijgen geen automatische cacheverversing.');
 $signingPage = file_get_contents(__DIR__ . '/../code-signing.php');
-assert_site($signingPage !== false && str_contains($signingPage, 'Free code signing provided by SignPath.io, certificate by SignPath Foundation.'), 'De vereiste SignPath-bronvermelding ontbreekt.');
-assert_site(str_contains((string) $signingPage, 'not yet signed by SignPath Foundation'), 'De SignPath-pagina vermeldt de huidige status niet eerlijk.');
+assert_site(str_contains((string)$signingPage,'LocalDeck Trust ≠ Authenticode') && str_contains($signingPage,'data-trust-check')
+    && str_contains($signingPage,'Windows may block files.') && str_contains($signingPage,'/assets/trust.js'),
+    'Ontbrekende lokale verificatie of verwarrende uitgeversstatus.');
 $footer = file_get_contents(__DIR__ . '/../inc/footer.php');
 assert_site($footer !== false && str_contains($footer, 'Code signing policy'), 'De homepagefooter linkt niet herkenbaar naar het code-signingbeleid.');
 

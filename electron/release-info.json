@@ -1,30 +1,26 @@
 {
   "localOnly": false,
   "release": {
-    "version": "2.0.1",
+    "version": "2.1.0",
     "channel": "stable",
-    "title": "LocalDeck 2.0.1",
-    "titleEn": "LocalDeck 2.0.1",
+    "title": "LocalDeck 2.1.0 · LocalDeck Trust",
+    "titleEn": "LocalDeck 2.1.0 · LocalDeck Trust",
     "publishedAt": "2026-12-27T00:00:00+01:00",
-    "notes": "phpMyAdmin kan naast een tweede LocalDeck-installatie starten. Het Updatecentrum laat zien wanneer je installatie nieuwer is dan het gekozen kanaal.",
-    "notesEn": "phpMyAdmin can start alongside another LocalDeck installation. The Update Center shows when your installation is newer than the selected channel.",
+    "notes": "LocalDeck Trust controleert de herkomst van updates vóór je een EXE of ZIP downloadt.",
+    "notesEn": "LocalDeck Trust checks who approved an update before you download its EXE or ZIP.",
     "changes": [
-      "Het venster past nu ook op kleine schermen met een hoge Windows-schaal.",
-      "Met LocalDeck Connect open je vanuit de website een projectsjabloon. Je kiest zelf of je het project aanmaakt.",
-      "Strengere bestandscontroles bij onderhoud, uitrol en projectdetectie. Het dashboard zet favorieten automatisch om naar afzonderlijke markeringen.",
-      "phpMyAdmin gebruikt een eigen PHP-cache per installatie, ook in de Windows-serviceconfiguratie.",
-      "Het Updatecentrum en de melding tonen beide versienummers als je installatie nieuwer is.",
-      "De pakketinformatie van een oudere versie verschijnt niet meer bij je eigen installatie.",
-      "De bouwtools zijn bijgewerkt en de releasecontrole vergelijkt alle 14 offline pakketten met de bronlijst."
+      "Het Updatecentrum controleert de releasehandtekening met de ingebouwde publieke sleutel.",
+      "Verkeerde versies, vervalste updates en verlopen goedkeuringen worden geweigerd.",
+      "LocalDeck controleert bestandsgrootte en SHA-256 voor zowel de installatie als de ZIP.",
+      "Controleer een gedownload bestand op de website zonder het te uploaden.",
+      "LocalDeck Trust staat los van een Windows-uitgeverscertificaat."
     ],
     "changesEn": [
-      "The window now fits smaller screens at high Windows display scaling.",
-      "LocalDeck Connect opens a project template from the website. You decide whether to create it.",
-      "Stricter file checks for maintenance, deployment and project discovery. The dashboard automatically migrates favorites to individual flags.",
-      "phpMyAdmin uses its own PHP cache per installation, including in the Windows service configuration.",
-      "The Update Center and notification show both version numbers when your installation is newer.",
-      "Package details from an older release are no longer shown for your installation.",
-      "Build dependencies have been updated and the release check matches all 14 offline packages against the source list."
+      "The Update Center verifies the release signature with its built-in public key.",
+      "Mismatched versions, tampered updates and expired approvals are rejected.",
+      "LocalDeck checks the size and SHA-256 of both the installer and the ZIP.",
+      "Verify a downloaded file on the website without uploading it.",
+      "LocalDeck Trust is separate from Windows publisher certification."
     ]
   },
   "runtimeChanged": false,
@@ -33,15 +29,15 @@
     {
       "id": "localdeck",
       "name": "LocalDeck",
-      "currentVersion": "2.0.0",
-      "targetVersion": "2.0.1",
+      "currentVersion": "2.0.1",
+      "targetVersion": "2.1.0",
       "status": "updated"
     },
     {
       "id": "update-center",
       "name": "LocalDeck Update Center",
-      "currentVersion": "2.0.0",
-      "targetVersion": "2.0.1",
+      "currentVersion": "2.0.1",
+      "targetVersion": "2.1.0",
       "status": "updated"
     }
   ]

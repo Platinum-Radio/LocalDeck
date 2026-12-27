@@ -2,6 +2,16 @@
 
 This page highlights the most important user-facing changes. For the complete technical history, see the [changelog](CHANGELOG.md).
 
+## 2.1.0 — LocalDeck Trust (candidate)
+
+- The Update Center verifies the release signature with its built-in public key.
+- Mismatched versions, tampered updates and expired approvals are rejected.
+- LocalDeck checks the size and SHA-256 of both the installer and the ZIP.
+- Verify a downloaded file on the website without uploading it.
+- LocalDeck Trust is separate from Windows publisher certification.
+
+See [LocalDeck Trust](docs/TRUST.md) for signing scope and [the Windows matrix](docs/WINDOWS-TEST-MATRIX.md) for release requirements. This source update is not a public release announcement.
+
 ## 2.0.1 — Windows x64
 
 **Test coverage:** 194 automated tests passed on a Windows 11 26H2 development PC. Clean Windows 11 installations (24H2, 25H2 and 26H2), SmartScreen and Smart App Control have not been verified. This is not an ARM64 release.

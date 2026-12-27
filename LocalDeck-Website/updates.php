@@ -19,6 +19,7 @@ require __DIR__ . '/inc/header.php';
             <h1><?= e(t('Alle updates op één plek.', 'Every update in one place.')) ?></h1>
             <p><?= e(t('LocalDeck toont beschikbare versies, veranderingen, veilige downloads en herstelmogelijkheden nu rechtstreeks in het programma. Deze pagina en de updatefeeds gebruiken dezelfde releasebron.', 'LocalDeck now shows available versions, changes, safe downloads, and recovery options directly inside the application. This page and the update feeds use the same release source.')) ?></p>
             <div class="updates-actions">
+                <a class="button secondary" href="<?= e(with_language('code-signing.php')) ?>">LocalDeck Trust ↗</a>
                 <a class="button primary" href="<?= e(with_language('downloads.php')) ?>"><?= e(t('Downloads bekijken', 'View downloads')) ?></a>
                 <a class="button secondary" href="<?= e(LOCALDECK_GITHUB_URL . '/releases') ?>"><?= e(t('Releases op GitHub', 'Releases on GitHub')) ?></a>
             </div>

@@ -2,6 +2,7 @@
 param(
   [Parameter(Mandatory)][string]$Directory,
   [Parameter(Mandatory,ParameterSetName='Signed')][ValidateNotNullOrEmpty()][string]$Publisher,
+  [Parameter(Mandatory,ParameterSetName='Trust')][switch]$TrustCandidate,
   [Parameter(Mandatory,ParameterSetName='Unsigned')][switch]$AllowUnsigned
 )
 # Verify the pair without running it, repacking it or writing to downloads.
@@ -13,7 +14,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Alleen stabiele versies.'}
-Assert-ReleaseMode 'stable' ([bool]$AllowUnsigned) $version
+if ($TrustCandidate) { Assert-TrustCandidateVersion $version; $AllowUnsigned=$true }
+else { Assert-ReleaseMode 'stable' ([bool]$AllowUnsigned) $version }
 $folder="LocalDeck-$version-Windows-x64"
 $dir=(Resolve-Path -LiteralPath $Directory).Path
 $setup=Join-Path $dir "LocalDeck-$version-Windows-Setup-x64.exe"

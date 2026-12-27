@@ -34,8 +34,8 @@ function Assert-CompactZip([string]$Name,[string[]]$ForbiddenPatterns,[string[]]
 
 Push-Location $root
 try{
-  & (Join-Path $root 'scripts\Test-SignPathReadiness.ps1')
-  if($LASTEXITCODE-ne0){throw 'De open-source- en SignPath-readinesscontrole is mislukt.'}
+  & (Join-Path $root 'scripts\Test-SourceReadiness.ps1')
+  if($LASTEXITCODE-ne0){throw 'De open-source- en Trust-controle is mislukt.'}
 
   $packageDirectory=Join-Path $root 'runtime-packages'
   $manifestFile=Join-Path $packageDirectory 'offline-runtime.json'

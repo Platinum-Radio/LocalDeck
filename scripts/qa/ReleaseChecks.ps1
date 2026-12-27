@@ -23,3 +23,8 @@ function Assert-ReleaseSignature([string]$Path,[string]$Publisher) {
   }
   if(!$sig.TimeStamperCertificate){throw "Authenticode-tijdstempel ontbreekt: $Path"}
 }
+function Assert-TrustCandidateVersion([string]$Version) {
+  if ($Version -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\z' -or [version]$Version -lt [version]'2.1.0'){
+    throw 'Trust vereist een stabiele kandidaat vanaf 2.1.0.'
+  }
+}

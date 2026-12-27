@@ -1,5 +1,5 @@
 import type { UpdateState } from '../electron/types';
-import { compareVersions } from '../electron/updates';
+import { compareVersions } from '../electron/versions';
 
 // "current" in the updater means "no upgrade", not necessarily "same version".
 export function updateChannelNotice(
