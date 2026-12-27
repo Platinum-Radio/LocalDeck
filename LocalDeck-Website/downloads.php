@@ -43,7 +43,11 @@ require __DIR__ . '/inc/header.php';
         <p><?= e(t('De teller registreert alleen een downloadstart nadat het gekozen releasebestand werkelijk bestaat. Er worden geen IP-adressen of trackingcookies opgeslagen.', 'The counter records a download start only after the selected release file actually exists. No IP addresses or tracking cookies are stored.')) ?></p>
     </div>
 
-    <?php if (!empty($latest['warning'])): ?><div class="notice-banner download-help"><span>i</span><div><b><?= e(t('Testversie voor vroege gebruikers', 'Test release for early adopters')) ?></b><p><?= e((string) $latest['warning']) ?></p><a href="<?= e(with_language('updates.php')) ?>"><?= e(t('Bekijk alle wijzigingen', 'See all changes')) ?> →</a></div></div><?php endif; ?>
+    <?php if ($latestIsPrerelease && !empty($latest['warning'])): ?><div class="notice-banner download-help"><span>i</span><div><b><?= e(t('Testversie voor vroege gebruikers', 'Test release for early adopters')) ?></b><p><?= e((string) $latest['warning']) ?></p><a href="<?= e(with_language('updates.php')) ?>"><?= e(t('Bekijk alle wijzigingen', 'See all changes')) ?> →</a></div></div><?php endif; ?>
+    <?php if (($latest['signed'] ?? null) === false): ?>
+    <div class="notice-banner download-help"><span>i</span><div><b><?= e(t('Niet digitaal ondertekend', 'Not digitally signed')) ?></b>
+    <p><?= e(t('Windows kan de installer en de app in de ZIP blokkeren. Vergelijk vóór gebruik de volledige SHA-256. Deze controle bevestigt niet wie de uitgever is.', 'Windows may block the installer and the app in the ZIP. Compare the full SHA-256 before use. This check does not verify the publisher.')) ?></p></div></div>
+    <?php endif; ?>
 
     <div class="section-heading">
         <span class="eyebrow"><i></i><?= e(t('Nieuwste versie', 'Latest version')) ?></span>
@@ -85,7 +89,7 @@ require __DIR__ . '/inc/header.php';
 
     <div class="notice-banner download-help"><span>?</span><div><b><?= e(t('Windows toont een beveiligingsmelding?', 'Windows shows a security notice?')) ?></b><p><?= e(t('Controleer eerst of het bestand van LocalDeck.nl komt en of de SHA-256 klopt. Bekijk daarna de stappen voor Windows-beveiliging in de wiki.', 'First verify that the file came from LocalDeck.nl and that its SHA-256 matches. Then review the Windows security steps in the wiki.')) ?></p><a href="<?= e(with_language('wiki.php?article=windows-beveiliging')) ?>"><?= e(t('Open de veilige uitleg', 'Open the security guide')) ?> →</a></div></div>
 
-    <div class="notice-banner download-help"><span>✓</span><div><b><?= e(t('Open-source ondertekeningsbeleid', 'Open-source signing policy')) ?></b><p>Free code signing provided by SignPath.io, certificate by SignPath Foundation. <?= e(t('De aanvraag wordt nog beoordeeld; bekijk de statuspagina voor de actuele ondertekeningsstatus.', 'The application is still under review; see the status page for the current signing status.')) ?></p><a href="<?= e(with_language('code-signing.php')) ?>"><?= e(t('Bekijk status en verificatie', 'View status and verification')) ?> →</a></div></div>
+    <div class="notice-banner download-help"><span>i</span><div><b><?= e(t('Open-source ondertekeningsbeleid', 'Open-source signing policy')) ?></b><a href="<?= e(with_language('code-signing.php')) ?>"><?= e(t('Bekijk status en verificatie', 'View status and verification')) ?> →</a></div></div>
 
     <div class="integrity-grid">
         <article><span>1</span><div><b><?= e(t('Bestand aanwezig', 'File present')) ?></b><p><?= e(t('De teller weigert ontbrekende of onbekende bestanden.', 'The counter rejects missing or unknown files.')) ?></p></div></article>

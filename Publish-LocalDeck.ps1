@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
   [switch]$Finalize,
+  [switch]$PrepareCandidate,
   [Parameter(Mandatory=$true)][ValidatePattern('^https://')][string]$DownloadBaseUrl,
   [string]$Publisher,
   [switch]$AllowUnsigned
@@ -9,11 +10,18 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($PSScriptRoot)
-if(!$Finalize){throw 'Publicatie is niet gestart. Gebruik -Finalize uitsluitend wanneer de nieuwe versie echt gereed is.'}
+if([bool]$Finalize -eq [bool]$PrepareCandidate){throw 'Kies -PrepareCandidate voor interne controle of -Finalize voor de goedgekeurde versie.'}
+if($Finalize){
+  $sourceCommit=git -C $root rev-parse --verify HEAD
+  if($LASTEXITCODE -ne 0 -or $sourceCommit -notmatch '^[a-f0-9]{40}$'){throw 'Broncommit ontbreekt.'}
+  $changes=git -C $root status --porcelain --untracked-files=normal
+  if($LASTEXITCODE -ne 0 -or $changes){throw 'Gebruik een schone werkmap van de beoordeelde releasecommit.'}
+}
 if(!$AllowUnsigned){
   if([string]::IsNullOrWhiteSpace($env:CSC_LINK)){throw 'CSC_LINK ontbreekt. Gebruik een codecertificaat of kies bewust -AllowUnsigned.'}
   if([string]::IsNullOrWhiteSpace($Publisher)){throw 'De exacte Authenticode-uitgever ontbreekt.'}
 }else{
+  if($Publisher){throw 'Geef geen uitgever op bij -AllowUnsigned.'}
   $Publisher='Niet digitaal ondertekend'
   Write-Warning 'Er wordt een expliciet ONGETEKENDE release gebouwd. Windows SmartScreen of Smart App Control kan deze downloads blokkeren.'
 }
@@ -23,7 +31,7 @@ $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw|Convert
 if($version-notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$'){throw "Ongeldig versienummer: $version"}
 $releaseChannel=if($version -match '^\d+\.\d+\.\d+-'){'beta'}else{'stable'}
 . (Join-Path $root 'scripts\qa\ReleaseChecks.ps1')
-Assert-ReleaseMode $releaseChannel ([bool]$AllowUnsigned)
+Assert-ReleaseMode $releaseChannel ([bool]$AllowUnsigned) $version
 $releaseInfo=Get-Content -LiteralPath (Join-Path $root 'electron\release-info.json') -Raw -Encoding UTF8|ConvertFrom-Json
 if($releaseInfo.PSObject.Properties['localOnly'] -and $releaseInfo.localOnly){throw 'Deze testversie is uitsluitend lokaal beschikbaar. Distributiebouw en publicatie zijn geblokkeerd.'}
 if($releaseInfo.release.version-ne$version-or$releaseInfo.release.channel-ne$releaseChannel){throw 'Versie of kanaal van de releasenotities komt niet overeen met package.json.'}
@@ -50,16 +58,17 @@ function Invoke-Node([string[]]$Arguments,[string]$Label){Write-Host "[release] 
 Push-Location $root
 $previousBuilderCache=$env:ELECTRON_BUILDER_CACHE;$previousNativeRuntime=$env:LOCALDECK_NATIVE_RUNTIME;$previousCscIdentityAutoDiscovery=$env:CSC_IDENTITY_AUTO_DISCOVERY
 try{
-  & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Validate-LocalDeck.ps1')
+  $shell=(Get-Process -Id $PID).Path
+  & $shell -NoLogo -NoProfile -NonInteractive -File (Join-Path $root 'Validate-LocalDeck.ps1')
   if($LASTEXITCODE-ne0){throw 'De interne validatie is mislukt.'}
 
   $env:ELECTRON_BUILDER_CACHE=$builderCache
   $directoryBuildArguments=@('node_modules/electron-builder/out/cli/cli.js','--win','dir','--x64',"--config.directories.output=$stage")
-  if($AllowUnsigned){$env:CSC_IDENTITY_AUTO_DISCOVERY='false';$directoryBuildArguments+='--config.win.verifyUpdateCodeSignature=false'}else{$directoryBuildArguments+=@('--config.win.verifyUpdateCodeSignature=true',"--config.win.publisherName=$Publisher")}
+  if($AllowUnsigned){$env:CSC_IDENTITY_AUTO_DISCOVERY='false';$directoryBuildArguments+='--config.win.signExecutable=false'}else{$directoryBuildArguments+=@('--config.win.verifyUpdateCodeSignature=true',"--config.win.publisherName=$Publisher")}
   Invoke-Node $directoryBuildArguments $(if($AllowUnsigned){'Ongetekende Windows-app samenstellen'}else{'Ondertekende Windows-app samenstellen'})
   $unpacked=Join-Path $stage 'win-unpacked';$appExe=Join-Path $unpacked 'LocalDeck.exe'
   if($AllowUnsigned){
-    if((Get-AuthenticodeSignature -LiteralPath $appExe).Status -ne 'NotSigned'){throw 'Onverwachte handtekening van de test-app.'}
+    Assert-UnsignedProduct $appExe
   }else{Assert-ReleaseSignature $appExe $Publisher}
 
   $installerRoot=Join-Path $unpacked 'resources\installer';$packageDirectory=Join-Path $installerRoot 'packages'
@@ -70,19 +79,23 @@ try{
   }
   [IO.File]::WriteAllText((Join-Path $installerRoot 'app-integrity.json'),($integrity|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
   Write-Host '[release] Exact verpakte runtime volledig offline installeren' -ForegroundColor Cyan
-  & powershell.exe -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File (Join-Path $installerRoot 'install-runtime.ps1') -InstallDir $nativeRuntime -PackageDir $packageDirectory -SkipCertificateTrust
+  $previousCa=$env:CAROOT
+  try{
+    $env:CAROOT=Join-Path $work 'private-ca'
+    & $shell -NoLogo -NoProfile -NonInteractive -File (Join-Path $installerRoot 'install-runtime.ps1') -InstallDir $nativeRuntime -PackageDir $packageDirectory -SkipCertificateTrust
+  }finally{$env:CAROOT=$previousCa}
   if($LASTEXITCODE-ne0){throw 'De volledige offline runtime-installatie is mislukt.'}
   $env:LOCALDECK_NATIVE_RUNTIME=$nativeRuntime
   Invoke-Node @('node_modules/vitest/vitest.mjs','run','electron/runtime.test.ts','-t','start en stopt alle echte','--reporter','verbose') 'Echte Windows-services, localhost en database testen'
 
   $packageBuildArguments=@('node_modules/electron-builder/out/cli/cli.js','--prepackaged',$unpacked,'--win','nsis','--x64',"--config.directories.output=$release")
-  if($AllowUnsigned){$packageBuildArguments+='--config.win.verifyUpdateCodeSignature=false'}else{$packageBuildArguments+=@('--config.win.verifyUpdateCodeSignature=true',"--config.win.publisherName=$Publisher")}
+  if($AllowUnsigned){$packageBuildArguments+='--config.win.signExecutable=false'}else{$packageBuildArguments+=@('--config.win.verifyUpdateCodeSignature=true',"--config.win.publisherName=$Publisher")}
   Invoke-Node $packageBuildArguments $(if($AllowUnsigned){'Ongetekende installatie-EXE bouwen'}else{'Ondertekende installatie-EXE bouwen'})
   $setupName="LocalDeck-$version-Windows-Setup-x64.exe";$folderName="LocalDeck-$version-Windows-x64";$zipName="$folderName.zip"
   $setup=Join-Path $release $setupName
   if(!(Test-Path -LiteralPath $setup)){throw 'De definitieve Windows-installatie ontbreekt.'}
   if($AllowUnsigned){
-    if((Get-AuthenticodeSignature -LiteralPath $setup).Status -ne 'NotSigned'){throw 'Onverwachte handtekening van de testinstaller.'}
+    Assert-UnsignedProduct $setup
   }else{Assert-ReleaseSignature $setup $Publisher}
 
   Copy-Item -LiteralPath $setup -Destination (Join-Path $candidate $setupName)
@@ -99,6 +112,8 @@ try{
   $zipEntries=@(& tar.exe -tf (Join-Path $candidate $zipName)|ForEach-Object{$_.Replace('\','/')})
   if(!$AllowUnsigned -and $LASTEXITCODE -eq 0){
     & (Join-Path $root 'scripts\qa\Test-SignedCandidate.ps1') -Directory $candidate -Publisher $Publisher | Out-Null
+  }elseif($releaseChannel -eq 'stable' -and $LASTEXITCODE -eq 0){
+    & (Join-Path $root 'scripts\qa\Test-SignedCandidate.ps1') -Directory $candidate -AllowUnsigned | Out-Null
   }
   if($LASTEXITCODE-ne0-or$zipEntries-notcontains"$folderName/localdeck-folder.json"-or$zipEntries-notcontains"$folderName/websites/"){throw 'De distributie-ZIP mist de markering voor mapmodus of de websites-map.'}
   if($zipEntries-match("^"+[regex]::Escape($folderName)+"/(?:runtime/|data/|websites/.+|.*(?:^|/)(?:web-control-token\.txt|state\.json|secrets\.json|private-key\.pem)$)")){throw 'De distributie-ZIP bevat lokale gebruikersgegevens.'}
@@ -116,6 +131,10 @@ try{
   foreach($package in $runtimeManifest.packages){$file=Join-Path $zipStage "$folderName\resources\installer\packages\$($package.name)";if((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash-ne$package.sha256){throw "Definitieve pakketcontrole mislukt voor $($package.name)"}}
   $setupHash=(Get-FileHash -LiteralPath (Join-Path $candidate $setupName) -Algorithm SHA256).Hash;$zipHash=(Get-FileHash -LiteralPath (Join-Path $candidate $zipName) -Algorithm SHA256).Hash;$publishedAt=(Get-Date).ToString('o')
   @("$($setupHash.ToLowerInvariant())  $setupName","$($zipHash.ToLowerInvariant())  $zipName")|Set-Content -LiteralPath (Join-Path $candidate 'SHA256SUMS.txt') -Encoding ascii
+  if($PrepareCandidate){
+    Write-Host "Interne kandidaat, niet publiceren: $candidate"
+    return
+  }
   $notes=$releaseInfo.release
   $notes.publishedAt=$publishedAt
   $portable=[ordered]@{downloadUrl="$DownloadBaseUrl/$zipName";sha256=$zipHash;packageBytes=(Get-Item -LiteralPath (Join-Path $candidate $zipName)).Length}
@@ -134,7 +153,7 @@ try{
     }
   }
   $feed|ConvertTo-Json -Depth 8|Set-Content -LiteralPath (Join-Path $candidate 'update-feed.json') -Encoding UTF8
-  [ordered]@{version=$version;channel=$releaseChannel;publishedAt=$publishedAt;packages=14;validation='passed';signed=(-not $AllowUnsigned);publisher=$Publisher;warning=$(if($AllowUnsigned){'Windows SmartScreen of Smart App Control kan deze ongetekende bestanden blokkeren.'}else{$null});artifacts=@([ordered]@{type='installer-exe';file=$setupName;sha256=$setupHash},[ordered]@{type='folder-zip';file=$zipName;sha256=$zipHash});sourceCommit=(git -C $root rev-parse HEAD 2>$null);updateFeed='update-feed.json'}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $candidate 'release.json') -Encoding UTF8
+  [ordered]@{version=$version;channel=$releaseChannel;publishedAt=$publishedAt;packages=14;validation='passed';signed=(-not $AllowUnsigned);publisher=$Publisher;warning=$(if($AllowUnsigned){'Windows SmartScreen of Smart App Control kan deze ongetekende bestanden blokkeren.'}else{$null});artifacts=@([ordered]@{type='installer-exe';file=$setupName;sha256=$setupHash},[ordered]@{type='folder-zip';file=$zipName;sha256=$zipHash});sourceCommit=$sourceCommit;updateFeed='update-feed.json'}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath (Join-Path $candidate 'release.json') -Encoding UTF8
 
   New-Item -ItemType Directory -Path $downloads -Force|Out-Null
   Move-Item -LiteralPath $candidate -Destination $published

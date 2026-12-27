@@ -2,7 +2,7 @@
 
 ## Verplicht vóór publieke uitgave
 
-1. Een officiële stabiele uitgave moet een geldige Authenticode-handtekening hebben. Gebruik na toelating de vertrouwde GitHub/SignPath-route uit `CODE_SIGNING_POLICY.md`, of gebruik een eigen publiek vertrouwd RSA-codecertificaat via `CSC_LINK` en waar nodig `CSC_KEY_PASSWORD`.
+1. Een officiële stabiele uitgave (behalve de hieronder beschreven uitzondering voor 2.0.1) moet een geldige Authenticode-handtekening hebben. Gebruik na toelating de vertrouwde GitHub/SignPath-route uit `CODE_SIGNING_POLICY.md`, of gebruik een eigen publiek vertrouwd RSA-codecertificaat via `CSC_LINK` en waar nodig `CSC_KEY_PASSWORD`.
 2. Bouw en test de NSIS-installer en uitpak-ZIP op schone Windows 11 24H2-, 25H2- en 26H1-machines. Test Windows 10 22H2 met ESU afzonderlijk als compatibiliteitsdoel.
 3. Voer `scripts\Test-SignPathReadiness.ps1` uit en controleer alle componentversies, vaste bronlinks, bron- en distributiehashes en licenties.
 4. Publiceer uitsluitend de EXE-installer en uitpakbare map-ZIP via HTTPS.
@@ -15,10 +15,17 @@
 11. Controleer SmartScreen en Smart App Control op een schone Windows 11-installatie met exact dezelfde installer- en ZIP-hashes als de publieke download. Ook een geldige handtekening garandeert niet direct opgebouwde SmartScreen-reputatie.
 12. Test alle gebruikte PHP-versiepools, Git-worktrees, webbeheer, MCP/CLI en LAN-delen met Windows Firewall actief.
 13. Maak SHA-256-waarden en releasefeeds pas nadat alle signingstappen zijn afgerond; ondertekenen wijzigt het bestand.
-14. Controleer dat `Get-AuthenticodeSignature` voor ieder verplicht eigen uitvoerbaar bestand `Valid` toont, met de verwachte uitgever en een geldige tijdstempel.
+14. Controleer bij ondertekende builds dat `Get-AuthenticodeSignature` voor ieder verplicht eigen uitvoerbaar bestand `Valid` toont, met de verwachte uitgever en een geldige tijdstempel.
 15. Bewaar per verplichte Windows-rij OS-build, schermschaal, testtijd, tester, artifact-hashes, Authenticode-uitgever en SmartScreen-uitkomst bij het releasearchief.
 
-Een bewust ongetekende build is uitsluitend toegestaan als duidelijk gemarkeerde testbuild. SHA-256, de volledige runtime- en rooktest en een zichtbare Windows-waarschuwing blijven verplicht. De updatefeed krijgt `signed: false`; een ongetekende build bevat geen rollbackverwijzing die ten onrechte een handtekening afdwingt. Een nieuwe stabiele release mag niet via deze uitzonderingsroute worden gepubliceerd.
+## Eenmalige uitzondering voor 2.0.1
+
+Alleen de stabiele versie 2.0.1 is met expliciete maintainergoedkeuring ook zonder ondertekenaar toegestaan. Gebruik PowerShell 7 met `-AllowUnsigned` zonder uitgeversnaam. Voor toekomstige stabiele versies blijft ondertekening verplicht.
+
+1. Controleer met `scripts\Test-ReleaseReadiness.ps1 -AllowUnsigned` de omgeving. Met `Publish-LocalDeck.ps1 -PrepareCandidate -AllowUnsigned -DownloadBaseUrl https://localdeck.nl/downloads/releases/2.0.1` is een interne test mogelijk. Publiceer nooit vanuit de werkmap.
+2. Bouw na review vanuit een schone checkout van de goedgekeurde commit met de offline pakketten. Gebruik voor de definitieve lokale bouw `-Finalize` in plaats van `-PrepareCandidate`. Dit uploadt niets. Controleer de bestanden uit `downloads\2.0.1` ook met `scripts\qa\Test-SignedCandidate.ps1 -Directory downloads\2.0.1 -AllowUnsigned`. De installer en de app uit de ZIP moeten beide exact `NotSigned` melden.
+3. Voer de verplichte Windows-matrix uit met diezelfde hashes. Leg de resultaten vast. Publiceer pas daarna de twee bestanden en SHA256SUMS.txt op GitHub en de website. Controleer naam, lengte, SHA-256, versiegeschiedenis en de EXE- en ZIP-links in de stabiele HTTPS-feed. Een nieuwe build vereist nieuwe testresultaten.
+4. Meld zichtbaar dat Windows de bestanden kan blokkeren. Gebruik `signed: false`, zonder ongetekende rollbacklink. Laat de voorkeur voor uitsluitend ondertekende updates ongemoeid.
 
 ## SignPath Foundation-route
 
@@ -54,4 +61,4 @@ Controleer de herkomst en bevestig het volledige certificaatonderwerp onafhankel
 
 Deze controle valideert de installer en de app uit de ZIP, de mapstructuur, drie integriteitshashes en de veertien pakketten. Ze start niets, uploadt niets en geeft bij succes beide SHA-256-waarden terug. Controleer daarnaast de geïnstalleerde app, eventuele eigen helpers en alle verplichte Windows-rijen. Archiveer de meetresultaten met deze exacte hashes. Elke wijziging van de bestanden maakt die resultaten ongeldig.
 
-De bestaande lokale CSC-route van `Publish-LocalDeck.ps1` bouwt opnieuw. Gebruik die **niet** om SignPath-uitvoer te publiceren. Bind de feed en vrijgave na goedkeuring aan de geverifieerde bestanden uit GitHub Actions. Een ongetekende stabiele uitgave is geblokkeerd.
+De bestaande lokale CSC-route van `Publish-LocalDeck.ps1` bouwt opnieuw. Gebruik die **niet** om SignPath-uitvoer te publiceren. Bind de feed en vrijgave na goedkeuring aan de geverifieerde bestanden uit GitHub Actions.

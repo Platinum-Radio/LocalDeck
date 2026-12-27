@@ -6,13 +6,13 @@ $pageTitle = 'Code signing — LocalDeck';
 $pageDescription = t('Het openbare bouw-, ondertekenings- en verificatiebeleid van LocalDeck.', 'The public LocalDeck build, signing, and verification policy.');
 require __DIR__ . '/inc/header.php';
 ?>
-<section class="page-hero compact"><div class="shell"><span class="eyebrow"><i></i>SOFTWARE SUPPLY CHAIN</span><h1><?= e(t('Controleerbaar gebouwd en ondertekend.', 'Verifiably built and signed.')) ?></h1><p><?= e(t('LocalDeck bereidt de aanvraag voor gratis open-source-ondertekening via SignPath Foundation voor.', 'LocalDeck is preparing its application for free open-source signing through SignPath Foundation.')) ?></p></div></section>
+<section class="page-hero compact"><div class="shell"><span class="eyebrow"><i></i>SOFTWARE SUPPLY CHAIN</span><h1><?= e(t('Controleer je download.', 'Verify your download.')) ?></h1><p><?= e(t('LocalDeck 2.0.1 heeft geen digitale handtekening van de uitgever.', 'LocalDeck 2.0.1 has no digital publisher signature.')) ?></p></div></section>
 <article class="shell legal-copy">
     <section>
         <h2><?= e(t('Huidige status', 'Current status')) ?></h2>
         <p><?= e(t('De bestaande publieke testbestanden zijn nog niet door SignPath Foundation ondertekend. We noemen een bestand pas ondertekend nadat de vertrouwde GitHub-workflow, SignPath-controles en Authenticode-verificatie allemaal zijn geslaagd.', 'Existing public test files are not yet signed by SignPath Foundation. A file is described as signed only after the trusted GitHub workflow, SignPath checks, and Authenticode verification have all succeeded.')) ?></p>
-        <p><strong>Free code signing provided by SignPath.io, certificate by SignPath Foundation.</strong></p>
-        <p><?= e(t('Deze verplichte bronvermelding beschrijft de geplande sponsoring na goedkeuring en is geen bewering dat de huidige release al is ondertekend.', 'This required attribution describes the planned sponsorship after approval and is not a claim that the current release is already signed.')) ?></p>
+        <?php // Future attribution only if approved: Free code signing provided by SignPath.io, certificate by SignPath Foundation. ?>
+        <p><?= e(t('Windows kan de installer en de app in de ZIP blokkeren. Vergelijk vóór gebruik de volledige SHA-256. Deze controle bevestigt niet wie de uitgever is.', 'Windows may block the installer and the app in the ZIP. Compare the full SHA-256 before use. This check does not verify the publisher.')) ?></p>
     </section>
     <section>
         <h2><?= e(t('Open bron en herkomst', 'Open source and provenance')) ?></h2>

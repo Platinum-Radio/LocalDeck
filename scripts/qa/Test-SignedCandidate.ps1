@@ -1,9 +1,10 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][string]$Directory,
-  [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$Publisher
+  [Parameter(Mandatory,ParameterSetName='Signed')][ValidateNotNullOrEmpty()][string]$Publisher,
+  [Parameter(Mandatory,ParameterSetName='Unsigned')][switch]$AllowUnsigned
 )
-# Verify a signed pair without running it, repacking it or writing to downloads.
+# Verify the pair without running it, repacking it or writing to downloads.
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'ReleaseChecks.ps1')
@@ -12,6 +13,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Alleen stabiele versies.'}
+Assert-ReleaseMode 'stable' ([bool]$AllowUnsigned) $version
 $folder="LocalDeck-$version-Windows-x64"
 $dir=(Resolve-Path -LiteralPath $Directory).Path
 $setup=Join-Path $dir "LocalDeck-$version-Windows-Setup-x64.exe"
@@ -20,7 +22,7 @@ $manifest=Get-Content -LiteralPath (Join-Path $root 'runtime-packages\offline-ru
 
 
 function Assert-Product([string]$Path) {
-  Assert-ReleaseSignature $Path $Publisher
+  if($AllowUnsigned){Assert-UnsignedProduct $Path}else{Assert-ReleaseSignature $Path $Publisher}
   $info=[Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
   if($info.ProductName -ne 'LocalDeck' -or $info.ProductVersion -notin @($version,"$version.0")){
     throw "Productnaam of versie wijkt af: $Path"

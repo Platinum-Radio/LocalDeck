@@ -38,6 +38,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($AllowUnsigned -and $Channel -eq 'stable' -and $Version -cne '2.0.1') {
+    throw 'Alleen LocalDeck 2.0.1 mag als ongetekende stabiele versie worden gepubliceerd.'
+}
 $scriptDirectory = Split-Path -Parent $PSCommandPath
 $websiteRoot = Split-Path -Parent $scriptDirectory
 $downloadsDirectory = Join-Path $websiteRoot 'downloads'
@@ -67,7 +70,7 @@ $signatureResults = foreach ($source in $sourceArtifacts | Where-Object Id -eq '
     if (-not $AllowUnsigned -and $signature.Status -ne 'Valid') {
         throw "$($source.Path) heeft geen geldige Authenticode-handtekening. Status: $($signature.Status)."
     }
-    if ($AllowUnsigned -and $signature.Status -notin @('Valid', 'NotSigned')) {
+    if ($AllowUnsigned -and $signature.Status -ne 'NotSigned') {
         throw "$($source.Path) heeft een onveilige of beschadigde handtekeningstatus: $($signature.Status)."
     }
     [pscustomobject]@{ Path = $source.Path; Status = [string] $signature.Status; Subject = if ($signature.SignerCertificate) { [string] $signature.SignerCertificate.Subject } else { '' } }
@@ -124,7 +127,7 @@ $release = [pscustomobject]@{
     runtimeChanged = $RuntimeChanged
     updateStrategy = $UpdateStrategy
     components = @($Components)
-    warning = if ($Channel -eq 'beta' -and -not $releaseSigned) { 'Windows SmartScreen of Smart App Control kan bij deze testversie waarschuwen of blokkeren.' } else { $null }
+    warning = if (-not $releaseSigned) { 'Deze bestanden zijn niet digitaal ondertekend. Windows kan ze blokkeren.' } else { $null }
     artifacts = $artifacts
 }
 $remaining = @($catalog.releases | Where-Object version -ne $Version)
@@ -177,7 +180,7 @@ $feed = [ordered]@{
     history = $history
 }
 # In-app rollback requires Authenticode. Unsigned releases remain in the manual download archive.
-if ($previous -and $previousSetup -and $previousSetup.sha256 -and
+if ($releaseSigned -and $previous -and $previousSetup -and $previousSetup.sha256 -and
     $previousSetup.PSObject.Properties['signed'] -and $previousSetup.signed -eq $true) {
     $feed.rollbackVersion = $previous.version
     $feed.rollbackUrl = "$BaseUrl/download.php?version=$($previous.version)&artifact=setup-x64"

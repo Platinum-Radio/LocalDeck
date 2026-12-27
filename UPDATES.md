@@ -2,7 +2,7 @@
 
 This page highlights the most important user-facing changes. For the complete technical history, see the [changelog](CHANGELOG.md).
 
-## 2.0.1 — In development
+## 2.0.1 — Windows x64
 
 The window now fits smaller Windows desktops at higher display scaling, accounting for the taskbar. With LocalDeck Connect enabled, a link from the website opens the PHP, WordPress, Laravel or Symfony wizard. You review the settings before anything is created.
 
@@ -12,7 +12,7 @@ phpMyAdmin now has a separate PHP opcode cache for each installation. This fixes
 
 If your installation is newer than the selected update channel, the Update Center and its notification show both versions. Package details from the older release are hidden. The 14 offline server packages are unchanged.
 
-The Windows installer and ZIP are pending code signing and Windows testing. See [published downloads](https://localdeck.nl/downloads.php?lang=en) for the latest available files.
+The 2.0.1 installer and the application inside the ZIP are unsigned. Windows may block them. Compare the full SHA-256 with the published values before opening either file. A checksum does not authenticate the publisher. Signed-only installations will not install this update. See [published downloads](https://localdeck.nl/downloads.php?lang=en) for availability.
 
 ## 2.0.0 — December 26, 2026
 
