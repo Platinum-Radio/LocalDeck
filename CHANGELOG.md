@@ -2,6 +2,10 @@
 
 ## 2.0.1 — In voorbereiding
 
+- De minimumafmetingen van het venster houden rekening met de Windows-taakbalk en beeldschermschaal.
+- LocalDeck Connect opent na aanmelding van de koppeling de wizard voor PHP, WordPress, Laravel of Symfony. Een link maakt zelf geen project aan.
+- De Werkbank en capsule-export maken nieuwe bestanden exclusief aan. LocalDeck controleert bestandstype, identiteit en grootte bij het lezen van onderhoudsmarkeringen, projectmanifesten en uitrolgeschiedenis.
+- Het dashboard bewaart alleen de weergavekeuze, het thema en favorietmarkeringen met een afgeleide sleutel. Bestaande favorieten worden automatisch omgezet.
 - phpMyAdmin krijgt een eigen Windows OPcache per PHP-map, los van FastCGI. Hierdoor kan phpMyAdmin starten naast een tweede LocalDeck-installatie op andere poorten. Dezelfde instelling geldt voor de Windows-service.
 - Het Updatecentrum en de pop-up tonen beide versies wanneer de lokale installatie nieuwer is dan het gekozen kanaal. De oudere pakketsamenstelling wordt dan niet meer bij de geïnstalleerde versie getoond.
 - De releasecontrole vergelijkt de 14 pakket-ID's met de vastgelegde bronlijst. De serverpakketten zelf zijn niet gewijzigd.

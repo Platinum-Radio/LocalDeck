@@ -36,6 +36,8 @@ declare global{
  type UpdateState=LocalDeckUpdateState;
 
  interface Window{localdeck:{
+  connectSetting?:(enable?:boolean)=>Promise<boolean|null>;
+  listenConnect?:(open:(kind:import('../electron/connect').ConnectTemplate)=>void)=>()=>void;
   studio(scope:'projects'|'workbench'|'overview'|'delivery'|'maintenance'|'capsules'|'trash'|'database'|'hub',request:Record<string,unknown>):Promise<any>;
   getState():Promise<AppState>;toggleService(id:ServiceId):Promise<AppState>;toggleAll(start:boolean):Promise<AppState>;updateServicePort(id:ServiceId,port:number):Promise<AppState>;autoPort(id:ServiceId):Promise<AppState>;inspectPort(id:ServiceId):Promise<import('../electron/types').PortConflictInfo>;portAutopilot(id:ServiceId):Promise<AppState>;inspectAllPorts():Promise<AppState>;saveStartProfile(profile:{id?:string;name:string;description?:string;services:ServiceId[];projectIds?:string[]}):Promise<AppState>;deleteStartProfile(id:string):Promise<AppState>;applyStartProfile(id:string):Promise<AppState>;cancelOperation(id:string):Promise<AppState>;retryOperation(id:string):Promise<AppState>;dismissOperation(id:string):Promise<AppState>;clearCompletedOperations():Promise<AppState>;rollbackSafeChange(id:string):Promise<AppState>;
   runDiagnostics():Promise<AppState>;repairRuntime():Promise<AppState>;repairAll():Promise<AppState>;installRuntime():Promise<AppState>;setRuntimeMode(mode:RuntimeMode):Promise<AppState>;syncDomains():Promise<AppState>;exportDiagnostics():Promise<AppState>;exportSupportBundle():Promise<AppState>;

@@ -1,3 +1,5 @@
+import {connectPreference,connectRequest} from './connect';
+import {windowBounds} from './window-bounds';
 import{app,BrowserWindow,clipboard,dialog,ipcMain,safeStorage,shell,Tray,Menu,nativeImage,net,screen}from'electron';
 import path from'node:path';
 import{spawn}from'node:child_process';
@@ -50,7 +52,8 @@ const folderModeRoot=app.isPackaged&&existsSync(path.join(executableDirectory,'l
 if(folderModeRoot){const profile=path.join(folderModeRoot,'data');mkdirSync(profile,{recursive:true});app.setPath('userData',profile)}
 const headlessInvocation=process.argv.some(argument=>argument==='--localdeck-control-service'||argument==='--localdeck-dns-service'||argument==='--localdeck-mcp'||argument.startsWith('--localdeck-cli='));
 const LOCALDECK_WEBSITE_URL='https://localdeck.nl/';
-const primaryInstance=headlessInvocation||app.requestSingleInstanceLock();
+const associationChange=app.isPackaged&&process.platform==='win32'?connectPreference(process.argv.slice(1)):undefined;
+const primaryInstance=associationChange!==undefined||headlessInvocation||app.requestSingleInstanceLock();
 const requestedRuntimeDirectory=process.argv.find(argument=>argument.startsWith('--localdeck-runtime-dir='))?.slice('--localdeck-runtime-dir='.length);
 const runtimeDirectory=()=>folderModeRoot?path.join(folderModeRoot,'runtime'):requestedRuntimeDirectory?path.resolve(requestedRuntimeDirectory):path.join(app.getPath('userData'),'runtime');
 const projectsDirectory=()=>folderModeRoot?path.join(folderModeRoot,'websites'):path.join(runtimeDirectory(),'www');
@@ -135,7 +138,9 @@ async function replayWebhook(eventId:string,targetUrl:string){const event=runtim
 async function replayCapture(id:string){const capture=runtime.snapshot().replayCaptures.find(item=>item.id===id);if(!capture)throw new Error('Replay-opname niet gevonden.');const url=assertLocalUrl(capture.url),started=performance.now(),response=await fetch(url,{method:capture.method,headers:{...capture.headers,'x-localdeck-replay':'1'},body:['GET','HEAD'].includes(capture.method.toUpperCase())?undefined:capture.body,redirect:'manual',signal:AbortSignal.timeout(20_000)}),durationMs=Math.round(performance.now()-started);runtime.markReplayCapture(id,{status:response.status,durationMs});return runtime.snapshot()}
 
 function createWindow(){
- const screenshotArgument=process.argv.find(argument=>argument.startsWith('--localdeck-screenshot=')),widthArgument=Number(process.argv.find(argument=>argument.startsWith('--localdeck-width='))?.split('=')[1]),heightArgument=Number(process.argv.find(argument=>argument.startsWith('--localdeck-height='))?.split('=')[1]),workArea=screen.getPrimaryDisplay().workAreaSize,availableWidth=Math.max(900,workArea.width-24),availableHeight=Math.max(620,workArea.height-24),requestedWidth=Number.isFinite(widthArgument)&&widthArgument>0?Math.min(widthArgument,3840):1420,requestedHeight=Number.isFinite(heightArgument)&&heightArgument>0?Math.min(heightArgument,2160):900,width=screenshotArgument?requestedWidth:Math.min(requestedWidth,availableWidth),height=screenshotArgument?requestedHeight:Math.min(requestedHeight,availableHeight),browserPreview=process.argv.includes('--localdeck-browser-preview');win=new BrowserWindow({width,height,minWidth:900,minHeight:620,center:true,show:false,backgroundColor:'#0b0d12',titleBarStyle:'hidden',titleBarOverlay:{color:'#0b0d12',symbolColor:'#aab1c0',height:44},webPreferences:{preload:browserPreview?undefined:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ const screenshotArgument=process.argv.find(argument=>argument.startsWith('--localdeck-screenshot=')),widthArgument=Number(process.argv.find(argument=>argument.startsWith('--localdeck-width='))?.split('=')[1]),heightArgument=Number(process.argv.find(argument=>argument.startsWith('--localdeck-height='))?.split('=')[1]),
+  bounds=windowBounds(screen.getPrimaryDisplay().workAreaSize,widthArgument,heightArgument,Boolean(screenshotArgument)),
+  browserPreview=process.argv.includes('--localdeck-browser-preview');win=new BrowserWindow({...bounds,center:true,show:false,backgroundColor:'#0b0d12',titleBarStyle:'hidden',titleBarOverlay:{color:'#0b0d12',symbolColor:'#aab1c0',height:44},webPreferences:{preload:browserPreview?undefined:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  if(screenshotArgument){const destination=screenshotArgument.slice('--localdeck-screenshot='.length),delayArgument=process.argv.find(argument=>argument.startsWith('--localdeck-screenshot-delay=')),delay=Math.max(500,Number(delayArgument?.split('=')[1])||1600);win.webContents.once('did-finish-load',()=>setTimeout(async()=>{if(win)writeFileSync(destination,(await win.webContents.capturePage()).toPNG());quitting=true;app.quit()},delay))}else win.once('ready-to-show',()=>win?.show());
  const dev=process.env.VITE_DEV_SERVER_URL,pageArgument=process.argv.find(argument=>argument.startsWith('--localdeck-page='))?.slice('--localdeck-page='.length);if(dev)void win.loadURL(`${dev}${pageArgument?`?page=${encodeURIComponent(pageArgument)}`:''}`);else void win.loadFile(path.join(__dirname,'../dist/index.html'),pageArgument?{query:{page:pageArgument}}:undefined);
  win.webContents.on('will-navigate',event=>event.preventDefault());
@@ -250,7 +255,26 @@ async function confirmHealthyStart(){
  }catch(error){if(trial){quitting=true;app.quit()}throw error}
 }
 
+let pendingTemplate = connectRequest(process.argv);
+const connectEnabled = () => process.platform==='win32' && app.isPackaged && app.isDefaultProtocolClient('localdeck',process.execPath,['--']);
+function connectSetting(enable?:boolean) {
+  if(process.platform!=='win32'||!app.isPackaged)return null;
+  if(enable===true&&!connectEnabled())app.setAsDefaultProtocolClient('localdeck',process.execPath,['--']);
+  if(enable===false&&connectEnabled())app.removeAsDefaultProtocolClient('localdeck',process.execPath,['--']);
+  const active=connectEnabled();
+  if(enable!==undefined&&enable!==active)throw Error('Windows kon de LocalDeck-koppeling niet wijzigen.');
+  return active;
+}
 function registerIpc(){
+ ipcMain.handle('connect:setting',(event,enable?:boolean)=>{
+   trusted(event);
+   return connectSetting(enable);
+ });
+ ipcMain.handle('connect:take',event=>{
+   trusted(event);
+   const value=pendingTemplate;pendingTemplate=null;
+   return value&&connectEnabled()?value:null;
+ });
  const webFolders=new WebsiteMonitor(runtime,()=>{refreshRoutesOnOpen=true});
  const previews=new Map<string,WebsiteRemoval>();
  let removing=false;
@@ -533,9 +557,14 @@ async function runHeadlessDns(){const runtimeArg=process.argv.find(arg=>arg.star
 function headlessActions(){return{toggleService:async(id:ServiceId)=>{if(runtime.snapshot().settings.runtimeMode==='windows-service'&&!runtime.snapshot().settings.simulationMode){const running=runtime.snapshot().services.find(item=>item.id===id)?.status==='running';await serviceCommand('Toggle',id);runtime.setServiceIntent(id,!running);return runtime.refreshServiceStates()}return runtime.toggleService(id)},toggleAll:async(start:boolean)=>{if(runtime.snapshot().settings.runtimeMode==='windows-service'&&!runtime.snapshot().settings.simulationMode){await serviceCommand(start?'StartAll':'StopAll');runtime.setAllServiceIntent(start);return runtime.refreshServiceStates()}return runtime.toggleAll(start)}}}
 async function runHeadlessIntegration(kind:'mcp'|'cli'){const runtimeArg=process.argv.find(arg=>arg.startsWith('--localdeck-runtime-dir=')),runtimeDir=runtimeArg?.slice('--localdeck-runtime-dir='.length)||runtimeDirectory();runtime=new RuntimeManager(runtimeDir,runtimeOptions());const actions=headlessActions();if(kind==='mcp'){if(!runtime.snapshot().settings.mcpEnabled)throw new Error('De lokale MCP-integratie is uitgeschakeld in LocalDeck.');runMcpServer(runtime,actions);return}const command=process.argv.find(arg=>arg.startsWith('--localdeck-cli='))?.split('=')[1]||'status',service=process.argv.find(arg=>arg.startsWith('--service='))?.split('=')[1],project=process.argv.find(arg=>arg.startsWith('--project='))?.slice('--project='.length);await runCli(runtime,actions,command,service||project);app.quit()}
 
-if(!primaryInstance)app.quit();
+if(associationChange!==undefined){
+ app.whenReady().then(()=>{
+   try {connectSetting(associationChange);app.exit(0)}
+   catch {app.exit(1)}
+ });
+}else if(!primaryInstance)app.quit();
 else{
-if(!headlessInvocation)app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.show();win.focus()}});
+if(!headlessInvocation)app.on('second-instance',(_,argv)=>{const request=connectRequest(argv);if(request){pendingTemplate=request;win?.webContents.send('connect:ready')}if(win){if(win.isMinimized())win.restore();win.show();win.focus()}});
 app.whenReady().then(async()=>{
  app.setAppUserModelId('nl.localdeck.app');
   prepareFolderWorkspace();

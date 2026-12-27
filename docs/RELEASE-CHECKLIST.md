@@ -33,16 +33,25 @@ Na goedkeuring door SignPath gelden aanvullend:
 
 Zie `docs\SIGNPATH-ONBOARDING.md` voor de externe aanvraag- en configuratiestappen.
 
-Definitieve ondertekende opdracht:
+## Interne voorbereiding (geen publicatie)
+
+Gebruik PowerShell 7 op Windows x64, met Visual C++ x64 al geïnstalleerd en de gecontroleerde offline pakketten aanwezig:
 
 ```powershell
-$env:CSC_LINK='C:\beveiligd\localdeck.pfx'
-$env:CSC_KEY_PASSWORD='...'
-    .\Publish-LocalDeck.ps1 -Finalize -Publisher 'CN=LocalDeck B.V.' -DownloadBaseUrl 'https://localdeck.nl/downloads/releases/1.0.0'
+.\Validate-LocalDeck.ps1
+.\scripts\qa\Test-NativeCandidate.ps1
 ```
 
-Expliciet ongetekende interne of duidelijk gemarkeerde testbuild:
+De tweede opdracht gebruikt nieuwe lokale testmappen en testpoorten. De opdracht controleert onder meer twee gelijktijdige phpMyAdmin-installaties. Deel alleen het gecontroleerde rapport, nooit de testmappen met lokale sleutels en databases. Deze tests vervangen de [Windows-testmatrix](WINDOWS-TEST-MATRIX.md) niet.
+
+## Na ondertekening door SignPath
+
+Controleer de herkomst en bevestig het volledige certificaatonderwerp onafhankelijk bij SignPath. Gebruik de ongewijzigde bestanden uit dezelfde goedgekeurde build. De ondertekende app moet al in de installer en ZIP zitten; genereer de integriteitslijst pas na ondertekening van de app.
 
 ```powershell
-.\Publish-LocalDeck.ps1 -Finalize -AllowUnsigned -DownloadBaseUrl 'https://localdeck.nl/downloads/releases/1.0.0'
+.\scripts\qa\Test-SignedCandidate.ps1 -Directory $artifactMap -Publisher $bevestigdCertificaatOnderwerp
 ```
+
+Deze controle valideert de installer en de app uit de ZIP, de mapstructuur, drie integriteitshashes en de veertien pakketten. Ze start niets, uploadt niets en geeft bij succes beide SHA-256-waarden terug. Controleer daarnaast de geïnstalleerde app, eventuele eigen helpers en alle verplichte Windows-rijen. Archiveer de meetresultaten met deze exacte hashes. Elke wijziging van de bestanden maakt die resultaten ongeldig.
+
+De bestaande lokale CSC-route van `Publish-LocalDeck.ps1` bouwt opnieuw. Gebruik die **niet** om SignPath-uitvoer te publiceren. Bind de feed en vrijgave na goedkeuring aan de geverifieerde bestanden uit GitHub Actions. Een ongetekende stabiele uitgave is geblokkeerd.
