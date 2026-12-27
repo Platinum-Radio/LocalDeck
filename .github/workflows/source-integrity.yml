@@ -40,9 +40,9 @@ jobs:
       - name: Audit production and build dependencies
         run: pnpm audit --audit-level high
 
-      - name: Verify open-source and SignPath readiness
+      - name: Verify open-source and LocalDeck Trust readiness
         shell: pwsh
-        run: ./scripts/Test-SignPathReadiness.ps1
+        run: ./scripts/Test-SourceReadiness.ps1
 
       - name: Type-check and test
         run: pnpm check

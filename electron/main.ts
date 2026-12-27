@@ -30,7 +30,6 @@ import {overview} from './overview.js';
 import {delivery} from './delivery.js';
 import {maintenance, prepareFolderUpdate, inspectFolder} from './maintenance.js';
 import releaseInfo from './release-info.json';
-import type {FolderDelta} from './types.js';
 
 let win:BrowserWindow|null=null;
 let runtime:RuntimeManager;
@@ -42,7 +41,6 @@ let quitting=false;
 let rendered=false;
 let refreshRoutesOnOpen=false;
 let pendingUpdate:(()=>Promise<void>)|undefined;
-let currentDelta:FolderDelta|undefined;
 
 const packagedPath=(...parts:string[])=>app.isPackaged?path.join(process.resourcesPath,...parts):path.join(__dirname,'..',...parts);
 const installerScript=(name:string)=>app.isPackaged?packagedPath('installer',name):packagedPath('scripts',name);
@@ -177,20 +175,19 @@ async function setRuntimeMode(mode:RuntimeMode){
 }
 
 const noUpdateDownload={downloadUrl:undefined,sha256:undefined,portable:undefined};
-const noUpdateLinks={...noUpdateDownload,source:undefined,releaseNotesUrl:undefined,rollbackVersion:undefined,rollbackUrl:undefined,rollbackSha256:undefined};
+const noUpdateLinks={...noUpdateDownload,trust:undefined,source:undefined,releaseNotesUrl:undefined,rollbackVersion:undefined,rollbackUrl:undefined,rollbackSha256:undefined};
 
 async function checkUpdates(manual=false){
- currentDelta=undefined;
  const settings=runtime.snapshot().settings,feed=settings.updateFeedUrl||process.env.LOCALDECK_UPDATE_URL||'';
  const english=settings.language==='en';
  if(!feed){if(manual)return runtime.setUpdate({...noUpdateLinks,status:'error',latestVersion:undefined,error:english?'Set an update feed URL in Settings first.':'Stel eerst een updatefeed-URL in bij Instellingen.',checkedAt:new Date().toISOString(),showPopup:true});return runtime.snapshot()}
  runtime.setUpdate({...noUpdateLinks,status:'checking',latestVersion:undefined,error:undefined,showPopup:false});
  try{
   const manifest=await resolveUpdateManifest(feed,settings.updateChannel,net.fetch,settings.folderMode?app.getVersion():undefined),available=compareVersions(manifest.version,app.getVersion())>0;
-  if(!releaseInfo.localOnly&&available&&settings.folderMode&&settings.atomicUpdates&&settings.runtimeMode==='application'&&manifest.delta?.from===app.getVersion()&&manifest.portable&&manifest.delta.packageBytes<manifest.portable.packageBytes&&feed==='https://localdeck.nl/downloads/windows.json')currentDelta=manifest.delta;
+  if(available&&!manifest.verifiedTrust)throw Error('LocalDeck Trust: update zonder geverifieerde handtekening.');
   return runtime.setUpdate({
    ...(available?{downloadUrl:manifest.downloadUrl,sha256:manifest.sha256,portable:manifest.portable}:noUpdateDownload),
-   status:available?'available':'current',latestVersion:manifest.version,title:manifest.title||`LocalDeck ${manifest.version}`,titleEn:manifest.titleEn,notes:manifest.notes,notesEn:manifest.notesEn,publishedAt:manifest.publishedAt,releaseNotesUrl:manifest.releaseNotesUrl,source:manifest.source,history:manifest.history,components:manifest.components??[],packageBytes:settings.folderMode?manifest.portable?.packageBytes:manifest.packageBytes,runtimeChanged:manifest.runtimeChanged,updateStrategy:manifest.updateStrategy,signed:manifest.signed,publisher:manifest.publisher,
+   trust:manifest.verifiedTrust,status:available?'available':'current',latestVersion:manifest.version,title:manifest.title||`LocalDeck ${manifest.version}`,titleEn:manifest.titleEn,notes:manifest.notes,notesEn:manifest.notesEn,publishedAt:manifest.publishedAt,releaseNotesUrl:manifest.releaseNotesUrl,source:manifest.source,history:manifest.history,components:manifest.components??[],packageBytes:settings.folderMode?manifest.portable?.packageBytes:manifest.packageBytes,runtimeChanged:manifest.runtimeChanged,updateStrategy:manifest.updateStrategy,signed:manifest.signed,publisher:manifest.publisher,
    rollbackVersion:manifest.rollbackVersion,rollbackUrl:manifest.rollbackUrl,rollbackSha256:manifest.rollbackSha256,checkedAt:new Date().toISOString(),error:undefined,showPopup:available||manual
   });
  }
@@ -513,10 +510,16 @@ function registerIpc(){
  ipcMain.handle('update:download',async()=>{
   const {update,settings}=runtime.snapshot(),version=update.latestVersion;
   if(update.status!=='available'||!version||!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)||compareVersions(version,app.getVersion())<=0)throw new Error('Er is geen gecontroleerde update beschikbaar.');
+  // Never authorize an installation from cached settings or a prior channel check.
+  const fresh=await resolveUpdateManifest(settings.updateFeedUrl||process.env.LOCALDECK_UPDATE_URL||'',settings.updateChannel,net.fetch,settings.folderMode?app.getVersion():undefined);
+  if(!fresh.verifiedTrust || fresh.version!==version || !update.trust ||
+    fresh.verifiedTrust.sourceCommit!==update.trust.sourceCommit ||
+    (settings.folderMode ? fresh.portable?.sha256!==update.portable?.sha256 : fresh.sha256!==update.sha256))
+      throw Error('LocalDeck Trust: de release is gewijzigd. Controleer opnieuw.');
   if(settings.folderMode){
    if(settings.requireSignedUpdates)throw new Error('Ondertekende updates zijn verplicht. Een ZIP kan niet op Authenticode worden gecontroleerd.');
    if(!update.portable)throw new Error('De updatebron biedt geen gecontroleerde ZIP aan voor deze uitgepakte installatie. Bekijk de release voor details.');
-   const delta=currentDelta,zip=delta??update.portable;
+   const delta=fresh.delta,zip=delta??fresh.portable!;
    const destination=await downloadVerifiedUpdate(zip.downloadUrl,zip.sha256,`LocalDeck-${version}-Windows-x64${delta?'-patch':''}.zip`,'zip',false,app.getPath('downloads'),zip.packageBytes);
    if(!folderModeRoot)throw Error('De lokale map is niet beschikbaar.');
    const launch=await prepareFolderUpdate(runtime,folderModeRoot,destination,zip.sha256,version,!!delta);
@@ -528,9 +531,9 @@ function registerIpc(){
    return runtime.dismissUpdate();
   }
   if(!update.downloadUrl||!update.sha256)throw new Error('Er is geen gecontroleerde installer beschikbaar.');
-  if(settings.requireSignedUpdates&&update.signed===false)throw new Error('Ondertekende updates zijn verplicht. Deze installer is niet ondertekend.');
+  if(settings.requireSignedUpdates&&fresh.signed===false)throw new Error('Ondertekende updates zijn verplicht. Deze installer is niet ondertekend.');
   const atomic=settings.atomicUpdates,recovery=atomic?await prepareUpdateRecoveryPoint(version):undefined,staging=atomic?path.join(settings.dataDirectory,'updates','staging'):app.getPath('downloads');
-  const destination=await downloadVerifiedUpdate(update.downloadUrl,update.sha256,`LocalDeck-${version}-Windows-Setup-x64.exe`,'exe',update.signed===true,staging,update.packageBytes);
+  const destination=await downloadVerifiedUpdate(fresh.downloadUrl,fresh.sha256,`LocalDeck-${version}-Windows-Setup-x64.exe`,'exe',fresh.signed===true,staging,fresh.packageBytes);
   if(atomic)runtime.stageAtomicUpdate(version,destination,recovery);
   shell.showItemInFolder(destination);return runtime.dismissUpdate();
  });

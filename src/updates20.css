@@ -35,3 +35,9 @@
 .updateCenter .uc20-report{font-size:12px;padding:12px;background:var(--uc20-sub);border-radius:10px}
 .updateCenter .uc20-offline [data-ok=true]{color:var(--uc20-good)}
 .updateCenter .uc20-offline [data-ok=false]{color:var(--uc20-warn)}
+.updateCenter .trust210{display:flex;align-items:flex-start;gap:14px;padding:17px 19px;border-radius:16px;border:1px solid var(--uc20-border);background:var(--uc20-panel);color:var(--uc20-ink)}
+.trust210>svg{color:var(--uc20-accent);flex-shrink:0}.trust210[data-ok=true]>svg{color:var(--uc20-good)}
+.trust210>div{flex:1;min-width:0}.trust210 h3,.trust210 p{margin:0 0 4px}.trust210 p,.trust210>span,.trust210 small{font-size:12px;color:var(--uc20-muted)}
+.trust210>span{max-width:185px;line-height:1.55}.trust210 summary{color:var(--uc20-accent);cursor:pointer;font-size:12px;margin:6px 0}
+.trust210 code{display:block;overflow-wrap:anywhere;user-select:all;line-height:1.6}
+@media(max-width:850px){.updateCenter .trust210{flex-wrap:wrap}.trust210>span{max-width:none;flex-basis:100%}}

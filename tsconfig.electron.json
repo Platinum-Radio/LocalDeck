@@ -4,6 +4,6 @@
     "esModuleInterop": true, "resolveJsonModule": true, "skipLibCheck": true, "outDir": "dist-electron", "rootDir": "electron",
     "types": ["node"]
   },
-  "include": ["electron/**/*.ts", "electron/release-info.json"],
+  "include": ["electron/**/*.ts", "electron/release-info.json", "electron/trust-root.json"],
   "exclude": ["electron/**/*.test.ts"]
 }

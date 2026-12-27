@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0 — LocalDeck Trust (kandidaat)
+
+- Het Updatecentrum controleert de releasehandtekening met de ingebouwde publieke sleutel.
+- Verkeerde versies, vervalste updates en verlopen goedkeuringen worden geweigerd.
+- LocalDeck controleert bestandsgrootte en SHA-256 voor zowel de installatie als de ZIP.
+- Controleer een gedownload bestand op de website zonder het te uploaden.
+- LocalDeck Trust staat los van een Windows-uitgeverscertificaat.
+
 ## 2.0.1 — Windows x64
 
 Op de Windows 11 26H2-ontwikkelcomputer slaagden 194 automatische tests. Installatie op schone Windows 11-systemen (24H2, 25H2 en 26H2), SmartScreen en Smart App Control zijn niet geverifieerd. De [SHA-256-waarden](UPDATES.md) horen bij de x64-bestanden. ARM64 is niet getest.

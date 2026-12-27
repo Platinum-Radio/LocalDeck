@@ -8,6 +8,9 @@ function Expect-Rejection([scriptblock]$Test,[string]$Reason){
   }
   throw "Negatieve test mislukt: $Reason"
 }
+Assert-TrustCandidateVersion '2.1.0'
+Expect-Rejection { Assert-TrustCandidateVersion '2.0.1' } 'Trust vereist'
+Expect-Rejection { Assert-ReleaseMode 'stable' $true '2.1.0' } 'Een stabiele release'
 Assert-ReleaseMode 'stable' $false
 Assert-ReleaseMode 'beta' $true
 Assert-ReleaseMode 'stable' $true '2.0.1'

@@ -1,6 +1,6 @@
 {
   "name": "localdeck",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "private": true,
   "license": "Apache-2.0",
   "description": "A modern local PHP development environment for Windows 10 and 11",
@@ -22,7 +22,7 @@
     "dev": "concurrently -k \"vite\" \"tsc -p tsconfig.electron.json --watch\" \"wait-on tcp:5173 dist-electron/main.js && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
     "build": "tsc -p tsconfig.electron.json && vite build",
     "test": "vitest run",
-    "check:oss": "powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File scripts/Test-SignPathReadiness.ps1",
+    "check:oss": "pwsh -NoLogo -NoProfile -File scripts/Test-SourceReadiness.ps1",
     "check": "tsc -p tsconfig.electron.json && tsc --noEmit && vitest run",
     "dist:win": "npm run build && electron-builder --win nsis"
   },
@@ -81,6 +81,7 @@
           "!prepare-offline-runtime.ps1",
           "!Test-ReleaseReadiness.ps1",
           "!Test-SignPathReadiness.ps1",
+          "!Test-SourceReadiness.ps1",
           "!Test-SupportBundlePrivacy.ps1",
           "!Test-WorkspaceExportPrivacy.ps1",
           "!Update-RuntimeManifest.ps1",

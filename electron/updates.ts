@@ -1,5 +1,6 @@
 import type{UpdateArtifact,UpdateManifest}from'./types.js';
 
+import {checkTrust, TRUST_ASSET} from './trust.js';
 export type UpdateFetcher=(input:string,init?:RequestInit)=>Promise<Response>;
 type UpdateChannel='stable'|'beta';
 const officialFeeds={
@@ -8,28 +9,11 @@ const officialFeeds={
 } as const;
 export const GITHUB_RELEASES_URL='https://github.com/Platinum-Radio/LocalDeck/releases';
 const githubApi='https://api.github.com/repos/Platinum-Radio/LocalDeck/releases';
-const versionPattern=/^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+import {compareVersions,versionPattern} from './versions.js';
+export {compareVersions};
 const sha256Pattern=/^[a-f0-9]{64}$/i;
 const isSha256=(value:unknown):value is string=>typeof value==='string'&&sha256Pattern.test(value);
-const digits=/^\d+$/;
 class UpdateSourceUnavailable extends Error{}
-
-export function compareVersions(left:string,right:string){
- const a=left.match(versionPattern),b=right.match(versionPattern);
- if(!a||!b)throw new Error('De updateversie is ongeldig.');
- const order=(x:string,y:string)=>x===y?0:x>y?1:-1;
- const numericOrder=(x:string,y:string)=>{const a=BigInt(x),b=BigInt(y);return a===b?0:a>b?1:-1};
- for(let i=1;i<=3;i++){const result=numericOrder(a[i],b[i]);if(result)return result}
- if(!a[4]||!b[4])return a[4]===b[4]?0:a[4]?-1:1;
- const x=a[4].split('.'),y=b[4].split('.');
- for(let i=0;i<Math.min(x.length,y.length);i++){
-  if(x[i]===y[i])continue;
-  const xn=digits.test(x[i]),yn=digits.test(y[i]),result=xn&&yn?numericOrder(x[i],y[i]):xn!==yn?xn?-1:1:order(x[i],y[i]);
-  if(result)return result;
- }
- if(x.length!==y.length)return x.length>y.length?1:-1;
- return 0;
-}
 
 function secureUrl(value:string,label:string){
  const url=new URL(value);
@@ -60,6 +44,15 @@ export async function fetchUpdateManifest(feedUrl:string,channel:UpdateChannel,r
  const version=typeof manifest?.version==='string'&&manifest.version.length<=80?manifest.version.match(versionPattern):null;
  if(!version||typeof manifest.downloadUrl!=='string'||!manifest.downloadUrl||!isSha256(manifest.sha256))throw new Error('Het updatebestand mist een geldige versie, downloadlink of SHA-256.');
  if(channel==='stable'&&((manifest.channel!==undefined&&manifest.channel!=='stable')||version[4]))throw new Error('Er is alleen een bèta-update beschikbaar.');
+ // Pre-Trust releases remain readable as history, never as executable rollbacks.
+ if (manifest.trust || compareVersions(manifest.version, '2.1.0') >= 0) {
+  manifest.verifiedTrust=checkTrust(manifest,channel);
+ } else {
+  delete manifest.verifiedTrust;
+  delete manifest.rollbackVersion;
+  delete manifest.rollbackUrl;
+  delete manifest.rollbackSha256;
+ }
  secureUrl(manifest.downloadUrl,'De downloadlink');
  if(manifest.rollbackUrl){secureUrl(manifest.rollbackUrl,'De rollbacklink');if(typeof manifest.rollbackVersion!=='string'||!versionPattern.test(manifest.rollbackVersion)||!isSha256(manifest.rollbackSha256))throw new Error('De rollbackversie of SHA-256 ontbreekt of is ongeldig.')}
  if(manifest.releaseNotesUrl)secureUrl(manifest.releaseNotesUrl,'De release-noteslink');
@@ -114,6 +107,15 @@ async function fetchGitHubManifest(channel:UpdateChannel,request:UpdateFetcher):
  if(!latest)throw new Error('GitHub biedt geen geldige LocalDeck-release aan voor dit kanaal.');
  const {release,version}=latest,base=`LocalDeck-${version}-Windows`;
  const installer=githubArtifact(release,version,`${base}-Setup-x64.exe`),portable=githubArtifact(release,version,`${base}-x64.zip`);
+ if(compareVersions(version,'2.1.0')>=0){
+  const asset=githubArtifact(release,version,TRUST_ASSET);
+  if(!asset.packageBytes||asset.packageBytes>1024*1024)throw Error('LocalDeck Trust: ongeldige grootte.');
+  const metadata=await fetchUpdateManifest(asset.downloadUrl,channel,request);
+  if(!metadata.verifiedTrust||metadata.version!==version||metadata.sha256!==installer.sha256||
+     metadata.portable?.sha256!==portable.sha256||metadata.packageBytes!==installer.packageBytes||
+     metadata.portable?.packageBytes!==portable.packageBytes)throw Error('LocalDeck Trust: afwijkende GitHub-release.');
+  return {...metadata,...installer,portable,source:'github'};
+ }
  return{...installer,portable,version,channel,title:`LocalDeck ${version}`,source:'github',releaseNotesUrl:`${GITHUB_RELEASES_URL}/tag/v${version}`,publishedAt:typeof release.published_at==='string'&&Number.isFinite(Date.parse(release.published_at))?release.published_at:undefined};
 }
 

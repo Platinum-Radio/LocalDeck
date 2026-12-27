@@ -140,6 +140,20 @@ export function UpdateCenter({state, action}: UpdateProps) {
       <div className="updateVersionJump">{available?<><span>v{update.currentVersion}</span><ArrowRight /><strong>v{update.latestVersion}</strong></>:<strong className="uc20-current">v{update.currentVersion}{releaseInfo.localOnly?' · Preview':''}</strong>}<small className={stale?'idle':update.status}>{stale&&!checking?(english?'Check new channel':'Controleer nieuw kanaal'):statusLabel}</small></div>
     </section>
 
+    <section className="trust210" aria-label="LocalDeck Trust" data-ok={Boolean(update.trust&&!stale&&!checking&&update.status!=='error')}>
+      <ShieldCheck aria-hidden="true"/>
+      <div><h3>LocalDeck Trust</h3>
+        <p role="status">{checking ? statusLabel : update.status==='error' ? (english?'Verification failed. No update was accepted.':'Controle mislukt. Geen update geaccepteerd.') :
+          !stale&&update.trust ? (english?'Verified release manifest':'Releasehandtekening gecontroleerd')+' · v'+update.latestVersion :
+          (english?'Updates require the LocalDeck release key.':'Updates vereisen de releasesleutel van LocalDeck.')}</p>
+        {!stale&&update.trust&&<details><summary>{english?'Verification details':'Controlegegevens'}</summary>
+          <p>{english?'Approval valid until':'Goedkeuring geldig tot'} {versionDate(new Date(update.trust.expiresAt*1000).toISOString(),language)}</p>
+          <small>SHA-256 · {english?'Public key':'Publieke sleutel'}</small><code>{update.trust.keyId}</code>
+          <small>Git · {english?'Source':'Bron'}</small><code>{update.trust.sourceCommit}</code>
+        </details>}
+      </div>
+      <span>{english?'Release signature ≠ Windows publisher':'Releasehandtekening ≠ Windows-uitgever'}</span>
+    </section>
     <section className="updateFacts" aria-label={english ? 'Update status' : 'Updatestatus'}>
       <article><History /><label className="uc20-channel"><small>{english?'Update channel':'Updatekanaal'}</small>
         <select disabled={checking||saving} value={state.settings.updateChannel} onChange={e=>void changeChannel(e.target.value==='beta'?'beta':'stable')}>

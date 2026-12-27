@@ -1,0 +1,9 @@
+.trust-page{display:grid;grid-template-columns:1.15fr 1fr;gap:24px;padding-block:64px 92px}
+.trust-page header{grid-column:1/-1}.trust-page h1{font-size:clamp(2rem,4vw,3.8rem);letter-spacing:-.05em;line-height:1.05;margin:14px 0}
+.trust-page article,.trust-page aside{border-radius:24px;padding:clamp(20px,3vw,38px);border:1px solid #7b8fa642;background:linear-gradient(130deg,#6bdcd510,transparent)}
+.trust-page h2{margin-top:0;font-size:1.25rem}.trust-page label,.trust-page output{display:block;font-weight:650}
+.trust-page input{display:block;width:100%;margin:12px 0 20px;font:inherit}.trust-page summary,.trust-page button{cursor:pointer}
+.trust-page input::file-selector-button{border:0;background:#334474;color:white;font:inherit;padding:12px;border-radius:10px;cursor:pointer;margin-right:10px}
+.trust-page p,.trust-page code{line-height:1.65}.trust-page code,.trust-page output{display:block;overflow-wrap:anywhere;margin:12px 0 20px}
+.trust-page [data-ok]{padding:14px;border:1px solid #389c77;border-radius:12px}.trust-page [data-ok=no]{border-color:#e06868}.trust-page [data-ok=test]{border-color:#bf9c48}
+@media(max-width:800px){.trust-page{grid-template-columns:minmax(0,1fr);padding-block:36px}}
