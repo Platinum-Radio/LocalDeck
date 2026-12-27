@@ -2,6 +2,8 @@
 
 ## 2.0.1 — Windows x64
 
+Op de Windows 11 26H2-ontwikkelcomputer slaagden 194 automatische tests. Installatie op schone Windows 11-systemen (24H2, 25H2 en 26H2), SmartScreen en Smart App Control zijn niet geverifieerd. De [SHA-256-waarden](UPDATES.md) horen bij de x64-bestanden. ARM64 is niet getest.
+
 - De minimumafmetingen van het venster houden rekening met de Windows-taakbalk en beeldschermschaal.
 - LocalDeck Connect opent na aanmelding van de koppeling de wizard voor PHP, WordPress, Laravel of Symfony. Een link maakt zelf geen project aan.
 - De Werkbank en capsule-export maken nieuwe bestanden exclusief aan. LocalDeck controleert bestandstype, identiteit en grootte bij het lezen van onderhoudsmarkeringen, projectmanifesten en uitrolgeschiedenis.
