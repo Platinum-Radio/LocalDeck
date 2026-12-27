@@ -1,6 +1,10 @@
 # Changelog
 
-## 2.1.0 — LocalDeck Trust (kandidaat)
+## 2.1.0 — LocalDeck Trust · 27 december 2026
+
+[Download voor Windows x64: installeren met de EXE of de ZIP uitpakken](https://github.com/Platinum-Radio/LocalDeck/releases/tag/v2.1.0). Maak eerst een back-up van je websites en databases. De [SHA-256-waarden](UPDATES.md) horen bij deze twee bestanden en het Trust-bewijs.
+
+De beheerder heeft uitsluitend dit bestandspaar vrijgegeven zonder Authenticode en zonder de volledige Windows-testmatrix. Op de Windows 11 26H2-ontwikkelcomputer slaagden 214 automatische tests. Schone installaties op 24H2, 25H2 en 26H2, SmartScreen en Smart App Control zijn niet geverifieerd.
 
 - Het Updatecentrum controleert de releasehandtekening met de ingebouwde publieke sleutel.
 - Verkeerde versies, vervalste updates en verlopen goedkeuringen worden geweigerd.

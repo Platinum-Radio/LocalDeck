@@ -13,7 +13,11 @@ async function verifyLocalDeck(file,feed,root,manual=false) {
   const proof=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   const candidate=manual && proof.purpose==='LocalDeck/windows-x64/candidate/v1';
   const now=Date.now()/1000;
-  if ((!candidate&&(proof.purpose!=='LocalDeck/windows-x64/release/v1'||proof.windowsTested!==true||proof.autoPublish!==true))
+  // This does not authorize another build, another pair or a new expiry.
+  const oneRelease=outer.version==='2.1.0' && proof.windowsTested===false
+    && proof.exception==='LocalDeck/windows-x64/2.1.0/one-release'
+    && await trustHash(bytes)==='cfbdde587cd0d7be58bff9a82257f2fb7c467cc7a5a5179de9465562baccd6ec';
+  if ((!candidate&&(proof.purpose!=='LocalDeck/windows-x64/release/v1'||(!oneRelease&&proof.windowsTested!==true)||proof.autoPublish!==true))
     || proof.keyId!==root.keyId || !Number.isSafeInteger(proof.expiresAt)||!Number.isSafeInteger(proof.issuedAt)
     || proof.expiresAt<=now ||proof.issuedAt>now+300||proof.expiresAt-proof.issuedAt>180*86400
     || JSON.stringify(outer)!==JSON.stringify(proof.manifest))throw Error('metadata');

@@ -2,6 +2,8 @@
 
 Een publieke LocalDeck-versie mag pas worden vrijgegeven nadat alle verplichte rijen op een schone x64-installatie zijn uitgevoerd. De testresultaten horen bij het releasearchief en vermelden exact dezelfde EXE- en ZIP-hashes als de uiteindelijke downloads.
 
+**Eenmalige vrijgave 2.1.0:** uitsluitend voor het [gepubliceerde x64-bestandspaar](../UPDATES.md) is afzonderlijk toestemming gegeven om zonder de schone Windows-tests en Authenticode uit te brengen. Het ondertekende Trust-bewijs vermeldt `windowsTested: false`. Deze toestemming geldt niet voor een herbouw of volgende versie.
+
 ## Windows x64
 
 De vinkjes geven aan wat moet worden getest, niet wat al is geslaagd. Test beide pakketten als standaardgebruiker op afzonderlijke, schone Windows-installaties of herstelde basisimages. Een bestaande ontwikkel-pc of Windows Server-runner is aanvullend en telt niet als schone Windows 11-installatie.
