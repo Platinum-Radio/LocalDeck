@@ -1,11 +1,11 @@
 {
-  "localOnly": true,
+  "localOnly": false,
   "release": {
     "version": "2.0.1",
     "channel": "stable",
     "title": "LocalDeck 2.0.1",
     "titleEn": "LocalDeck 2.0.1",
-    "publishedAt": "2026-12-26T00:00:00+01:00",
+    "publishedAt": "2026-12-27T00:00:00+01:00",
     "notes": "phpMyAdmin kan naast een tweede LocalDeck-installatie starten. Het Updatecentrum laat zien wanneer je installatie nieuwer is dan het gekozen kanaal.",
     "notesEn": "phpMyAdmin can start alongside another LocalDeck installation. The Update Center shows when your installation is newer than the selected channel.",
     "changes": [

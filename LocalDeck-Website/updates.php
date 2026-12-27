@@ -28,6 +28,9 @@ require __DIR__ . '/inc/header.php';
             <strong><?= e($latestVersion) ?></strong>
             <i><?= e(strtoupper($latestChannel)) ?> · WINDOWS X64</i>
             <small><?= e(format_release_date($latest['releasedAt'] ?? null)) ?></small>
+            <?php if (($latest['signed'] ?? null) === false): ?>
+                <a href="<?= e(with_language('code-signing.php')) ?>"><?= e(t('Niet digitaal ondertekend', 'Not digitally signed')) ?> →</a>
+            <?php endif; ?>
         </aside>
     </div>
 </section>

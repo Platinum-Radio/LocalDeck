@@ -19,7 +19,7 @@
 <p align="center">
   <img alt="Windows 11; Windows 10 compatibility" src="https://img.shields.io/badge/Windows-11%20%7C%2010%20compatibility-1677ff?style=flat-square&logo=windows11&logoColor=white">
   <img alt="PHP 8.2 through 8.6" src="https://img.shields.io/badge/PHP-8.2%E2%80%938.6-777bb4?style=flat-square&logo=php&logoColor=white">
-  <img alt="LocalDeck 2.0.1 in development" src="https://img.shields.io/badge/development-2.0.1-1677ff?style=flat-square">
+  <img alt="LocalDeck 2.0.1 Windows x64" src="https://img.shields.io/badge/source-2.0.1-1677ff?style=flat-square">
   <img alt="Offline-first" src="https://img.shields.io/badge/runtime-offline--first-18bfe8?style=flat-square">
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-2ea44f?style=flat-square"></a>
 </p>
@@ -105,7 +105,7 @@ The installed app uses `%APPDATA%\LocalDeck\runtime\www` by default. For the ZIP
 
 ## Downloads
 
-The source tree is currently at **2.0.1 (in development)**. This is not a published Windows release. See the [download page](https://localdeck.nl/downloads.php?lang=en) for the latest available version. LocalDeck comes in two Windows x64 formats:
+The source version is **2.0.1**. See the [download page](https://localdeck.nl/downloads.php?lang=en) and [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) for available builds and their checksums. LocalDeck comes in two Windows x64 formats:
 
 | Download | Use it when… |
 | --- | --- |
@@ -134,7 +134,9 @@ See [Privacy](PRIVACY.md) for the exact network behavior of the desktop applicat
 
 LocalDeck is open-source software under the [Apache License 2.0](LICENSE). Contributions are welcome under the rules in [CONTRIBUTING.md](CONTRIBUTING.md). Bundled runtimes retain their own licenses and are documented in [Third-party notices](THIRD-PARTY-NOTICES.md) and the machine-readable runtime source lock.
 
-LocalDeck is preparing an application to the SignPath Foundation open-source program. Existing public test releases remain unsigned until an approved trusted workflow produces verified replacements.
+LocalDeck 2.0.1 is an **unsigned** Windows release. SignPath Foundation has not approved sponsorship. Windows can warn or block execution. Check both the file name and the full SHA-256 against the published release. A matching hash does not verify the publisher. Signed-only updates stay signed-only.
+
+The following credit applies only if sponsorship is approved in the future:
 
 > Free code signing provided by SignPath.io, certificate by SignPath Foundation.
 

@@ -10,6 +10,12 @@ function Expect-Rejection([scriptblock]$Test,[string]$Reason){
 }
 Assert-ReleaseMode 'stable' $false
 Assert-ReleaseMode 'beta' $true
+Assert-ReleaseMode 'stable' $true '2.0.1'
+Assert-ReleaseMode 'stable' $false '2.0.2'
+foreach($invalid in '2.0.0','2.0.2','2.0.1-test','2.0.1.0','2.0.1 ','2.0.1+other'){
+  Expect-Rejection {Assert-ReleaseMode 'stable' $true $invalid} 'Een stabiele release'
+}
+Expect-Rejection {Assert-ReleaseMode 'other' $true '2.0.1'} 'Een stabiele release'
 Expect-Rejection {Assert-ReleaseMode 'stable' $true} 'Een stabiele release'
 # Synthetic policy cases only. The real verifier is never replaced outside this child scope.
 & {
@@ -22,6 +28,7 @@ Expect-Rejection {Assert-ReleaseMode 'stable' $true} 'Een stabiele release'
   function Get-AuthenticodeSignature([string]$LiteralPath){return $sample}
   $subject=$sample.SignerCertificate.Subject
   Assert-ReleaseSignature 'fixture' $subject
+  Expect-Rejection {Assert-UnsignedProduct 'fixture'} 'Verwacht een ongetekend bestand'
   Expect-Rejection {Assert-ReleaseSignature 'fixture' ''} 'De exacte uitgever'
   foreach($bad in 'CN=Example','*','CN=Example*','CN=Other'){
     Expect-Rejection {Assert-ReleaseSignature 'fixture' $bad} 'De volledige uitgeversnaam'
@@ -33,6 +40,13 @@ Expect-Rejection {Assert-ReleaseMode 'stable' $true} 'Een stabiele release'
   $sample.Status='NotSigned'
   $sample.SignatureType='None'
   Expect-Rejection {Assert-ReleaseSignature 'fixture' $subject} 'Geen geldige ingebedde'
+  Expect-Rejection {Assert-UnsignedProduct 'fixture'} 'Verwacht een ongetekend bestand'
+  $sample.SignerCertificate=$null
+  Assert-UnsignedProduct 'fixture'
+  foreach($failure in 'HashMismatch','NotTrusted','UnknownError'){
+    $sample.Status=$failure
+    Expect-Rejection {Assert-UnsignedProduct 'fixture'} 'Verwacht een ongetekend bestand'
+  }
 }
 Write-Host 'Releasebeleid: OK (gesimuleerde handtekeningen; geen certificaat of vrijgave).'
 

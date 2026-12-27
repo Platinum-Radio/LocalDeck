@@ -22,7 +22,7 @@ Per omgeving controleren:
 6. Mailbeheer openen, testmail versturen, taggen, `.eml` downloaden en kwaliteitscontroles uitvoeren.
 7. App-modus afsluiten en vaststellen dat processen stoppen; servicemodus herstarten na Windows-login.
 8. Product Doctor, supportbundel en volledige werkruimte-export/herstel uitvoeren.
-9. SHA-256 van alle 14 runtimepakketten, installer en ZIP controleren; Authenticode van de installer en `LocalDeck.exe` uit de ZIP moet geldig zijn.
+9. SHA-256 van alle 14 runtimepakketten, installer en ZIP controleren; Authenticode van de installer en `LocalDeck.exe` uit de ZIP moet geldig zijn. Alleen voor de expliciet ongetekende 2.0.1 moeten beide exact `NotSigned` melden. Leg eventuele blokkades vast; schakel geen beveiliging uit.
 10. Updatepopup, downloadcontrole en rollbackfeed testen met een interne HTTPS-testfeed.
 11. Het dashboard controleren op 100%, 125% en 150% Windows-schaal bij minimaal 1366×768 en 1920×1080.
 12. Bij ieder resultaat OS-build, schaal, testtijd, tester, EXE/ZIP-SHA-256, Authenticode-uitgever en SmartScreen-uitkomst vastleggen.

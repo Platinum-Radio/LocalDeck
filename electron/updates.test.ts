@@ -12,6 +12,25 @@ const release=(version:string,prerelease=false)=>({
 });
 
 describe('updateversies',()=>{
+ it('biedt 2.0.1 via de officiële stabiele feed aan voor zowel de installer als de map, zonder downgrade of handtekeningclaim',async()=>{
+  const url='https://localdeck.nl/download.php?version=2.0.1&artifact=';
+  const data={schemaVersion:2,version:'2.0.1',channel:'stable',signed:false,updateStrategy:'full',
+   downloadUrl:url+'setup-x64',sha256:'a'.repeat(64),packageBytes:101,
+   portable:{downloadUrl:url+'zip-x64',sha256:'b'.repeat(64),packageBytes:202}};
+  const request=vi.fn(async()=>Response.json(data));
+  for(const previous of ['1.2.0','2.0.0']){
+   const result=await resolveUpdateManifest(stable,'stable',request,previous);
+   expect(result).toMatchObject(data);
+   expect(compareVersions(result.version,previous)).toBe(1);
+   expect(compareVersions(result.version,'2.0.1')).toBe(0);
+   expect(compareVersions(result.version,'2.0.2')).toBe(-1);
+   expect(result.rollbackUrl).toBeUndefined();
+  }
+  expect(request).toHaveBeenCalledTimes(2);
+  data.portable.sha256='incomplete';
+  await expect(resolveUpdateManifest(stable,'stable',request,'2.0.0')).rejects.toThrow('ZIP');
+  expect(request).toHaveBeenCalledTimes(3);
+ });
  it('herkent nieuwere, gelijke en oudere versies',()=>{expect(compareVersions('0.4.1','0.4.0')).toBe(1);expect(compareVersions('0.4.0','0.4.0')).toBe(0);expect(compareVersions('0.3.9','0.4.0')).toBe(-1)});
  it('rangschikt releases en prereleases zonder stabiel als downgrade te behandelen',()=>{expect(compareVersions('1.2.0','1.2.0-test.9')).toBe(1);expect(compareVersions('1.2.0-test.10','1.2.0-test.9')).toBe(1);expect(compareVersions('v1.2.0+build.2','1.2.0')).toBe(0)});
  it('gebruikt de aangeleverde veilige netwerklaag voor de updatefeed',async()=>{const request=vi.fn(async()=>new Response(JSON.stringify({version:'1.0.1',downloadUrl:'https://localdeck.example/download.php?version=1.0.1&artifact=setup-x64',channel:'stable',sha256:'a'.repeat(64),signed:false}),{status:200,headers:{'content-type':'application/json'}}));const manifest=await fetchUpdateManifest('https://localdeck.example/downloads/windows.json','stable',request);expect(manifest.version).toBe('1.0.1');expect(manifest.signed).toBe(false);expect(request).toHaveBeenCalledOnce();expect(request.mock.calls[0][0]).toBe('https://localdeck.example/downloads/windows.json')});

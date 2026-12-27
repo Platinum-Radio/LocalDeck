@@ -1,5 +1,14 @@
-function Assert-ReleaseMode([string]$Channel,[bool]$Unsigned) {
-  if($Unsigned -and $Channel -ne 'beta'){throw 'Een stabiele release moet digitaal ondertekend zijn.'}
+function Assert-ReleaseMode([string]$Channel,[bool]$Unsigned,[string]$Version) {
+  if(!$Unsigned -or $Channel -ceq 'beta'){return}
+  if($Channel -ceq 'stable' -and [string]::Equals($Version,'2.0.1',[StringComparison]::Ordinal)){return}
+  throw 'Een stabiele release moet digitaal ondertekend zijn, behalve de expliciete uitzondering voor 2.0.1.'
+}
+
+function Assert-UnsignedProduct([string]$Path) {
+  $sig=Get-AuthenticodeSignature -LiteralPath $Path
+  if($sig.Status -ne 'NotSigned' -or $sig.SignerCertificate){
+    throw "Verwacht een ongetekend bestand: $Path ($($sig.Status))"
+  }
 }
 
 # Called with the full, independently confirmed certificate Subject, never from a download feed.

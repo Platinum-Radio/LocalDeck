@@ -17,7 +17,8 @@ if ($release.validation -ne 'passed' -or $release.version -ne $Version -or $rele
     !$feed.notes -or !$feed.notesEn -or !@($history[0].changes).Count -or !@($history[0].changesEn).Count) {
     throw 'Geen volledig gevalideerde stabiele release met tweetalige toelichting gevonden.'
 }
-if ($release.signed -ne $feed.signed -or (!$release.signed -and !$AllowUnsigned)) {
+if ($release.signed -isnot [bool] -or $feed.signed -isnot [bool] -or $release.signed -ne $feed.signed -or
+    (!$release.signed -and (!$AllowUnsigned -or $Version -cne '2.0.1')) -or ($release.signed -and $AllowUnsigned)) {
     throw 'Het ondertekeningsbeleid staat deze release niet toe.'
 }
 $setupName = "LocalDeck-$Version-Windows-Setup-x64.exe"
@@ -32,6 +33,10 @@ foreach ($file in @($setupName, $zipName)) {
         (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $expected[0].sha256) {
         throw "De manifesten, SHA-256 of bestandsgrootte komen niet overeen: $file"
     }
+}
+if ($AllowUnsigned) {
+    $verifier = Join-Path (Split-Path -Parent $website) 'scripts/qa/Test-SignedCandidate.ps1'
+    & $verifier -Directory $source -AllowUnsigned | Out-Null
 }
 $bootstrap = Join-Path $website 'inc/bootstrap.php'
 $text = [IO.File]::ReadAllText($bootstrap)

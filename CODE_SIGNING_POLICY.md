@@ -13,7 +13,13 @@ This policy describes how LocalDeck release artifacts are built, reviewed, signe
 
 ## SignPath status
 
-LocalDeck is being prepared for the SignPath Foundation open-source program. Existing public test releases are not signed by SignPath Foundation. They must not be represented as signed until an approved SignPath workflow has produced and verified the artifacts.
+SignPath Foundation has not approved the application. Existing public test releases are not signed by SignPath Foundation. There is no active sponsorship.
+
+## Explicit exception for LocalDeck 2.0.1
+
+Only the exact stable version 2.0.1 may be released without signing, with explicit maintainer approval and the opt-in flag `-AllowUnsigned`. This does not apply to subsequent stable versions. The installer and bundled LocalDeck executable must both report `NotSigned`; invalid or untrusted signatures are rejected. Publish both SHA-256 values, mark the feed `signed: false`, and do not claim a verified publisher or offer an unsigned rollback. This does not change Windows protections or the signed-only preference. All review and [Windows test requirements](docs/WINDOWS-TEST-MATRIX.md) still apply.
+
+## Future SignPath attribution
 
 After acceptance, releases will carry the required attribution:
 

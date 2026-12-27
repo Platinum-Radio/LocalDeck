@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.1 — In voorbereiding
+## 2.0.1 — Windows x64
 
 - De minimumafmetingen van het venster houden rekening met de Windows-taakbalk en beeldschermschaal.
 - LocalDeck Connect opent na aanmelding van de koppeling de wizard voor PHP, WordPress, Laravel of Symfony. Een link maakt zelf geen project aan.
@@ -9,7 +9,8 @@
 - phpMyAdmin krijgt een eigen Windows OPcache per PHP-map, los van FastCGI. Hierdoor kan phpMyAdmin starten naast een tweede LocalDeck-installatie op andere poorten. Dezelfde instelling geldt voor de Windows-service.
 - Het Updatecentrum en de pop-up tonen beide versies wanneer de lokale installatie nieuwer is dan het gekozen kanaal. De oudere pakketsamenstelling wordt dan niet meer bij de geïnstalleerde versie getoond.
 - De releasecontrole vergelijkt de 14 pakket-ID's met de vastgelegde bronlijst. De serverpakketten zelf zijn niet gewijzigd.
-- De bouwafhankelijkheden voor HTTP-caching, HTTP-verzoeken en versiecontrole zijn bijgewerkt. Dit is nog geen openbare Windows-uitgave.
+- De bouwafhankelijkheden voor HTTP-caching, HTTP-verzoeken en versiecontrole zijn bijgewerkt.
+- De installer en de app in de ZIP van 2.0.1 zijn niet digitaal ondertekend. Windows kan deze bestanden blokkeren. Vergelijk de volledige SHA-256 op de downloadpagina. De instelling voor uitsluitend ondertekende updates blijft van kracht.
 
 ## 2.0.0 — Nieuwe werkruimte voor Windows x64 (26 december 2026)
 
