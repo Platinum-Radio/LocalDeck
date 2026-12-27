@@ -2,6 +2,7 @@ import {createCipheriv,createDecipheriv,randomBytes,scrypt} from 'node:crypto';
 import {gzip,gunzip} from 'node:zlib';
 import {promisify} from 'node:util';
 import {open,readdir,lstat} from 'node:fs/promises';
+import {constants} from 'node:fs';
 import path from 'node:path';
 import type {Project} from './types.js';
 import {plainPath} from './removal-safety.js';
@@ -104,18 +105,26 @@ export async function unpack(raw:Buffer,password:string):Promise<Archive>{
 }
 
 export async function readBounded(file:string,limit=MAX+INDEX+MB){
-  const h=await open(plainPath(file),'r');
+  // Open once. Windows has no O_NOFOLLOW; verify the handle against the
+  // current non-linked path before reading and recheck identity afterwards.
+  const h=await open(plainPath(file),constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
   try{
-    const stat=await h.stat();
-    if(!stat.isFile()||stat.size>limit||stat.nlink!==1)throw new Error('Geen gewoon bestand of meer dan 256 MiB / Linked file or size limit exceeded');
-    const data=Buffer.alloc(stat.size);
+    const stat=await h.stat({bigint:true});
+    if(!stat.isFile()||stat.size>limit||stat.nlink!==1n)throw new Error('Geen gewoon bestand of te groot / Linked file or size limit exceeded');
+    const verify=async()=>{
+      const current=await lstat(plainPath(file),{bigint:true});
+      if(!current.isFile()||current.nlink!==1n||current.dev!==stat.dev||current.ino!==stat.ino||
+         current.size!==stat.size||current.mtimeNs!==stat.mtimeNs||current.ctimeNs!==stat.ctimeNs)
+        throw new Error('Bestand gewijzigd / File changed: '+path.basename(file));
+    };
+    await verify();
+    const data=Buffer.alloc(Number(stat.size));
     let offset=0;
     while(offset<data.length){
       const {bytesRead}=await h.read(data,offset,data.length-offset,null);
       ensure(bytesRead);offset+=bytesRead;
     }
-    const after=await h.stat();
-    if(after.size!==stat.size||after.mtimeMs!==stat.mtimeMs)throw new Error('Bestand gewijzigd / File changed: '+path.basename(file));
+    await verify();
     return data;
   }finally{await h.close()}
 }

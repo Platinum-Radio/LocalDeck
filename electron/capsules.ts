@@ -218,9 +218,14 @@ export async function capsules(runtime:RuntimeManager,request:any){
       const chosen=await dialog.showSaveDialog({defaultPath:'LocalDeck-'+new Date().toISOString().slice(0,10)+'.localdeck',filters});
       if(chosen.canceled||!chosen.filePath)return {cancelled:true};
       const file=plainPath(chosen.filePath);
-      if(path.extname(file).toLowerCase()!=='.localdeck'||existsSync(file)||!component(path.basename(file)))throw new Error('Kies een nieuwe .localdeck-bestandsnaam / Choose an unused .localdeck file name');
+      const unused=()=>new Error('Kies een nieuwe .localdeck-bestandsnaam / Choose an unused .localdeck file name');
+      if(path.extname(file).toLowerCase()!=='.localdeck'||!component(path.basename(file)))throw unused();
       const copy=await capture(runtime,runtime.snapshot(),request.projectId),raw=await pack(copy,password);
-      await writeFile(file,raw,{flag:'wx',mode:0o600});
+      try { await writeFile(plainPath(file),raw,{flag:'wx',mode:0o600}); }
+      catch(error){
+        if((error as NodeJS.ErrnoException).code==='EEXIST')throw unused();
+        throw error;
+      }
       return {file,bytes:raw.length,files:copy.files.size,sha256:digest(raw)};
     }
     throw new Error('Onbekende actie / Unknown action');

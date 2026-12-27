@@ -1,7 +1,7 @@
 import type {RuntimeManager} from './runtime.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {createReadStream,constants} from 'node:fs';
-import {mkdir,readFile,writeFile,readdir,lstat,copyFile,rename,realpath} from 'node:fs/promises';
+import {mkdir,writeFile,readdir,lstat,copyFile,rename,realpath} from 'node:fs/promises';
 import path from 'node:path';
 import {plainPath} from './removal-safety.js';
 import {component,readBounded} from './capsule-format.js';
@@ -59,7 +59,7 @@ async function safeDir(base:string,...names:string[]){
 async function history(dir:string,target:string):Promise<History[]>{
  const file=path.join(dir,'history.json');
  let text:string;
- try{const info=await lstat(file);if(info.isSymbolicLink()||!info.isFile()||info.size>64*1024**2)throw Error('Invalid history.');text=await readFile(file,'utf8')}
+ try{text=(await readBounded(file,64*1024**2)).toString('utf8')}
  catch(err){if((err as NodeJS.ErrnoException).code==='ENOENT')return [];throw err}
  const entries=JSON.parse(text) as History[];
  if(!Array.isArray(entries)||entries.some(e=>e.target!==target||!/^[a-f0-9-]{36}$/.test(e.id)||!Array.isArray(e.files)||

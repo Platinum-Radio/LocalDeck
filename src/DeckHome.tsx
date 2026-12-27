@@ -1,4 +1,5 @@
 import {lazy,Suspense,useEffect,useState,useRef} from 'react';
+import {readCompact,readPins,readTheme,writeCompact,writePin,writeTheme} from './deckPreferences';
 import releaseInfo from '../electron/release-info.json';
 import {Archive,Boxes,Trash2,GitFork,Sparkles, Activity, Database as DatabaseIcon, Mail, Bell, Box, Camera, ChevronRight, CircleCheck, Code2, ExternalLink, FileCheck2, Gauge, History, Layers, LayoutGrid, Moon, Play, Plus, Rocket, Search, Server, Star, Sun, Terminal, X} from 'lucide-react';
 import type {StateAction} from './ControlCenter';
@@ -21,16 +22,12 @@ export const tools=[
 export type DeckTool=typeof tools[number][0];
 type Select=(tool:DeckTool,projectId:string)=>void;
 type Basic={state:AppState;select:Select;create:()=>void};
-function stored<T>(key:string,initial:T):T{
- try{return JSON.parse(localStorage.getItem('deck13:'+key)??'null')??initial}catch{return initial}
-}
-function save(key:string,value:unknown){try{localStorage.setItem('deck13:'+key,JSON.stringify(value))}catch{}}
 export function useDeckTheme(){
- const [theme,set]=useState<string>(()=>stored('theme','dark'));
+ const [theme,set]=useState<string>(readTheme);
  useEffect(()=>{
   const media=matchMedia('(prefers-color-scheme: light)');
   const apply=()=>document.documentElement.dataset.deckTheme=theme==='system'?(media.matches?'light':'dark'):theme;
-  apply();save('theme',theme);media.addEventListener('change',apply);return()=>media.removeEventListener('change',apply);
+  apply();writeTheme(theme);media.addEventListener('change',apply);return()=>media.removeEventListener('change',apply);
  },[theme]);
  return {theme,set};
 }
@@ -63,12 +60,18 @@ type Meter={cpu:number;ram:number;io:number};
 const previews=new Map<string,string>();
 export function clearWebsiteCache(ids:string[]){
  for(const id of ids)previews.delete(id);
- save('pins',stored<string[]>('pins',[]).filter(id=>!ids.includes(id)));
+ for(const id of ids)void writePin(id,false);
  void import('./Workbench').then(({discardDrafts})=>discardDrafts(ids));
 }
 export function DeckHome({state,action,select,navigate,theme,create,missing,review}:Basic&{action:StateAction;missing:ReadonlySet<string>;review:(p:Project)=>void;navigate:(p:'projects'|'updates'|'services'|'logs'|'doctor')=>void;theme:ReturnType<typeof useDeckTheme>}){
  const en=state.settings.language==='en',t=(nl:string,eng:string)=>en?eng:nl;
- const [pins,setPins]=useState<string[]>(()=>stored('pins',[])),[compact,setCompact]=useState<boolean>(()=>stored('compact',false));
+ const [pins,setPins]=useState<string[]>([]),[compact,setCompact]=useState<boolean>(readCompact);
+ const projectIds=JSON.stringify(state.projects.map(p=>p.id));
+ useEffect(()=>{
+   let live=true;
+   void readPins(JSON.parse(projectIds)).then(ids=>{if(live)setPins(ids)});
+   return ()=>{live=false};
+ },[projectIds]);
  const [query,search]=useState(''),[alerts,toggle]=useState(false),[busy,setBusy]=useState(''),[error,setError]=useState('');
  const [meter,setMeter]=useState<{readings:Record<number,Meter>;freeGB:number}>();
  const running=state.services.filter(s=>s.status==='running');
@@ -103,7 +106,7 @@ export function DeckHome({state,action,select,navigate,theme,create,missing,revi
    <div className="d13-stat"><span className="d13-tag">v{state.update.currentVersion}{releaseInfo.localOnly?' · PREVIEW':''}</span><span>{running.length}/{state.services.length} {t('actief','running')}</span>{meter&&<span>{meter.freeGB} GB {t('vrij','free')}</span>}</div>
    <div className="d13-stat">
     <label className="d13-theme">{theme.theme==='light'?<Sun/>:<Moon/>}<select aria-label={t('Thema','Theme')} value={theme.theme} onChange={e=>theme.set(e.target.value)}><option value="dark">{t('Donker','Dark')}</option><option value="light">{t('Licht','Light')}</option><option value="system">Windows</option></select></label>
-    <button className="ghost" aria-pressed={compact} onClick={()=>{save('compact',!compact);setCompact(!compact)}}><LayoutGrid/>{compact?t('Tegels','Tiles'):t('Lijst','List')}</button>
+    <button className="ghost" aria-pressed={compact} onClick={()=>{writeCompact(!compact);setCompact(!compact)}}><LayoutGrid/>{compact?t('Tegels','Tiles'):t('Lijst','List')}</button>
     <button className="ghost" aria-expanded={alerts} onClick={()=>toggle(!alerts)}><Bell/>{t('Meldingen','Activity')} {issues.length||''}</button>
    </div>
   </div>
@@ -134,7 +137,7 @@ export function DeckHome({state,action,select,navigate,theme,create,missing,revi
    return <article className="d13-project" key={p.id}>
     {!compact&&<div className="d13-image">{image?<img alt={p.name} src={image}/>:<span>{p.name.slice(0,2).toUpperCase()}</span>}
     {!missing.has(p.id)&&!state.settings.privacyMode&&<button title={t('Lokaal voorbeeld maken zonder scripts','Capture local preview without scripts')} disabled={!!busy} onClick={()=>void shot(p.id)}><Camera/>{busy===p.id?'…':t('Voorbeeld','Preview')}</button>}</div>}
-    <div className="d13-project-body"><div className="d13-title"><h3>{p.name}</h3><button className="d13-pin" aria-label={t('Favoriet','Favorite')} aria-pressed={pin} onClick={()=>{const n=pin?pins.filter(x=>x!==p.id):[...pins,p.id];save('pins',n);setPins(n)}}><Star fill={pin?'currentColor':'none'}/></button></div>
+    <div className="d13-project-body"><div className="d13-title"><h3>{p.name}</h3><button className="d13-pin" aria-label={t('Favoriet','Favorite')} aria-pressed={pin} onClick={()=>{const n=pin?pins.filter(x=>x!==p.id):[...pins,p.id];void writePin(p.id,!pin);setPins(n)}}><Star fill={pin?'currentColor':'none'}/></button></div>
     <p>{p.domain} · PHP {p.phpVersion}</p>
     {missing.has(p.id)?<button className="ghost" onClick={()=>review(p)}>{t('Map ontbreekt · Controleren','Missing folder · Review')}<ChevronRight/></button>:<div className="d13-stat"><button className="primary" onClick={()=>launch(p)}><Play/>{t('Openen','Open')}</button><button className="ghost" onClick={()=>select('editor',p.id)}><Code2/>Editor</button><button className="ghost" title="Time Machine" aria-label="Time Machine" onClick={()=>select('time',p.id)}><History/></button></div>}</div>
    </article>})}

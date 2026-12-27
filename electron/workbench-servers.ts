@@ -169,8 +169,11 @@ export async function sqlite(state:AppState,project:Project,request:Record<strin
  const folder=state.settings.dataDirectory;
  const dbPath=local?path.join(privateFolder(folder,project),'local.sqlite'):checked(rootOf(project),request.file,'db');
  if(create){
-  if(existsSync(dbPath))throw Error('Already exists / Bestaat al.');
-  writeFileSync(dbPath,Buffer.alloc(0),{flag:'wx'});
+  try { writeFileSync(dbPath,Buffer.alloc(0),{flag:'wx',mode:0o600}); }
+  catch(error){
+   if((error as NodeJS.ErrnoException).code==='EEXIST')throw Error('Already exists / Bestaat al.');
+   throw error;
+  }
  }
  if(local)checked(path.dirname(dbPath),'local.sqlite','db');
  const db=new DatabaseSync(dbPath,{readOnly:!create,allowExtension:false,enableDoubleQuotedStringLiterals:false,timeout:500,defensive:true});
