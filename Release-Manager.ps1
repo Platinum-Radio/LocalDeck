@@ -9,7 +9,8 @@
   Finalize: controlled EXE/ZIP build + verified local website catalog. Publish:
   resume with existing artifacts. Both require reviewed non-test metadata,
   -Approval "RELEASE X.Y.Z" and PowerShell confirmation. Specify -GitHub and/or
-  -Website explicitly for remote writes. No source branch is force-pushed.
+  -Website explicitly for remote writes. This script never pushes a source
+  branch. Submit any catalog changes for review before using Publish.
   Website requires a reviewed, locally supplied .deployment/*.ps1 adapter and
   its expected SHA-256. The adapter receives -Version, -ReleaseDirectory and
   -WebsiteRoot. It must use the operator's configured secure connection, verify
@@ -52,13 +53,17 @@ function Invoke-Checked([string]$Exe,[string[]]$Arguments){
  return $out
 }
 function Test-Source {
- & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'Validate-LocalDeck.ps1')
+ & (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -File (Join-Path $root 'Validate-LocalDeck.ps1')
  if($LASTEXITCODE -ne 0){throw 'De bronvalidatie is mislukt.'}
 }
 function Read-VerifiedAssets {
  $release=Get-Content -Raw -LiteralPath (Join-Path $releaseDir 'release.json')|ConvertFrom-Json
  $feed=Get-Content -Raw -LiteralPath (Join-Path $releaseDir 'update-feed.json')|ConvertFrom-Json
  $checksums=Get-Content -LiteralPath (Join-Path $releaseDir 'SHA256SUMS.txt')
+ if($release.signed -isnot [bool] -or $feed.signed -isnot [bool]){throw 'Onduidelijke ondertekeningsstatus.'}
+ if(!$release.signed){
+  & (Join-Path $root 'scripts/qa/Test-SignedCandidate.ps1') -Directory $releaseDir -AllowUnsigned | Out-Null
+ }
  if($release.version -ne $version -or $feed.version -ne $version -or $release.artifacts.Count -ne 2 -or $release.validation -ne 'passed' -or $release.channel -ne 'stable' -or $feed.channel -ne 'stable' -or $feed.signed -ne $release.signed -or (!$release.signed -and !$AllowUnsigned)){throw 'Controleer de release-identiteit en het ondertekeningsbeleid.'}
  foreach($name in $names){
   $file=Get-Item -LiteralPath (Join-Path $releaseDir $name)
@@ -70,6 +75,8 @@ function Read-VerifiedAssets {
  }
 }
 function Assert-Feed($Feed,$Assets){
+ $metadata=Get-Content -LiteralPath (Join-Path $releaseDir 'release.json') -Raw | ConvertFrom-Json
+ if($Feed.signed -isnot [bool] -or $Feed.signed -ne $metadata.signed){throw 'Ondertekeningsstatus in websitefeed wijkt af van release.'}
  if($Feed.version -ne $version -or $Feed.channel -ne 'stable' -or $Feed.history[0].version -ne $version -or $Feed.sha256 -ne $Assets[0].sha -or $Feed.portable.sha256 -ne $Assets[1].sha -or $Feed.packageBytes -ne $Assets[0].bytes -or $Feed.portable.packageBytes -ne $Assets[1].bytes){throw 'De websitefeed verwijst niet naar de gecontroleerde EXE en ZIP.'}
 }
 function Assert-GitHubAssets($Remote,$Assets){
@@ -133,6 +140,9 @@ try{
  }
  if($blocked){throw 'Lokale test: bouwen en publiceren zijn geblokkeerd. Geef eerst in een afzonderlijk beoordeelde wijziging de definitieve metadata vrij (localOnly: false).'}
  if(!$notes.notes -or !$notes.notesEn -or !$notes.changes.Count -or !$notes.changesEn.Count){throw 'Volledige tweetalige releasenotities zijn verplicht.'}
+ . (Join-Path $root 'scripts/qa/ReleaseChecks.ps1')
+ Assert-ReleaseMode $notes.channel ([bool]$AllowUnsigned) $version
+ if($Action -eq 'Finalize' -and ($GitHub -or $Website)){throw 'Finalize is lokaal. Beoordeel eerst de bestanden en Windows-tests en gebruik daarna Publish.'}
  if($Action -in @('Publish','Verify') -and !$GitHub -and !$Website){throw 'Kies een expliciet doel: -GitHub en/of -Website.'}
  if($Action -ne 'Verify'){
   if($Approval -cne "RELEASE $version"){throw 'De expliciete RELEASE-bevestiging voor deze versie ontbreekt.'}
@@ -167,18 +177,14 @@ try{
   if($GitHub){
    $changed=@(Invoke-Checked git @('diff','--name-only'))
    if(@($changed|Where-Object{$_ -notin $siteFiles}).Count){throw 'Onverwachte lokale wijzigingen.'}
-   if($changed.Count){
-    Invoke-Checked git (@('add','--')+$siteFiles)|Out-Null
-    Invoke-Checked git (@('commit','-m',"release: verified $version website metadata",'--')+$siteFiles)|Out-Null
-   }
+   if($changed.Count){throw 'Dien de gegenereerde websitegegevens in via een pull request. Hervat Publish na de beoordeling en samenvoeging.'}
    Assert-Repository
    $head=Invoke-Checked git @('rev-parse','HEAD')
    $existing=@(Invoke-Checked gh @('api',"repos/$repo/releases",'--paginate','--jq',('.[] | select(.tag_name=="'+$tag+'") | .id')))
    if($existing.Count -or @(Invoke-Checked git @('ls-remote','origin',"refs/tags/$tag")).Count){throw 'De tag of release bestaat al. Overschrijven is niet toegestaan.'}
-   Invoke-Checked git @('push','origin','main')|Out-Null
    if((Invoke-Checked git @('ls-remote','origin','refs/heads/main')).Split()[0] -ne $head){throw 'GitHub main komt niet overeen met de gevalideerde commit.'}
    $body=@($notes.notesEn,'')+@($notes.changesEn|ForEach-Object{"- $_"})+@('','Choose the EXE installer or extract the ZIP without installation.','','SHA-256:')
-   if(!$release.signed){$body[0]+=' These files are not digitally signed.'}
+   if(!$release.signed){$body[0]+=' The installer and the app in the ZIP are unsigned. Windows may block them. Compare the full SHA-256 before use. A checksum does not verify the publisher.'}
    $body+=@($assets|ForEach-Object{"    $($_.sha)  $($_.name)"})
    $body+=@('',"[Update history](https://github.com/$repo/blob/main/UPDATES.md)")
    Invoke-Checked gh (@('release','create',$tag,'--repo',$repo,'--draft','--target',$head,'--title',"LocalDeck $version",'--notes',($body -join [Environment]::NewLine))+$assets.file)|Out-Null
