@@ -2,17 +2,25 @@
 
 Een publieke LocalDeck-versie mag pas worden vrijgegeven nadat alle verplichte rijen op een schone x64-installatie zijn uitgevoerd. De testresultaten horen bij het releasearchief en vermelden exact dezelfde EXE- en ZIP-hashes als de uiteindelijke downloads.
 
-Deze matrix is op 28 augustus 2026 afgestemd op de [door Microsoft ondersteunde Windows-clientversies](https://learn.microsoft.com/windows/release-health/supported-versions-windows-client). Windows 10 22H2 bereikte op 14 oktober 2025 het reguliere einde van ondersteuning en is daarom alleen nog een compatibiliteitstest, bij voorkeur op een bijgewerkt ESU-systeem.
+## Windows x64
+
+De vinkjes geven aan wat moet worden getest, niet wat al is geslaagd. Test beide pakketten als standaardgebruiker op afzonderlijke, schone Windows-installaties of herstelde basisimages. Een bestaande ontwikkel-pc of Windows Server-runner is aanvullend en telt niet als schone Windows 11-installatie.
 
 | Omgeving | Installatie | Map/ZIP | App-modus | Windows-services | SmartScreen/handtekening | Verplicht |
 |---|---:|---:|---:|---:|---:|---:|
 | Windows 11 24H2 x64, standaardgebruiker | ✓ | ✓ | ✓ | ✓ | ✓ | Ja |
 | Windows 11 25H2 x64, standaardgebruiker | ✓ | ✓ | ✓ | ✓ | ✓ | Ja |
-| Windows 11 26H1 x64, standaardgebruiker | ✓ | ✓ | ✓ | ✓ | ✓ | Ja |
+| Windows 11 26H2 x64, standaardgebruiker | ✓ | ✓ | ✓ | ✓ | ✓ | Ja |
 | Windows 10 22H2 x64 met ESU, standaardgebruiker | ✓ | ✓ | ✓ | ✓ | ✓ | Compatibiliteit |
 | Windows 11 actuele Insider-build | — | ✓ | ✓ | — | ✓ | Aanbevolen |
 
-Per omgeving controleren:
+## Windows ARM64 — afzonderlijke compatibiliteitsproef
+
+Test op ARM64-hardware, waaronder geschikte [Windows 11 26H1-apparaten](https://learn.microsoft.com/en-us/windows/whats-new/windows-11-version-26h1). Houd de resultaten voor x64 onder emulatie en een eventuele native ARM64-build uit elkaar. Noteer de architectuur van Windows, de app en de gebruikte services. Test ook de servicewrapper, alle PHP-versies, MySQL en de keuze van het updatepakket. Gebruik de lijst hieronder per configuratie.
+
+Een ARM64-proef vervangt geen x64-rij en is geen voorwaarde voor de x64-uitgave. Claim geen ARM64-ondersteuning zonder een afzonderlijk geslaagde proef.
+
+## Controles per omgeving
 
 1. Installeren of uitpakken in een pad met spaties en Unicode.
 2. Starten zonder consolevenster en zonder account, activatie of internet.

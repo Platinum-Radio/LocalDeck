@@ -3,7 +3,7 @@
 ## Verplicht vóór publieke uitgave
 
 1. Een officiële stabiele uitgave (behalve de hieronder beschreven uitzondering voor 2.0.1) moet een geldige Authenticode-handtekening hebben. Gebruik na toelating de vertrouwde GitHub/SignPath-route uit `CODE_SIGNING_POLICY.md`, of gebruik een eigen publiek vertrouwd RSA-codecertificaat via `CSC_LINK` en waar nodig `CSC_KEY_PASSWORD`.
-2. Bouw en test de NSIS-installer en uitpak-ZIP op schone Windows 11 24H2-, 25H2- en 26H1-machines. Test Windows 10 22H2 met ESU afzonderlijk als compatibiliteitsdoel.
+2. Test dezelfde definitieve NSIS-installer en uitpak-ZIP op schone Windows 11 24H2-, 25H2- en 26H2-installaties voor x64. Houd Windows op ARM64 (waaronder 26H1) en Windows 10 22H2 met ESU apart als compatibiliteitsproeven. Zie de [Windows-testmatrix](WINDOWS-TEST-MATRIX.md).
 3. Voer `scripts\Test-SignPathReadiness.ps1` uit en controleer alle componentversies, vaste bronlinks, bron- en distributiehashes en licenties.
 4. Publiceer uitsluitend de EXE-installer en uitpakbare map-ZIP via HTTPS.
 5. Laat `Publish-LocalDeck.ps1` de HTTPS-updatefeed, installer-SHA-256, uitgever en beschikbare rollback automatisch vastleggen.
