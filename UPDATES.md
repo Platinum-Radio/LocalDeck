@@ -4,6 +4,15 @@ This page highlights the most important user-facing changes. For the complete te
 
 ## 2.0.1 — Windows x64
 
+**Test coverage:** 194 automated tests passed on a Windows 11 26H2 development PC. Clean Windows 11 installations (24H2, 25H2 and 26H2), SmartScreen and Smart App Control have not been verified. This is not an ARM64 release.
+
+SHA-256 for the [Windows build](https://github.com/Platinum-Radio/LocalDeck/commit/3611ae4fbe99d5d9e361de68767560725acb3cd3):
+
+```text
+73f64ecb24d75268687b00d3befeeb5747341ae2ab509cf31503bcbd5c740500  LocalDeck-2.0.1-Windows-Setup-x64.exe
+b60c88bc479ca2ff29f6c90ceccdcfe0be02d3fd585b35841a3f79a6881226c7  LocalDeck-2.0.1-Windows-x64.zip
+```
+
 The window now fits smaller Windows desktops at higher display scaling, accounting for the taskbar. With LocalDeck Connect enabled, a link from the website opens the PHP, WordPress, Laravel or Symfony wizard. You review the settings before anything is created.
 
 LocalDeck now checks the identity and size of files used for maintenance, deployment history and project discovery. Capsule exports and new SQLite databases use exclusive creation. The dashboard migrates existing favorites to separate flags without keeping a list of project IDs in browser storage.
