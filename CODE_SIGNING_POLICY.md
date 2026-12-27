@@ -15,7 +15,7 @@ This policy describes how LocalDeck release artifacts are built, reviewed, signe
 
 The maintainer signs the release manifest, not the Windows executable. LocalDeck Trust does not provide an Authenticode identity. Windows may block unsigned applications. It never satisfies the signed-only preference. See [the operating procedure](docs/TRUST.md). No third-party signing service, certificate installation or account is required to verify updates. Authenticode remains a separate optional build route.
 
-Unsigned 2.0.1 was an isolated exception. It grants no approval for 2.1.0. Trust candidates are private until the source, artifact hashes and Windows evidence are reviewed and separately approved. The controls below apply separately to the optional Authenticode route.
+The 2.0.1 exception did not carry over. The maintainer separately approved the [specific 2.1.0 Windows x64 pair](UPDATES.md) without Authenticode or the complete clean Windows matrix. The verified signed payload has SHA-256 `cfbdde587cd0d7be58bff9a82257f2fb7c467cc7a5a5179de9465562baccd6ec`, `windowsTested: false` and `signed: false` in the manifest. This approval does not cover rebuilds or later versions. The standard approval script is unchanged. Trust candidates are private until the source, artifact hashes and Windows evidence are reviewed and separately approved. The controls below apply separately to the optional Authenticode route.
 
 ## Team roles
 

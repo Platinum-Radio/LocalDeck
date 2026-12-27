@@ -2,7 +2,19 @@
 
 This page highlights the most important user-facing changes. For the complete technical history, see the [changelog](CHANGELOG.md).
 
-## 2.1.0 — LocalDeck Trust (candidate)
+## 2.1.0 — LocalDeck Trust · 2026-12-27
+
+[Download the Windows x64 installer (EXE) or extract the ZIP](https://github.com/Platinum-Radio/LocalDeck/releases/tag/v2.1.0). Back up your sites and databases first.
+
+**Verification:** LocalDeck Trust signs the update manifest. The Windows binaries are not Authenticode-signed. The maintainer approved a one-time exception for these two files only. All 214 automated tests passed on the Windows 11 26H2 development PC. Clean 24H2, 25H2 and 26H2 installations, SmartScreen and Smart App Control remain unverified.
+
+SHA-256 for [the release build](https://github.com/Platinum-Radio/LocalDeck/commit/4e7dfe4458fcb7348af83ac9edaf55ed65b908e5) and its Trust receipt:
+
+```text
+535e81f8993aa1108b5b6d2d6991e8d5dc3c64f1ceda55aa20ca11a509eae9e6  LocalDeck-2.1.0-Windows-Setup-x64.exe
+51f90022a43b2b2acd85f1cc6cda60c92a89dbd11e8146dc162a2d15f13b8af8  LocalDeck-2.1.0-Windows-x64.zip
+092e353e3a311749a0cd147426d969cb57cae0b2e2e090cfdca6c47581f333ec  LocalDeck-Trust.json
+```
 
 - The Update Center verifies the release signature with its built-in public key.
 - Mismatched versions, tampered updates and expired approvals are rejected.
@@ -10,7 +22,7 @@ This page highlights the most important user-facing changes. For the complete te
 - Verify a downloaded file on the website without uploading it.
 - LocalDeck Trust is separate from Windows publisher certification.
 
-See [LocalDeck Trust](docs/TRUST.md) for signing scope and [the Windows matrix](docs/WINDOWS-TEST-MATRIX.md) for release requirements. This source update is not a public release announcement.
+See [LocalDeck Trust](docs/TRUST.md) for signing scope and [the Windows matrix](docs/WINDOWS-TEST-MATRIX.md) for release requirements.
 
 ## 2.0.1 — Windows x64
 

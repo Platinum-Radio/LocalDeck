@@ -18,8 +18,12 @@ function ld_trust_verify(array $feed): array
     if (openssl_verify($raw,$signature,$pem,OPENSSL_ALGO_SHA256)!==1) throw new RuntimeException('Trust: handtekening ongeldig.');
     $data=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
     $now=time();
+    // Only the exact signed 2.1.0 payload (source, both digests, sizes, test scope and validity).
+    $oneRelease=($feed['version']??'')==='2.1.0' && ($data['windowsTested']??null)===false
+        && ($data['exception']??null)==='LocalDeck/windows-x64/2.1.0/one-release'
+        && hash_equals('cfbdde587cd0d7be58bff9a82257f2fb7c467cc7a5a5179de9465562baccd6ec',hash('sha256',$raw));
     if (($data['purpose']??'')!=='LocalDeck/windows-x64/release/v1' || ($data['keyId']??'')!==$root['keyId']
-        || ($data['windowsTested']??false)!==true || ($data['autoPublish']??false)!==true
+        || (!$oneRelease && ($data['windowsTested']??false)!==true) || ($data['autoPublish']??false)!==true
         || !preg_match('/^[a-f0-9]{40}$/D',$data['sourceCommit']??'')
         || !is_int($data['issuedAt']??null) || !is_int($data['expiresAt']??null)
         || $data['issuedAt']>$now+300 || $data['expiresAt']<=$now || $data['expiresAt']<=$data['issuedAt']
