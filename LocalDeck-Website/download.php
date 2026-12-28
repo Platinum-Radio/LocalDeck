@@ -49,6 +49,7 @@ if (!preg_match('/^\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i', $version) || !preg_match(
     fail_download(400, 'Ongeldige downloadaanvraag.');
 }
 
+if (!ld_trust_allows($version)) fail_download(403, 'LocalDeck Trust: download niet vrijgegeven.');
 $release = null;
 foreach (release_catalog()['releases'] ?? [] as $candidate) {
     if (($candidate['version'] ?? '') === $version) {
