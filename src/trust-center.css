@@ -1,0 +1,9 @@
+.trust22{padding:20px;border:1px solid #489bb74d;border-radius:18px;background:linear-gradient(115deg,#189c9910,#4c84ea09);display:grid;gap:14px;min-width:0}
+.trust22 header,.trust22 footer,.trust22 p{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.trust22 header>div{flex:1 1 270px}.trust22 header>span{display:grid;place-items:center;background:#11988e1f;color:#16978c;width:42px;height:42px;border-radius:14px}
+.trust22 h3{margin:0 0 3px;font-size:17px}.trust22 p,.trust22 small{font-size:12px;line-height:1.55;margin:0;opacity:.82}
+.trust22-stats{display:grid;gap:9px;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
+.trust22 article{display:grid;gap:6px;border-radius:12px;background:#7692ad10;padding:12px 14px;border:1px solid #7692ad28}
+.trust22 strong{font-size:14px}.trust22 [data-state=ok]{color:#118776}.trust22 [role=alert],.trust22 [data-state=bad]{color:#d15343}
+.trust22 details{max-height:160px;overflow:auto;overflow-wrap:anywhere;font-size:12px;line-height:1.7}.trust22 summary{cursor:pointer;font-weight:650}
+.trust22 button{font-size:12px;min-height:36px}.trust22 button svg,.trust22 p svg{width:15px;height:15px}

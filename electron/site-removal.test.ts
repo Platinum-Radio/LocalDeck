@@ -1,5 +1,6 @@
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {RuntimeManager} from './runtime.js';
@@ -58,6 +59,52 @@ function fixture(options: {data?: string; external?: boolean; site?: string} = {
 }
 
 describe('Website verwijderen vanuit het overzicht', () => {
+  it('controleert ook expliciet gekoppelde tweede databases, lokale domeinen en privégegevens',()=>{
+    const {app,open,runtime,website,privateData,project,neighbor,file}=fixture({data:'shop'});
+    app.createDatabase('shop_db');
+    app.createDatabase('shop_stage');
+    app.createDatabase('other_db');
+    app.updateProjectProfile(project.id,{databaseName:'shop_db'});
+    const conf='ServerName alias.local\nDocumentRoot "'+website+'"\n';
+    const vhost=file(path.join(runtime,'apache','conf'),'alias.local.conf',conf);
+    const cert=file(path.join(runtime,'certs','alias.local'),'certificate.pem');
+    const log=file(path.join(runtime,'logs'),'alias.local-access-20261228.log');
+    const unrelated=file(path.join(runtime,'logs'),'other.local-access.log');
+    const stateFile=path.join(runtime,'state.json');
+    const state=JSON.parse(readFileSync(stateFile,'utf8'));
+    const saved=state.projects.find((item:{id:string})=>item.id===project.id);
+    const stage=app.snapshot().databases.find(db=>db.name==='shop_stage')!;
+    saved.linkedDatabases=[{name:stage.name,id:stage.id}];
+    saved.localAliases=[{domain:'alias.local',configHash:createHash('sha256').update(conf).digest('hex')}];
+    writeFileSync(stateFile,JSON.stringify(state));
+    const current=open(),plan=current.projectRemovalPreview(project.id);
+    expect(plan.databases).toEqual(['shop_db','shop_stage']);
+    expect(plan.domains).toContain('alias.local');
+    current.updateProjectProfile(neighbor.id,{databaseName:stage.name});
+    expect(current.projectRemovalPreview(neighbor.id).sharedDatabases).toContain(stage.name);
+    expect(()=>current.removeProject(project.id,project.name,plan.signature)).toThrow();
+    current.updateProjectProfile(neighbor.id,{databaseName:'other_db'});
+    writeFileSync(vhost,conf+'ServerAlias other.local\n');
+    expect(()=>current.removeProject(project.id,project.name,plan.signature)).toThrow();
+    expect(current.snapshot().databases).toHaveLength(3);
+    writeFileSync(vhost,conf);
+    current.removeProject(project.id,project.name,plan.signature);
+    for(const target of [website,privateData,vhost,cert,log])expect(existsSync(target)).toBe(false);
+    expect(existsSync(unrelated)).toBe(true);
+    expect(open().snapshot().databases.map(db=>db.name)).toEqual(['other_db']);
+  });
+
+  it('weigert de vervanging van een eerder bevestigde database met dezelfde naam',()=>{
+    const {app,website,project}=fixture();
+    app.createDatabase('shop_db');
+    app.updateProjectProfile(project.id,{databaseName:'shop_db'});
+    const plan=app.projectRemovalPreview(project.id);
+    app.deleteDatabase(app.snapshot().databases[0].id,false);
+    app.createDatabase('shop_db');
+    expect(()=>app.removeProject(project.id,project.name,plan.signature)).toThrow();
+    expect(existsSync(website)).toBe(true);
+    expect(app.snapshot().databases).toHaveLength(1);
+  });
   it('toont het bereik vooraf, weigert een foute naam en verwijdert uitsluitend bevestigde onderdelen', () => {
     const {app,open,runtime,website,privateData,other,sibling,file,project,neighbor}=fixture({data:'shop'});
     app.createDatabase('shop_db');

@@ -1,3 +1,11 @@
+.databaseCards .rowActions .open-phpmyadmin{color:#e6a14e}
+.databaseCards .rowActions .open-phpmyadmin:is(:hover,:focus-visible){color:#ffc474;background:#de923322}
+.databaseCards .rowActions .open-phpmyadmin svg{width:16px;height:16px}
+.catalog-sync,.home-catalog ul,.home-catalog li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.catalog-sync small{font-size:12px;color:var(--soft);font-weight:500}
+.home-catalog ul{list-style:none;padding:0;margin:12px 0 0}
+.home-catalog li{flex-wrap:nowrap;max-width:100%;overflow-wrap:anywhere;border-radius:8px;background:var(--dk2);border:1px solid var(--stroke);font-size:13px;font-weight:550;padding:7px 11px}
+.home-catalog li svg{color:var(--jade);width:14px;height:14px}
 .d20-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .d20-strip article{border:1px solid var(--stroke);border-radius:16px;display:flex;align-items:center;overflow:hidden;background:linear-gradient(112deg,var(--dk),color-mix(in srgb,var(--dk) 91%,currentColor));color:var(--accent)}
 .d20-strip .d20-mysql{color:var(--jade)}

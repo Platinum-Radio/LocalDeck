@@ -20,6 +20,15 @@ export function siteFolderStatus(site:string):'exists'|'missing'|'unknown' {
  }
 }
 
+// A checkbox approves the exact preview issued by the main process. Do not
+// accept names, paths or an arbitrary truthy value from the renderer.
+export function approvedRemovalName(preview:WebsiteRemoval|undefined,id:string,signature:string,confirmed:unknown){
+ if(confirmed!==true)throw Error('Vink eerst aan dat je de website definitief wilt verwijderen.');
+ if(!preview||preview.projectId!==id||!signature||signature!==preview.signature)
+  throw Error('Controleer eerst welke gegevens worden verwijderd.');
+ return preview.name;
+}
+
 export class WebsiteMonitor {
  private observations=new Map<string,number>();
  private lastIssues:WebsiteIssue[]=[];

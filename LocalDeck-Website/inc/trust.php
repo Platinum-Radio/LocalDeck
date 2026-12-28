@@ -1,11 +1,9 @@
 <?php
 declare(strict_types=1);
 // No sign operation or private keys on the website. Input is a signed GitHub asset.
-function ld_trust_verify(array $feed): array
+function ld_trust_document(array $proof): array
 {
     $root=json_decode(file_get_contents(__DIR__.'/../assets/trust-root.json'),true,8,JSON_THROW_ON_ERROR);
-    $proof=$feed['trust']??[];
-    unset($feed['trust']);
     $der=base64_decode($root['spki'],true);
     $raw=base64_decode($proof['payload']??'',true);
     $signature=base64_decode($proof['signature']??'',true);
@@ -18,19 +16,63 @@ function ld_trust_verify(array $feed): array
     if (openssl_verify($raw,$signature,$pem,OPENSSL_ALGO_SHA256)!==1) throw new RuntimeException('Trust: handtekening ongeldig.');
     $data=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
     $now=time();
+    if (($data['keyId']??'')!==$root['keyId'] || !is_int($data['issuedAt']??null) || !is_int($data['expiresAt']??null)
+        || $data['issuedAt']>$now+300 || $data['expiresAt']<=$now || $data['expiresAt']<=$data['issuedAt']
+        || $data['expiresAt']-$data['issuedAt']>180*86400) throw new RuntimeException('Trust: bewijs verlopen.');
+    return [$data,$raw];
+}
+
+function ld_trust_policy(): ?array
+{
+    static $loaded=false, $policy=null;
+    if (!$loaded) {
+        $file=__DIR__.'/../downloads/trust-policy.json';
+        if (is_file($file)) {
+            if (filesize($file)>65536) throw new RuntimeException('Trust: lijst te groot.');
+            [$doc]=ld_trust_document(json_decode(file_get_contents($file),true,8,JSON_THROW_ON_ERROR));
+            if (($doc['purpose']??'')!=='LocalDeck/windows-x64/revocations/v2' || !is_array($doc['revoked']??null)
+                || !array_is_list($doc['revoked']) || count($doc['revoked'])>1024
+                || count(array_unique($doc['revoked']))!==count($doc['revoked'])) throw new RuntimeException('Trust: ongeldige lijst.');
+            foreach ($doc['revoked'] as $v) {
+                if (!is_string($v) || !preg_match('/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-[a-zA-Z0-9.-]{1,60})?$/D',$v)) throw new RuntimeException('Trust: ongeldige versie.');
+            }
+            $policy=$doc;
+        }
+        $loaded=true;
+    }
+    return $policy;
+}
+
+function ld_trust_allows(string $version): bool
+{
+    try {
+        $policy=ld_trust_policy();
+        if ($policy!==null) return !in_array($version,$policy['revoked'],true);
+        // The pre-2.2 catalogue can run before the first policy has been issued.
+        static $legacy=null;
+        $legacy??=version_compare((string)(json_decode(file_get_contents(__DIR__.'/../downloads/windows.json'),true,32,JSON_THROW_ON_ERROR)['version']??'2.2.0'),'2.2.0','<');
+        return $legacy && version_compare($version,'2.2.0','<');
+    } catch (Throwable) {return false;}
+}
+
+function ld_trust_verify(array $feed): array
+{
+    [$data,$raw]=ld_trust_document($feed['trust']??[]);
+    unset($feed['trust']);
     // Only the exact signed 2.1.0 payload (source, both digests, sizes, test scope and validity).
     $oneRelease=($feed['version']??'')==='2.1.0' && ($data['windowsTested']??null)===false
         && ($data['exception']??null)==='LocalDeck/windows-x64/2.1.0/one-release'
         && hash_equals('cfbdde587cd0d7be58bff9a82257f2fb7c467cc7a5a5179de9465562baccd6ec',hash('sha256',$raw));
-    if (($data['purpose']??'')!=='LocalDeck/windows-x64/release/v1' || ($data['keyId']??'')!==$root['keyId']
+    if (($data['purpose']??'')!=='LocalDeck/windows-x64/release/v1'
         || (!$oneRelease && ($data['windowsTested']??false)!==true) || ($data['autoPublish']??false)!==true
         || !preg_match('/^[a-f0-9]{40}$/D',$data['sourceCommit']??'')
-        || !is_int($data['issuedAt']??null) || !is_int($data['expiresAt']??null)
-        || $data['issuedAt']>$now+300 || $data['expiresAt']<=$now || $data['expiresAt']<=$data['issuedAt']
-        || $data['expiresAt']-$data['issuedAt']>180*86400 || ($data['manifest']??null)!==$feed) {
+        || ($data['manifest']??null)!==$feed) {
         throw new RuntimeException('Trust: geen actuele goedkeuring voor deze gegevens.');
     }
     $v=$feed['version']??'';
+    if (!ld_trust_allows($v) || ($v!=='2.1.0' && !preg_match('/^[a-f0-9]{64}$/D',$data['indexHash']??''))) {
+        throw new RuntimeException('Trust: ingetrokken of geen bestandslijst of intrekkingslijst beschikbaar.');
+    }
     if (!preg_match('/^\d+\.\d+\.\d+$/D',$v)||version_compare($v,'2.1.0','<') ||
         ($feed['schemaVersion']??null)!==2 || ($feed['channel']??'')!=='stable' || ($feed['signed']??null)!==false ||
         ($feed['history'][0]['version']??null)!==$v || ($feed['updateStrategy']??'')!=='full' ||

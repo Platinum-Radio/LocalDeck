@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+ xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+ xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+ IgnorableNamespaces="uap rescap">
+ <Identity Name="LocalDeck.InternalProbe" Publisher="CN=LocalDeck Internal Probe" Version="2.2.0.0" ProcessorArchitecture="x64"/>
+ <Properties>
+  <DisplayName>LocalDeck (internal probe)</DisplayName>
+  <PublisherDisplayName>LocalDeck</PublisherDisplayName>
+  <Logo>Assets\StoreLogo.png</Logo>
+ </Properties>
+ <Resources><Resource Language="en-US"/><Resource Language="nl-NL"/></Resources>
+ <Dependencies>
+  <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+ </Dependencies>
+ <Applications>
+  <Application Id="LocalDeck" Executable="app\LocalDeck.exe" EntryPoint="Windows.FullTrustApplication">
+   <uap:VisualElements DisplayName="LocalDeck" Description="LocalDeck Windows local development environment"
+      Square150x150Logo="Assets\Large.png" Square44x44Logo="Assets\Small.png" BackgroundColor="transparent"/>
+   <Extensions>
+    <uap:Extension Category="windows.protocol"><uap:Protocol Name="localdeck"/></uap:Extension>
+   </Extensions>
+  </Application>
+ </Applications>
+ <Capabilities><rescap:Capability Name="runFullTrust"/></Capabilities>
+</Package>

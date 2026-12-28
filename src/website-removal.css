@@ -28,9 +28,9 @@ dialog.ws-confirm::backdrop{background:#040713aa;backdrop-filter:blur(4px)}
 .ws-impact svg{color:var(--accent)}
 .ws-impact small{display:block;color:var(--soft);font-size:12px;overflow-wrap:anywhere}
 .ws-impact button.ghost{margin-top:7px;display:inline-flex}
-.ws-name{display:block;font-size:13px;margin:14px 0 2px;color:var(--ink)}
-.ws-name strong{user-select:text}
-.ws-confirm .ws-name input{display:block;width:100%;margin-top:7px;background:var(--entry);border:1px solid var(--stroke);border-radius:9px;color:var(--ink);padding:10px;font-size:14px}
+.ws-confirm .ws-consent{display:flex;align-items:flex-start;gap:11px;cursor:pointer;border:1px solid color-mix(in srgb,var(--risk) 35%,transparent)}
+.ws-confirm .ws-consent input{flex:0 0 18px;width:18px;height:18px;margin:1px 0 0;padding:0;accent-color:#bd3449;cursor:pointer}
+.ws-consent small{display:block;font-size:12px;margin-top:3px;color:var(--ink)}
 .ws-confirm :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ws-stop{margin:10px 0;color:var(--risk);background:color-mix(in srgb,var(--dk) 91%,#f04c66);padding:11px 13px;border-radius:10px;overflow-wrap:anywhere;font-size:12px;line-height:1.5}
 .ws-confirm-progress{padding:18px 0;color:var(--soft);font-size:13px}

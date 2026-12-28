@@ -2,6 +2,12 @@
 
 This page highlights the most important user-facing changes. For the complete technical history, see the [changelog](CHANGELOG.md).
 
+## 2.2.0 — LocalDeck Trust 2.0 · release candidate
+
+- Service controls show progress and coordinate duplicate requests, including dependencies.
+- First setup uses HTTP without installing a root certificate. Choose **Websites → Local HTTPS** to opt in later. Existing certificates are preserved.
+- LocalDeck Trust checks application files, supports verified repairs and uses a signed revocation list. The EXE and ZIP do not require Authenticode for this release path. Windows may still block unsigned files.
+
 ## 2.1.0 — LocalDeck Trust · 2026-12-27
 
 [Download the Windows x64 installer (EXE) or extract the ZIP](https://github.com/Platinum-Radio/LocalDeck/releases/tag/v2.1.0). Back up your sites and databases first.

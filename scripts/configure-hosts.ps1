@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory=$true)][string]$RuntimeDir,
-  [switch]$ForceCertificates
+  [switch]$ForceCertificates,
+  [switch]$TrustLocalHttps
 )
 
 Set-StrictMode -Version Latest
@@ -22,7 +23,6 @@ $testDomains=@($projects|Where-Object{$_.domain-like'*.test'}|ForEach-Object{[st
 $start='# LocalDeck BEGIN';$end='# LocalDeck END';$pattern='(?ms)^# LocalDeck BEGIN.*?^# LocalDeck END\s*'
 $expectedLines=@($start);foreach($domain in $testDomains){$expectedLines+="127.0.0.1`t$domain";$expectedLines+="::1`t$domain"};$expectedLines+=$end
 $expectedBlock=($expectedLines-join"`r`n").Trim();$currentMatch=[regex]::Match($hostsContent,$pattern);$currentBlock=if($currentMatch.Success){$currentMatch.Value.Trim()}else{''};$hostsNeedUpdate=$usesHosts-and$currentBlock-ne$expectedBlock
-$needsCertificates=@($projects|Where-Object{$_.secure-ne$false}).Count-gt0
 
 $certRoot=Join-Path $runtime 'certs\projects'
 $trustMarker=Join-Path $runtime 'certs\local-ca-trusted.json'
@@ -43,7 +43,20 @@ if($testOnly -and !$caTrusted){
   Write-Host 'Lokale test: Windows-certificaatopslag en hosts blijven ongewijzigd. HTTP blijft beschikbaar.'
   return
 }
-$needsAdmin=$hostsNeedUpdate-or($needsCertificates-and!$caTrusted)
+if($TrustLocalHttps -and !$testOnly){
+  if(!$caTrusted){
+    & $mkcert -install|Out-Host
+    if($LASTEXITCODE-ne0){throw 'Het lokale HTTPS-basiscertificaat is niet toegevoegd. HTTP blijft beschikbaar.'}
+    $caTrusted=Test-LocalCaTrusted
+    if(!$caTrusted){throw 'Windows bevestigt het lokale basiscertificaat niet. HTTP blijft beschikbaar.'}
+  }
+  $certs=Join-Path $runtime 'certs'
+  New-Item -ItemType Directory -Force $certs|Out-Null
+  & $mkcert -cert-file (Join-Path $certs 'localdeck.pem') -key-file (Join-Path $certs 'localdeck-key.pem') '*.test' localhost 127.0.0.1 ::1|Out-Host
+  if($LASTEXITCODE-ne0){throw 'Het lokale HTTPS-certificaat kon niet worden gemaakt.'}
+  [ordered]@{trustedAt=(Get-Date).ToString('o');machine=$env:COMPUTERNAME;user=$identity.Name}|ConvertTo-Json|Set-Content -LiteralPath $trustMarker -Encoding UTF8
+}
+$needsAdmin=$hostsNeedUpdate
 if($needsAdmin-and!$isAdmin){
   $arguments="-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -RuntimeDir `"$runtime`""
   if($ForceCertificates){$arguments+=' -ForceCertificates'}
@@ -52,15 +65,7 @@ if($needsAdmin-and!$isAdmin){
 }
 
 New-Item -ItemType Directory -Path $certRoot -Force|Out-Null
-if($needsCertificates-and!$caTrusted){
-  & $mkcert -install|Out-Host
-  if($LASTEXITCODE-ne0){throw 'De lokale HTTPS-certificaatautoriteit kon niet in Windows worden vertrouwd.'}
-  $caTrusted=Test-LocalCaTrusted
-  if(!$caTrusted){throw 'Windows bevestigt de lokale HTTPS-certificaatautoriteit niet als vertrouwd.'}
-}
-if($caTrusted-and!(Test-Path -LiteralPath $trustMarker)){
-  [ordered]@{trustedAt=(Get-Date).ToString('o');machine=$env:COMPUTERNAME;user=$identity.Name}|ConvertTo-Json|Set-Content -LiteralPath $trustMarker -Encoding UTF8
-}
+$httpsEnabled=$caTrusted -and (Test-Path -LiteralPath $trustMarker -PathType Leaf)
 
 $activeIds=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 foreach($project in $projects){
@@ -69,6 +74,7 @@ foreach($project in $projects){
   if($id-notmatch'^[a-zA-Z0-9-]{1,80}$'){throw "Ongeldig project-ID voor HTTPS: $id"}
   if($domain-notmatch'^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:localhost|test)$'){throw "Ongeldig lokaal domein voor HTTPS: $domain"}
   [void]$activeIds.Add($id)
+  if(!$httpsEnabled){continue}
   $directory=Join-Path $certRoot $id;$certificateFile=Join-Path $directory 'certificate.pem';$keyFile=Join-Path $directory 'private-key.pem';$metadataFile=Join-Path $directory 'certificate.json'
   New-Item -ItemType Directory -Path $directory -Force|Out-Null
   $renew=$ForceCertificates-or!(Test-Path -LiteralPath $certificateFile)-or!(Test-Path -LiteralPath $keyFile)-or!(Test-Path -LiteralPath $metadataFile)

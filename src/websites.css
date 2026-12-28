@@ -1,3 +1,6 @@
+.ws-https {margin:8px 0 14px;padding:10px 14px;border:1px solid var(--line,#77889955);border-radius:12px;font-size:13px}
+.ws-https summary {cursor:pointer;font-weight:600}
+.ws-https p {max-width:76ch;line-height:1.55}
 .ws-library {
   container: websites / inline-size;
   --ws-danger: #ff929c;

@@ -1,5 +1,61 @@
 # LocalDeck Trust · Windows x64
 
+## Trust 2.0 (desktop 2.2.0)
+
+The original pinned RSA key and v1 release envelope remain readable by 2.1.0.
+For 2.2.0 the signed payload also binds the SHA-256 of the full
+`resources/installer/app-integrity.json` inventory. The app scans that inventory
+locally at launch. An offline match only indicates consistency; a modified app
+cannot attest to itself. Online verification needs the signed release receipt
+and a current revocation policy. Never use the recovery feature as a substitute
+for an independent reinstall after suspected compromise.
+
+### Revocation policy
+
+1. Prepare the public policy on the approval workstation using the existing CNG
+   key. Only for the first policy use `scripts/trust/New-TrustPolicy.ps1 -Initial -OutputFile <new-file>`.
+   Inspect the listed withdrawals before confirming. For every subsequent issue
+   provide `-Previous <last-signed-file>` instead of `-Initial`, optionally
+   adding `-Revoke 2.2.0` for an actual incident. Keep every prior signed file.
+2. Verify the signed JSON with `verifyPolicy` and install the new file atomically
+   as `downloads/trust-policy.json` on the website, before publishing any 2.2+
+   build. No key is placed on the web host. Renew before 90 days. The website
+   monitor reports a failure seven days before expiration. Keep the policy in
+   place during website migrations; use the same path on staging for tests.
+3. Online actions require a fresh, valid policy. The desktop client persists
+   signed evidence to reject policy rollback, conflicting timestamps and
+   removal of a listed withdrawal. Offline work continues. The initial fetch
+   cannot detect withholding of a newer still-valid statement. Restricted
+   networks may prevent online recovery even when GitHub is reachable.
+4. Revocation blocks website redirects and new Trust 2 downloads, not already
+   running copies, older clients, or third-party mirrors. For an incident also
+   remove the public assets through their respective publication procedures,
+   replace the feed and publish a security advisory.
+
+### Recovery and distribution
+
+- Keep the explicitly selected previous version in `electron/release-info.json`
+  up to date at build time. Recovery is never a feed-selected URL. Both the
+  installed and previous packages must have a current release receipt for their
+  respective operation. The only approved legacy rollback is the exact 2.1.0
+  receipt. Its existing expiration and lack of Trust 2.0 still apply.
+- Repair runs after explicit confirmation in application mode with restore
+  points enabled. The ZIP helper rechecks the archive, stages missing and changed
+  files only, and keeps displaced files in the local trial directory. A failed
+  trial rolls back when the app has closed. Installer mode starts the verified
+  installer interactively. The user must choose the existing installation path.
+  Windows can still block it. Back up data separately before changing versions.
+  No automatic database downgrade, no automatic trust of a new certificate.
+- The full x64 test on an isolated local build is `scripts/qa/Test-NativeCandidate.ps1`.
+  After the candidate build, run `scripts/qa/Test-TrustPair.ps1 -Build <build-id>`,
+  `node scripts/qa/test-trust-web.cjs <build-id>` (ephemeral key only), and
+  `scripts/qa/Test-StorePackage.ps1 -Build <build-id>` for the separate
+  [MSIX feasibility check](STORE-220.md). The browser check uses the real
+  candidate files but never authorizes or uploads them.
+
+The following describes the original key ceremony and release process. Replace
+the example version with the candidate version. No previous exception applies.
+
 LocalDeck 2.1.0 pins an RSA-3072 public key. An approval covers the release channel, full version, source commit, issuance and expiry, notes, download links, sizes and SHA-256 of **both** packages. A Trust signature does not sign the PE files or establish Windows publisher reputation. The first install still requires an independent trusted source. Do not disable Windows protections. Authenticode-only clients do not accept this route.
 
 ## Approval workstation
