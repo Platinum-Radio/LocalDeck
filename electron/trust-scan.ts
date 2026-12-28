@@ -14,22 +14,45 @@ export function safeAsset(name:string){
     && name.split('/').every(part=>part.length>0&&!/[. ]$/.test(part)&&!/^(?:con|nul|prn|aux|com\d|lpt\d)(?:\.|$)/i.test(part));
 }
 
-async function plainFile(dir:string,relative:string){
-  for(const segment of relative.split('/')){
+async function confirmPath(dir:string,relative:string,opened:FS.BigIntStats){
+  const parts=relative.split('/');
+  for(const [i,segment] of parts.entries()){
     dir=path.join(dir,segment);
-    const st=await fs.promises.lstat(dir);
-    if(st.isSymbolicLink()||(!st.isDirectory()&&(!st.isFile()||st.nlink!==1)))throw Error('unsafe');
+    const st=await fs.promises.lstat(dir,{bigint:true});
+    if(st.isSymbolicLink())throw Error('unsafe');
+    if(i<parts.length-1){
+      if(!st.isDirectory())throw Error('unsafe');
+    }else if(!st.isFile()||st.nlink!==1n||st.dev!==opened.dev||st.ino!==opened.ino||
+             st.size!==opened.size||st.mtimeNs!==opened.mtimeNs||st.ctimeNs!==opened.ctimeNs)throw Error('unsafe');
   }
-  return dir;
+}
+
+// Use a single handle for identity, length and contents; never reopen a checked path.
+async function readAsset(root:string,name:string,consume:(bytes:Buffer)=>void,limit=Number.MAX_SAFE_INTEGER){
+  const file=await fs.promises.open(path.join(root,name),fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+  try{
+    const opened=await file.stat({bigint:true});
+    if(!opened.isFile()||opened.nlink!==1n||opened.size>BigInt(limit))throw Error('unsafe');
+    await confirmPath(root,name,opened);
+    let remaining=Number(opened.size);
+    const buffer=Buffer.allocUnsafe(Math.min(remaining,256*1024));
+    while(remaining>0){
+      const {bytesRead}=await file.read(buffer,0,Math.min(remaining,buffer.length),null);
+      if(!bytesRead)throw Error('unsafe');
+      consume(buffer.subarray(0,bytesRead));
+      remaining-=bytesRead;
+    }
+    await confirmPath(root,name,opened);
+  }finally{await file.close()}
 }
 
 export async function inspectInstallation(root:string,approved?:string):Promise<Scan>{
   const report:Scan={checked:0,issues:[],hash:'',checkedAt:new Date().toISOString()};
   const badIndex=()=>{report.issues.push({file:indexName,reason:'index'});return report};
   try{
-    const index=await plainFile(root,indexName);
-    if((await fs.promises.stat(index)).size>1024*1024)return badIndex();
-    const bytes=await fs.promises.readFile(index);
+    const chunks:Buffer[]=[];
+    await readAsset(root,indexName,chunk=>chunks.push(Buffer.from(chunk)),1024*1024);
+    const bytes=Buffer.concat(chunks);
     report.hash=createHash('sha256').update(bytes).digest('hex');
     if(approved && report.hash!==approved)return badIndex();
     const table=JSON.parse(bytes.toString('utf8')),entries=Object.entries(table);
@@ -38,9 +61,8 @@ export async function inspectInstallation(root:string,approved?:string):Promise<
       new Set(Object.keys(table).map(s=>s.toLowerCase())).size!==entries.length)return badIndex();
     for(const [file,expected] of entries){
       try{
-        const target=await plainFile(root,file);
         const hash=createHash('sha256');
-        for await(const chunk of fs.createReadStream(target))hash.update(chunk);
+        await readAsset(root,file,chunk=>hash.update(chunk));
         if(hash.digest('hex')!==expected)report.issues.push({file,reason:'changed'});
       }catch(e){report.issues.push({file,reason:(e as NodeJS.ErrnoException).code==='ENOENT'?'missing':'unsafe'})}
       report.checked++;

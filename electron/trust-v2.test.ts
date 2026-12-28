@@ -1,5 +1,5 @@
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
-import {mkdtemp,readFile,writeFile,mkdir,unlink,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,mkdir,unlink,rm,link} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {it,expect,afterEach} from 'vitest';
@@ -54,8 +54,16 @@ it('checks all bundled files, reports missing and modified files, ignores mutabl
  const doc=JSON.stringify(Object.fromEntries(files.map(n=>[n,hash('sample')])));
  await write(indexName,doc);await write('websites/demo/index.php','mine');
  expect(await inspectInstallation(dir,hash(doc))).toMatchObject({checked:21,issues:[]});
+ const alias=path.join(dir,'alias');
+ await link(path.join(dir,'resources/app.asar'),alias);
+ expect((await inspectInstallation(dir)).issues).toEqual([{file:'resources/app.asar',reason:'unsafe'}]);
+ await unlink(alias);
  await write('resources/app.asar','different');await unlink(path.join(dir,'LocalDeck.exe'));
  expect((await inspectInstallation(dir)).issues.map(i=>i.reason)).toEqual(['missing','changed']);
+ await write(indexName,doc.padEnd(1024*1024+1));
+ expect((await inspectInstallation(dir)).issues).toEqual([{file:indexName,reason:'index'}]);
+ await write(indexName,doc.padEnd(1024*1024));
+ expect((await inspectInstallation(dir)).checked).toBe(21);
  await write(indexName,doc+' ');
  expect((await inspectInstallation(dir,hash(doc))).issues[0].reason).toBe('index');
  expect((await readFile(path.join(dir,'websites/demo/index.php'),'utf8'))).toBe('mine');
