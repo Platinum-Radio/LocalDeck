@@ -1,16 +1,17 @@
 # Changelog
 
-## 2.2.0 — LocalDeck Trust 2.0 · releasekandidaat
+## 2.2.0 — Handmatige downloads voor Windows x64
+
+Zoek **v2.2.0** bij [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) of op de [downloadpagina](https://localdeck.nl/downloads.php?lang=nl#manual-220). Kies de EXE voor installatie of pak de ZIP uit in een nieuwe map. Maak eerst een back-up van je websites en databases.
 
 - Dubbele serviceopdrachten worden samengevoegd. Voortgang is zichtbaar tijdens starten en stoppen.
 - Lokaal HTTP zonder certificaatvraag tijdens installatie. Vertrouwd HTTPS is optioneel via Websites. Bestaande certificaten blijven staan.
-- Automatische lokale controle van alle geïnventariseerde Windows-bestanden; online vergelijking met de vrijgavehandtekening is apart zichtbaar.
-- Ondertekende intrekkingslijst voor nieuwe downloads, herstel en terugzetten. Updates vallen bij een ongeldige lijst stil; offline projecten blijven bereikbaar.
-- Herstel na bevestiging vanuit een gecontroleerd pakket. De ZIP kan losse programmabestanden herstellen. De installatieversie opent de installer.
-- Terug naar de vastgelegde vorige versie met een werkruimteback-up. Databases krijgen geen automatische schema-downgrade.
+- MySQL-databases synchroniseren met het dashboard. Iedere database heeft een eigen knop voor phpMyAdmin.
+- De lokale controle van programmabestanden gebruikt hetzelfde geopende bestand voor het meten en lezen.
+- De downloads zijn niet ondertekend en hebben geen online Trust-bewijs. Ze worden niet als automatische update of terugzetpakket aangeboden.
 - Verificatiecentrum in vijf talen; apart MSIX-haalbaarheidsonderzoek, nog geen Store-uitgave.
 
-Geen publieke goedkeuring, Windows-certificaat of hergebruik van de eenmalige uitzondering voor 2.1.0.
+243 lokale tests geslaagd. De volledige schone Windows 11-matrix (24H2, 25H2, 26H2 x64), SmartScreen en Smart App Control zijn voor deze exacte bestanden niet bevestigd. Windows kan het starten blokkeren. [SHA-256 en bestandsgroottes](UPDATES.md) · [Broncommit](https://github.com/Platinum-Radio/LocalDeck/commit/aaf9cccd5d4f9634bc45450432026ad03e685abb).
 
 ## 2.1.0 — LocalDeck Trust · 27 december 2026
 

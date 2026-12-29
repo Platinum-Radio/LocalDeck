@@ -1,0 +1,22 @@
+{
+  "version": "2.2.0",
+  "distribution": "manual",
+  "sourceCommit": "aaf9cccd5d4f9634bc45450432026ad03e685abb",
+  "arch": "x64",
+  "authenticode": false,
+  "automaticUpdate": false,
+  "localTestsPassed": 243,
+  "cleanWindowsMatrixComplete": false,
+  "artifacts": {
+    "setup-x64": {
+      "file": "LocalDeck-2.2.0-Windows-Setup-x64.exe",
+      "bytes": 433806308,
+      "sha256": "a90703f8f83f5c5058bb37a05e3152291e5ff4fc78a60b529e6d116d6a560d8f"
+    },
+    "zip-x64": {
+      "file": "LocalDeck-2.2.0-Windows-x64.zip",
+      "bytes": 472364120,
+      "sha256": "b9bf6ac2fccbc6844a5357205eb5e47f432b173f9f30578ee558ced31ece3485"
+    }
+  }
+}

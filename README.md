@@ -19,16 +19,20 @@
 <p align="center">
   <img alt="Windows 11; Windows 10 compatibility" src="https://img.shields.io/badge/Windows-11%20%7C%2010%20compatibility-1677ff?style=flat-square&logo=windows11&logoColor=white">
   <img alt="PHP 8.2 through 8.6" src="https://img.shields.io/badge/PHP-8.2%E2%80%938.6-777bb4?style=flat-square&logo=php&logoColor=white">
-  <img alt="LocalDeck 2.1.0 Windows x64" src="https://img.shields.io/badge/source-2.1.0-1677ff?style=flat-square">
+  <img alt="LocalDeck 2.2.0 Windows x64" src="https://img.shields.io/badge/source-2.2.0-1677ff?style=flat-square">
   <img alt="Offline-first" src="https://img.shields.io/badge/runtime-offline--first-18bfe8?style=flat-square">
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-2ea44f?style=flat-square"></a>
 </p>
 
-LocalDeck brings a complete local web-development stack into one polished Windows desktop application. Start every service individually, manage projects and databases, create local domains with automatic HTTPS, inspect captured email, and choose whether the stack runs only with LocalDeck or as persistent Windows services.
+LocalDeck brings a complete local web-development stack into one Windows desktop application. Start services individually, manage projects and databases, create local domains with optional HTTPS, inspect captured email, and choose whether services run only with LocalDeck or persist as Windows services.
 
 The complete runtime is included. The standard setup requires no LocalDeck account, license key, online activation, or separate component downloads.
 
-## What's new in 2.0
+## What's new in 2.2.0
+
+Service buttons now show progress and ignore repeated clicks. A new workspace starts with HTTP; enable HTTPS under Websites when you need it. Databases stay in sync with MySQL and each database has a shortcut to phpMyAdmin. [Manual download notes, checksums and test coverage](UPDATES.md).
+
+## Workbench and projects
 
 Open the **Workbench** or press **Ctrl+K**. Edit a site in Website Studio, check its PHP code, preview different screen sizes and test changes in a separate environment. Database Studio lets you inspect relationships, compare schemas and edit supported InnoDB tables with a backup before changes.
 
@@ -40,7 +44,7 @@ Save encrypted `.localdeck` capsules or move a supported website to Trash. Trash
 
 | Local stack control | Project workflow | Safer daily development |
 | --- | --- | --- |
-| Start and stop Apache, PHP, MySQL, phpMyAdmin, Mailpit, and Redis separately | Create or import PHP, WordPress, Laravel, Symfony, and Drupal projects | Automatic trusted local HTTPS certificates per project |
+| Start and stop Apache, PHP, MySQL, phpMyAdmin, Mailpit, and Redis separately | Create or import PHP, WordPress, Laravel, Symfony, and Drupal projects | Optional local HTTPS certificates per project |
 | Change ports with validation and Port Autopilot | Use dedicated `.localhost` or `.test` domains and project-specific PHP versions | Restore points for files, databases, configuration, and captured mail |
 | Run in app mode or as real Windows services | Clone Git projects and create isolated branch environments | Local diagnostics, security checks, release gates, and safe repairs |
 | Open localhost, phpMyAdmin, Mail Management, and Web Management from the dashboard | Keep websites and project data together in a portable folder structure | No console windows during normal service operation |
@@ -81,7 +85,7 @@ Closing the main window can minimize LocalDeck to the Windows notification area,
 
 ## Quick start
 
-1. Open the [LocalDeck download page](https://localdeck.nl/downloads.php?lang=en) or the [official GitHub releases](https://github.com/Platinum-Radio/LocalDeck/releases/latest).
+1. Open the [LocalDeck download page](https://localdeck.nl/downloads.php?lang=en) or the [official GitHub releases](https://github.com/Platinum-Radio/LocalDeck/releases). Choose by version; GitHub Latest is reserved for the automatic update channel.
 2. Choose the **EXE installer** or the **ZIP extract-only package**.
 3. Start LocalDeck, select app mode or Windows service mode and complete the built-in offline runtime setup.
 4. Select **Start all** or start only the services your project needs.
@@ -92,7 +96,7 @@ The installed app uses `%APPDATA%\LocalDeck\runtime\www` by default. For the ZIP
 ## Highlights
 
 - Automatic `.localhost` and `.test` project domains
-- A dedicated locally trusted certificate for every new or imported project
+- Optional local certificates for new or imported projects
 - Complete project cleanup with a clear confirmation before files, databases, backups, domains, certificates, and LocalDeck metadata are removed
 - Port conflict detection, process ownership, safe changes, rollback, and Port Autopilot
 - Database creation, inspection, users, backups, snapshots, safe SQL, schema comparison, and anonymized test data
@@ -105,7 +109,7 @@ The installed app uses `%APPDATA%\LocalDeck\runtime\www` by default. For the ZIP
 
 ## Downloads
 
-The source version is **2.1.0**. See the [download page](https://localdeck.nl/downloads.php?lang=en) and [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) for available builds and their checksums. LocalDeck comes in two Windows x64 formats:
+The source version is **2.2.0**. The [manual Windows x64 build](UPDATES.md) is unsigned and is not an automatic update. Windows may block it. See [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) for published files. Choose one format:
 
 | Download | Use it when… |
 | --- | --- |
@@ -134,7 +138,7 @@ See [Privacy](PRIVACY.md) for the exact network behavior of the desktop applicat
 
 LocalDeck is open-source software under the [Apache License 2.0](LICENSE). Contributions are welcome under the rules in [CONTRIBUTING.md](CONTRIBUTING.md). Bundled runtimes retain their own licenses and are documented in [Third-party notices](THIRD-PARTY-NOTICES.md) and the machine-readable runtime source lock.
 
-[LocalDeck Trust](docs/TRUST.md) verifies release metadata with a pinned public key. Both the setup and ZIP are checked against the signed sizes and SHA-256 digests. This is **not Windows Authenticode**: Windows can warn or block execution. The signed-only preference stays in force. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Security policy](SECURITY.md).
+[LocalDeck Trust](docs/TRUST.md) verifies automatic update metadata with a pinned public key. This is **not Windows Authenticode**. Manual 2.2.0 downloads have checksums, not a signed release receipt. The signed-only update preference stays in force. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Security policy](SECURITY.md).
 
 ## Development
 

@@ -17,6 +17,9 @@ require __DIR__ . '/inc/header.php';
         <div>
             <span class="eyebrow"><i></i><?= e(t('LOCALDECK UPDATESYSTEEM', 'LOCALDECK UPDATE SYSTEM')) ?></span>
             <h1><?= e(t('Alle updates op één plek.', 'Every update in one place.')) ?></h1>
+            <?php if (version_compare($latestVersion,'2.2.0','<')): ?>
+                <p><a href="https://localdeck.nl/updates.php?lang=<?= e($language) ?>#manual-220"><?= e(t('LocalDeck 2.2.0: handmatige EXE en ZIP, wijzigingen en testresultaten','LocalDeck 2.2.0: manual EXE and ZIP, changes and test coverage')) ?> →</a></p>
+            <?php endif; ?>
             <p><?= e(t('LocalDeck toont beschikbare versies, veranderingen, veilige downloads en herstelmogelijkheden nu rechtstreeks in het programma. Deze pagina en de updatefeeds gebruiken dezelfde releasebron.', 'LocalDeck now shows available versions, changes, safe downloads, and recovery options directly inside the application. This page and the update feeds use the same release source.')) ?></p>
             <?php if (($latest['version']??'')==='2.1.0'): ?><p><?= e(function_exists('l3')?l3(...["214 automatische tests geslaagd op één ontwikkel-pc. Schone Windows 11-installaties, SmartScreen en Smart App Control zijn voor 2.1.0 niet geverifieerd. Geen Windows-uitgeverscertificaat.","214 automated tests passed on one development PC. Clean Windows 11 installs, SmartScreen and Smart App Control are unverified for 2.1.0. No Windows publisher certificate.","214 automatische Tests auf einem Entwicklungs-PC bestanden. Neuinstallationen von Windows 11, SmartScreen und Smart App Control sind für 2.1.0 nicht verifiziert. Kein Windows-Herausgeberzertifikat.","214 tests automatisés réussis sur un PC de développement. Installations propres de Windows 11, SmartScreen et Smart App Control non vérifiés pour 2.1.0. Pas de certificat d’éditeur Windows.","214 pruebas automáticas superadas en un PC de desarrollo. No se verificaron las instalaciones limpias de Windows 11, SmartScreen ni Smart App Control para 2.1.0. Sin certificado de editor de Windows."]):t('214 automatische tests geslaagd op één ontwikkel-pc. Schone Windows 11-installaties, SmartScreen en Smart App Control zijn voor 2.1.0 niet geverifieerd. Geen Windows-uitgeverscertificaat.','214 automated tests passed on one development PC. Clean Windows 11 installs, SmartScreen and Smart App Control are unverified for 2.1.0. No Windows publisher certificate.')) ?></p><?php endif; ?>
             <div class="updates-actions">
@@ -26,7 +29,7 @@ require __DIR__ . '/inc/header.php';
             </div>
         </div>
         <aside class="update-version-panel">
-            <span><?= e(t('NIEUWSTE BESCHIKBARE VERSIE', 'LATEST AVAILABLE VERSION')) ?></span>
+            <span><?= e(t('NIEUWSTE AUTOMATISCHE UPDATE', 'LATEST AUTOMATIC UPDATE')) ?></span>
             <strong><?= e($latestVersion) ?></strong>
             <i><?= e(strtoupper($latestChannel)) ?> · WINDOWS X64</i>
             <small><?= e(format_release_date($latest['releasedAt'] ?? null)) ?></small>

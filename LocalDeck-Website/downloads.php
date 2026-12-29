@@ -21,6 +21,9 @@ require __DIR__ . '/inc/header.php';
         <div>
             <span class="eyebrow"><i></i>LOCALDECK FOR WINDOWS</span>
             <h1><?= e(t('Download met zekerheid.', 'Download with confidence.')) ?></h1>
+            <?php if (version_compare($latest['version'],'2.2.0','<')): ?>
+                <p><a class="button secondary" href="https://localdeck.nl/downloads.php?lang=<?= e($language) ?>#manual-220"><?= e(t('2.2.0 · Handmatige downloads via GitHub','2.2.0 · Manual downloads via GitHub')) ?> →</a></p>
+            <?php endif; ?>
             <p><?= e(t('Kies uit precies twee bestanden: de EXE om LocalDeck te installeren of de ZIP om uit te pakken en direct te starten. De nieuwste versie staat altijd bovenaan en bij ieder bestand staat de SHA-256-hash.', 'Choose from exactly two files: the EXE to install LocalDeck or the ZIP to extract and run directly. The newest version is always shown first and every file includes its SHA-256 hash.')) ?></p>
         </div>
         <aside class="version-picker" aria-label="<?= e(t('Beschikbare LocalDeck-versies', 'Available LocalDeck versions')) ?>">

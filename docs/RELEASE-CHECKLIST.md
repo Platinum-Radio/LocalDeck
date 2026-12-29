@@ -1,6 +1,16 @@
 # LocalDeck Windows-releasechecklist
 
-## Verplicht vóór publieke uitgave
+## Handmatige downloads 2.2.0 voor Windows x64
+
+Deze eenmalige route geldt uitsluitend na expliciete beoordeling en samenvoeging van het [publicatiebeleid](../CODE_SIGNING_POLICY.md) en de [exacte bestanden](manual-220.json). De normale publicatiescripts en handtekeningcontroles blijven ongewijzigd.
+
+1. Controleer de groene GitHub-controles voor zowel de broncommit als de samengevoegde beleidswijziging. Vergelijk de resultaten van de 243 lokale tests met het interne verslag. Noteer dat de volledige schone Windows-matrix ontbreekt. Keur geen herbouw of vervangende bestanden goed.
+2. Controleer de afzonderlijke testkopie met `scripts/qa/Test-Manual220.ps1 -Directory <testkopie>`. Archiveer uitsluitend de ongewijzigde EXE, ZIP en SHA256SUMS.txt in een nieuwe definitieve map. Hercontroleer daar dezelfde drie bestanden. Deel geen privérapporten, testmappen of bouwgegevens.
+3. Maak een GitHub-concept voor v2.2.0 op de exacte **broncommit** in het record. Gebruik niet het label Latest. Controleer vóór publicatie alle drie geüploade bestanden op naam, bytegrootte en SHA-256. Beschrijf de handmatige installatie, de ontbrekende ondertekening en de beperkingen van de tests. Overschrijf geen bestaande tag of release.
+4. Controleer beide openbare assets, hun hashes en de versiegebonden links. Toon op LocalDeck.nl alleen de gecontroleerde GitHub-links in de afzonderlijke sectie voor handmatige downloads. Controleer na synchronisatie de startpagina, downloads en updates in vijf talen.
+5. Controleer dat de stabiele en bètafeeds, GitHub Latest en de bestaande terugzetmogelijkheden niet veranderd zijn. Publiceer geen updatebewijs of unsigned updatefeed. Bij een afwijking: stop en trek het betrokken handmatige aanbod terug.
+
+## Verplicht vóór een reguliere publieke uitgave
 
 1. Een officiële stabiele uitgave (behalve de hieronder beschreven uitzondering voor 2.0.1) moet een geldige Authenticode-handtekening hebben. Gebruik na toelating de vertrouwde GitHub/SignPath-route uit `CODE_SIGNING_POLICY.md`, of gebruik een eigen publiek vertrouwd RSA-codecertificaat via `CSC_LINK` en waar nodig `CSC_KEY_PASSWORD`.
 2. Test dezelfde definitieve NSIS-installer en uitpak-ZIP op schone Windows 11 24H2-, 25H2- en 26H2-installaties voor x64. Houd Windows op ARM64 (waaronder 26H1) en Windows 10 22H2 met ESU apart als compatibiliteitsproeven. Zie de [Windows-testmatrix](WINDOWS-TEST-MATRIX.md).
