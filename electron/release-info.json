@@ -1,29 +1,21 @@
 {
   "localOnly": false,
-  "previousVersion": "2.1.0",
+  "previousVersion": "2.2.0",
   "release": {
-    "version": "2.2.0",
+    "version": "2.2.1",
     "channel": "stable",
-    "title": "LocalDeck 2.2.0 · LocalDeck Trust 2.0",
-    "titleEn": "LocalDeck 2.2.0 · LocalDeck Trust 2.0",
-    "publishedAt": "2026-12-28T00:00:00+01:00",
-    "notes": "Controleer alle meegeleverde programmabestanden en herstel een beschadigde versie vanuit een gecontroleerd pakket.",
-    "notesEn": "Check all bundled application files and repair damaged versions from a verified package.",
+    "title": "LocalDeck 2.2.1 · Check voor updates",
+    "titleEn": "LocalDeck 2.2.1 · Check for updates",
+    "publishedAt": "2026-12-29T00:00:00+01:00",
+    "notes": "Controleer zelf of er een nieuwere versie is. Je kiest op LocalDeck.nl voor de EXE of ZIP.",
+    "notesEn": "Check for a newer version on demand. Choose the EXE or ZIP on LocalDeck.nl.",
     "changes": [
-      "Starten en stoppen toont direct de voortgang en voorkomt dubbele serviceopdrachten.",
-      "Lokale websites werken standaard via HTTP. Vertrouwd HTTPS is een aparte keuze onder Websites.",
-      "Het Updatecentrum controleert de installatie lokaal bij het starten.",
-      "Een ondertekende intrekkingslijst blokkeert onveilige downloads.",
-      "Herstel en terugzetten zijn gescheiden van gewone updates en vereisen bevestiging.",
-      "Het verificatiecentrum controleert je download lokaal in de browser."
+      "Eén knop voor de versiecontrole.",
+      "Geen automatische controle bij opstarten, downloads of installatie vanuit de app."
     ],
     "changesEn": [
-      "Service controls show progress and avoid duplicate start and stop requests.",
-      "Local websites use HTTP by default. Trusted HTTPS is an optional step under Websites.",
-      "The Update Center checks installed files locally on startup.",
-      "A signed revocation list blocks unsafe downloads.",
-      "Repair and rollback require confirmation and are separate from regular updates.",
-      "The verification center checks downloads locally in your browser."
+      "Check for updates with a single button.",
+      "No background checks, in-app downloads or installation."
     ]
   },
   "runtimeChanged": false,
@@ -32,15 +24,15 @@
     {
       "id": "localdeck",
       "name": "LocalDeck",
-      "currentVersion": "2.1.0",
-      "targetVersion": "2.2.0",
+      "currentVersion": "2.2.0",
+      "targetVersion": "2.2.1",
       "status": "updated"
     },
     {
       "id": "update-center",
       "name": "LocalDeck Update Center",
-      "currentVersion": "2.1.0",
-      "targetVersion": "2.2.0",
+      "currentVersion": "2.2.0",
+      "targetVersion": "2.2.1",
       "status": "updated"
     }
   ]

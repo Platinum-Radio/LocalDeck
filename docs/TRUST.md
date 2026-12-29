@@ -1,5 +1,11 @@
 # LocalDeck Trust · Windows x64
 
+## 2.2.1: version information only
+
+**Check for updates** reads `https://localdeck.nl/api/version.php` on demand. The response has just two fields, for example `{"schemaVersion":1,"version":"2.2.1"}`. The app compares the number locally. For a newer release the user can open [the official download page](https://localdeck.nl/downloads.php) in a browser. The app does not fetch or install an update package.
+
+This check is not release certification. Follow the [manual 2.2.1 checklist](RELEASE-CHECKLIST.md). The remaining sections document the older Trust channel, not the manual release procedure. Preserve the existing feeds and GitHub Latest for clients that rely on them.
+
 ## Trust 2.0 (desktop 2.2.0)
 
 The original pinned RSA key and v1 release envelope remain readable by 2.1.0.
@@ -19,7 +25,7 @@ for an independent reinstall after suspected compromise.
    adding `-Revoke 2.2.0` for an actual incident. Keep every prior signed file.
 2. Verify the signed JSON with `verifyPolicy` and install the new file atomically
    as `downloads/trust-policy.json` on the website, before publishing any 2.2+
-   build. No key is placed on the web host. Renew before 90 days. The website
+   Trust update. No key is placed on the web host. Renew before 90 days. The website
    monitor reports a failure seven days before expiration. Keep the policy in
    place during website migrations; use the same path on staging for tests.
 3. Online actions require a fresh, valid policy. The desktop client persists

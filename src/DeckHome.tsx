@@ -16,7 +16,7 @@ const Hub20=lazy(()=>import('./Hub20').then(m=>({default:m.Hub20})));
 export const tools=[
  ['editor','Website Studio','Website Studio',Code2],['time','Time Machine','Time Machine',History],['wordpress','WordPress','WordPress',Layers],
  ['php','PHP-test','PHP checks',Gauge],['servers','Extra servers','Extra servers',Server],['deploy','Uitrol voorbereiden','Prepare deployment',Rocket],
- ['release','Release Manager','Release Manager',FileCheck2],['maintenance','Updatebeheer','Update tools',Box],
+ ['release','Release Manager','Release Manager',FileCheck2],['maintenance','Offline pakketbeheer','Offline package manager',Box],
  ['capsules','Capsules','Capsules',Archive],['environments','Omgevingen','Environments',GitFork],['trash','Prullenbak','Trash',Trash2],
  ['monitor','Monitor','Monitor',Activity],['assistant','Doctor Pro','Doctor Pro',Sparkles],['catalog','Extensies','Extensions',Boxes]
 ] as const;

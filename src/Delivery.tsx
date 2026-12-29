@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import releaseInfo from '../electron/release-info.json';
-import {ArrowRight, Box, Database, Download, FileCheck2, FolderOpen, History, ListChecks, LockKeyhole, RefreshCw, ShieldCheck} from 'lucide-react';
+import {ArrowRight, Box, Database, Download, FileCheck2, FolderOpen, History, ListChecks, LockKeyhole, ShieldCheck} from 'lucide-react';
 
 type Plan={count:number;skipped:number;total:number;token:string;changes:{name:string;kind:string;bytes:number}[];untouched:string[];bytes:number;previous?:string;when?:string;rollback?:string;rollbackWhen?:string;
  folder:string;source:string;summary:string;checks:{ok:boolean;label:string}[];blocked:boolean;
@@ -24,7 +24,6 @@ export function Delivery({state,tool,projectId}:{state:AppState;tool:'deploy'|'r
     if(action==='database')notify(t('Lokale SQL-back-up gemaakt onder Databases. Niet opgenomen in websitebestanden.','Local SQL backup saved under Databases, separate from the site files.'));
    }else if(action==='inspect'){await window.localdeck.inspectComponentPack()}
    else if(action==='import'){await window.localdeck.importComponentPack()}
-   else if(action==='update'){await window.localdeck.checkUpdates(true)}
    else {setReport(await window.localdeck.studio('maintenance',{action}));if(action==='export')notify(t('Lokaal controleverslag opgeslagen.','Local report saved.'))}
   }catch(e){notify(String(e).replace(/^Error: Error invoking remote method '[^']+': (Error: )?/i,''))}
   finally{wait(false)}
@@ -70,11 +69,11 @@ export function Delivery({state,tool,projectId}:{state:AppState;tool:'deploy'|'r
  </section>;
  const release=tool==='release';
  return <section className="d13-card">
-  <div className="d13-title"><h2>{release?'Release Manager':t('Updatebeheer','Update tools')}</h2><span className="d13-tag">v{state.update.currentVersion}{releaseInfo.localOnly?' · PREVIEW':''}</span></div>
-  <p>{release?t('Controleer de programmabestanden, services en offline pakketten. Je kunt de resultaten opslaan in een lokaal verslag.','Verify the application files, services and offline packages. You can save the results in a local report.'):t('Controleer de app en de losse pakketten. Bekijk beschikbare versies en wijzigingen in het updatecentrum.','Verify the app and individual packages. See available versions and release notes in the Update Center.')}</p>
+  <div className="d13-title"><h2>{release?'Release Manager':t('Offline pakketbeheer','Offline package manager')}</h2><span className="d13-tag">v{state.update.currentVersion}{releaseInfo.localOnly?' · PREVIEW':''}</span></div>
+  <p>{release?t('Controleer de programmabestanden, services en offline pakketten. Je kunt de resultaten opslaan in een lokaal verslag.','Verify the application files, services and offline packages. You can save the results in a local report.'):t('Controleer de installatie en beheer lokale componentpakketten.','Verify the installation and manage local component packs.')}</p>
   <div className="d13-stat"><button className="primary" disabled={busy} onClick={()=>void run('check')}><ShieldCheck/>{t('Installatie controleren','Verify installation')}</button>
    <button className="ghost" disabled={busy} onClick={()=>void run('export')}><Download/>{t('Verslag exporteren','Export report')}</button>
-   {!release&&<><button className="ghost" disabled={busy} onClick={()=>void run('update')}><RefreshCw/>{t('Updates zoeken','Check for updates')}</button>
+   {!release&&<>
    <button className="ghost" disabled={busy} onClick={()=>void run('inspect')}><Box/>{t('Pakket inspecteren','Inspect pack')}</button>
    <button className="ghost" disabled={busy||!state.settings.trustedPackPublisher} onClick={()=>void run('import')}><FileCheck2/>{t('Ondertekend pakket importeren','Import signed pack')}</button></>}</div>
   {msg}

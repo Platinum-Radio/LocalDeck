@@ -28,4 +28,4 @@ Third-party code may not be copied into the repository unless its license is OSI
 
 ## Release artifacts
 
-Pull requests and ordinary development builds must not publish installers or ZIP distributions. Official artifacts come only from an approved release commit under the [publication policy](CODE_SIGNING_POLICY.md). The separate manual-only 2.2.0 procedure applies solely to the reviewed pair, never to an automatic update.
+Pull requests and ordinary development builds must not publish installers or ZIP distributions. Official artifacts come only from an approved release commit under the [publication policy](CODE_SIGNING_POLICY.md). The 2.2.0 and 2.2.1 manual procedures are version-specific. Neither authorizes automatic updates or approval of different files.

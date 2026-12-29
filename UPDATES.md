@@ -2,6 +2,14 @@
 
 This page highlights the most important user-facing changes. For the complete technical history, see the [changelog](CHANGELOG.md).
 
+## 2.2.1 — Check for updates when you choose
+
+- Select **Check for updates** to compare your installed version with the number on LocalDeck.nl. LocalDeck does not check at startup or in the background.
+- If a newer version is available, choose whether to open the [official download page](https://localdeck.nl/downloads.php) in your browser. The app never downloads or installs a LocalDeck update.
+- The version check does not certify the files. Use the SHA-256 checksums for the version you select. Windows may block unsigned files.
+
+Look for **v2.2.1** in [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases), not the Latest label used by older clients. Back up your sites and databases, stop services and quit LocalDeck from the notification area. Run the EXE installer or extract the ZIP into a new writable folder.
+
 ## 2.2.0 — Manual Windows x64 downloads
 
 Look for **v2.2.0** in [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) or on the [download page](https://localdeck.nl/downloads.php?lang=en#manual-220). Only use published files. Choose the EXE installer or extract the ZIP into a new writable folder. Back up your sites and databases first. Do not extract over an existing workspace.

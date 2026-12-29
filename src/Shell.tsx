@@ -10,7 +10,7 @@ import {
 import type {LucideIcon} from 'lucide-react';
 import {
   ControlDashboard, ControlDatabases, ControlLogs, ControlMail, ControlProjects, ControlRuntime,
-  ControlServices, FirstRunPopup, UpdatePopup, type ActionFeedback, type StateAction,
+  ControlServices, FirstRunPopup, type ActionFeedback, type StateAction,
 } from './ControlCenter';
 import {CatalogPage, DatabaseWorkbench, MailSettings, ProjectProfiles, RuntimeExtras, SecurityPage, SnapshotsPage, TasksPage} from './AdvancedCenter';
 import {InspectorPage, StudioPage} from './ProjectStudio';
@@ -18,7 +18,8 @@ import {DatabaseUsersPanel, MailRetentionPanel, OperationsCenter} from './Operat
 import {ActionCenterPage, ApiStudioPage, AutomationPage, QualityLabPage} from './EngineeringCenter';
 import {DebugInbox, LocalDeckFix, ProjectWorkspace, type EasePage} from './EaseCenter';
 import {SettingsCenter} from './SettingsCenter';
-import {UpdateCenter} from './UpdateCenter';
+import {UpdateCenter, OfflineOverview} from './UpdateCenter';
+import {TrustCenter} from './TrustCenter';
 import {DeckHome, StudioHub, tools, type DeckTool, useDeckTheme} from './DeckHome';
 import {DatabaseStudio} from './DatabaseStudio';
 import {Websites} from './Websites';
@@ -70,13 +71,13 @@ const subtitles: Record<Page, string> = {
   tasks: 'Composer-, Node-, test- en eigen projectopdrachten.',
   mail: 'Lokale testadressen, Mailbeheer Pro en configureerbare SMTP-routes.',
   doctor: 'Eén controle- en herstelplek voor LocalDeck en al je projecten.',
-  updates: 'Beschikbare versies, wijzigingen, controle, download en herstel.',
-  security: 'Lokale controles, automatisch herstel en updatevertrouwen.',
+  updates: 'Controleer of er een nieuwere versie van LocalDeck is.',
+  security: 'Lokale beveiligingscontroles en herstel.',
   catalog: 'Templates, adapters, migratie en overdraagbare profielen.',
   runtime: 'Ingebouwde offline runtime, PHP-versies, extensies en herstel.',
   inspector: 'Requests, PHP, SQL, taken, webhooks en logs in één inbox.',
   logs: 'Doorzoek gebeurtenissen en gecombineerde servicelogs.',
-  settings: 'Gedrag, domeinen, updates, back-ups, privacy en webbeheer.',
+  settings: 'Gedrag, domeinen, back-ups, privacy en webbeheer.',
 };
 
 function badgeFor(id: Page, state: AppState) {
@@ -214,10 +215,12 @@ export default function Shell() {
         {page === 'tasks' ? <TasksPage state={state} action={action} /> : null}
         {page === 'mail' ? <><ControlMail state={state} action={action} /><MailSettings state={state} action={action} /><MailRetentionPanel state={state} action={action} /></> : null}
         {page === 'doctor' ? <><div className="ld13"><div className="d13-stat"><button className="primary" onClick={()=>showTool('assistant',selected)}><Sparkles/>Doctor Pro</button><button className="ghost" onClick={()=>showTool('monitor',selected)}><Activity/>Monitor</button></div></div><LocalDeckFix state={state} action={action} />{interfaceMode === 'advanced' ? <details className="advancedDrawer"><summary><Settings />Technische diagnose en overdracht<ChevronRight /></summary><OperationsCenter state={state} action={action} /></details> : null}</> : null}
-        {page === 'updates' ? <><div className="ld13"><div className="d13-stat"><button className="ghost" onClick={()=>showTool('maintenance',selected)}><PackageOpen/>{state.settings.language==='en'?'Offline package manager':'Offline pakketbeheer'}</button><button className="ghost" onClick={()=>showTool('catalog',selected)}><Zap/>{state.settings.language==='en'?'Extensions':'Extensies'}</button></div></div><UpdateCenter state={state} action={action} /></> : null}
+        {page === 'updates' ? <UpdateCenter state={state} action={action} /> : null}
         {page === 'security' ? <SecurityPage state={state} action={action} /> : null}
         {page === 'catalog' ? <CatalogPage state={state} action={action} /> : null}
-        {page === 'runtime' ? <><ControlRuntime state={state} action={action} /><RuntimeExtras state={state} action={action} /></> : null}
+        {page === 'runtime' ? <><ControlRuntime state={state} action={action} /><RuntimeExtras state={state} action={action} />
+          <div className="offlineChecks"><TrustCenter settings={state.settings} /><OfflineOverview state={state} action={action} /></div>
+        </> : null}
         {page === 'inspector' ? <><DebugInbox state={state} action={action} />{interfaceMode === 'advanced' ? <details className="advancedDrawer"><summary><Activity />Technische inspector en resources<ChevronRight /></summary><InspectorPage state={state} action={action} /></details> : null}</> : null}
         {page === 'logs' ? <ControlLogs state={state} action={action} /> : null}
         {page === 'settings' ? <SettingsCenter state={state} action={action} /> : null}
@@ -225,7 +228,7 @@ export default function Shell() {
       {removing&&<ProjectRemovalDialog key={removing.id} project={removing} state={state} action={action} close={()=>remove(null)}/>}
       {projectModal ? <ProjectPopup initial={connectKind} state={state} action={action} close={() => {setProjectModal(false);setConnectKind(undefined)}} /> : null}
       {palette ? <CommandPalette tool={key=>showTool(key,selected)} state={state} navigate={next => {navigate(next); setPalette(false);}} action={action} openProject={() => {setProjectModal(true); setPalette(false);}} close={() => setPalette(false)} /> : null}
-      <UpdatePopup update={state.update} settings={state.settings} action={action} /><FirstRunPopup state={state} action={action} connect={pendingConnect} />
+      <FirstRunPopup state={state} action={action} connect={pendingConnect} />
       {notice ? <div className={`actionToast ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'} aria-live="polite"><div className="actionToastIcon"><NoticeIcon /></div><div><b>{notice.title}</b><p>{notice.message}</p></div><button aria-label="Melding sluiten" onClick={() => setNotice(null)}><X /></button><span className="actionToastTimer" /></div> : null}
     </div>
   );

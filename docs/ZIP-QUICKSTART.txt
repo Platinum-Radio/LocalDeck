@@ -1,4 +1,4 @@
-LocalDeck 2.2.0 - Windows x64 - ZIP
+LocalDeck 2.2.1 - Windows x64 - ZIP
 
 Nederlands
 1. Pak de hele ZIP uit in een nieuwe, beschrijfbare map. Start LocalDeck.exe
@@ -9,6 +9,10 @@ Nederlands
    Maak en bewerk je projecten in de map websites. Ctrl+K opent de zoekfunctie.
 4. HTTP werkt zonder certificaat. Kies alleen voor vertrouwd lokaal HTTPS
    de optie Websites > Lokaal HTTPS. Windows kan om toestemming vragen.
+5. Klik zelf op Check voor updates om het versienummer te vergelijken.
+   Bij een nieuwere versie kun je https://localdeck.nl/downloads.php openen.
+   De app controleert niet automatisch en haalt geen updatebestanden op.
+   Download zelf via de browser en controleer de SHA-256 van het bestand.
 
 Bewaar localdeck-folder.json naast LocalDeck.exe: zo herkent de app de mapversie.
 Bij een upgrade: maak een back-up van je websites en databases, stop alle
@@ -26,6 +30,10 @@ English
    Create and edit projects in the websites folder. Press Ctrl+K to search.
 4. HTTP works without certificates. For trusted local HTTPS only, choose
    Websites > Local HTTPS. Windows may ask for permission.
+5. Select Check for updates to compare version numbers. For a newer release
+   you can open https://localdeck.nl/downloads.php in your browser.
+   The app never checks automatically or downloads an update package.
+   Download the file yourself and compare its SHA-256 checksum.
 
 Keep localdeck-folder.json next to LocalDeck.exe to enable folder mode.
 When upgrading, back up sites and databases, stop all services and quit

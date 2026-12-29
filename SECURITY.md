@@ -10,7 +10,8 @@ Official releases must pass the following controls:
 
 - every runtime component has an exact version, size, and SHA-256 value in `offline-runtime.json`;
 - the release workflow validates Windows artifacts against the configured publisher policy;
-- the update client checks HTTPS, SHA-256, and—when enabled—the Authenticode publisher;
+- LocalDeck 2.2.1 compares a version number over HTTPS only on request. This does not certify the release. Users download files in their browser and can compare SHA-256 digests. The manual packages are unsigned and Windows may block them;
+- earlier clients retain their existing update verification policies and feeds;
 - support bundles exclude websites, databases, passwords, private keys, and certificate keys.
 - release inputs are pinned by version, byte length, SHA-256, upstream source, and license;
 - official signed releases must follow [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).

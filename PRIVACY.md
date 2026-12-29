@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 2 December 2026
+Applies to LocalDeck 2.2.1
 
 LocalDeck is an offline-first development tool. It requires no LocalDeck account, license key, online activation, advertising identifier, or telemetry service. **Telemetry is not implemented** in the current release, even though a disabled interface setting is reserved for possible future functionality.
 
@@ -20,9 +20,8 @@ These items stay in the selected LocalDeck data and project directories. Workspa
 
 LocalDeck makes network requests only for documented functionality that is enabled or invoked by the user:
 
-- **Update check:** disabled by default and available as an opt-in setting. When enabled, LocalDeck requests the configured HTTPS JSON update feed. The request does not contain a LocalDeck account, installation identifier, project information, or telemetry payload. As with any web request, the hosting provider can receive ordinary connection data such as the public IP address and request headers. A manual check is also available.
-- **Official GitHub update source:** from version 1.2.1, a check using an official LocalDeck feed can query GitHub's public release API if that feed is unreachable. Folder installations can also query the matching GitHub tag for the ZIP hash and download link. Custom update feeds do not trigger this fallback. No account, project information or installation identifier is sent to GitHub. GitHub receives ordinary connection data such as the IP address and HTTP headers.
-- **Update download:** starts only after user action and verifies the published SHA-256 value. Files provided by GitHub are delivered by GitHub's release download infrastructure. Signed update enforcement can additionally verify Authenticode.
+- **Version check:** only pressing **Check for updates** requests `https://localdeck.nl/api/version.php`. The response contains only `schemaVersion` (1) and `version`. The app compares versions locally. No account, installation identifier, project information or telemetry payload is needed. The hosting provider can receive ordinary connection data such as the public IP address and request headers. The check does not run automatically or fall back to GitHub.
+- **Getting a newer version:** opening [the official download page](https://localdeck.nl/downloads.php) is a separate choice. Your browser, not the app, visits the site and handles any download you select. GitHub receives ordinary connection data when you follow a GitHub download link. Earlier clients can still use their original update feeds and GitHub fallback.
 - **Git and package tools:** Git clone, Composer, npm, framework installers, and online templates contact the URL or registry chosen by the user and are governed by those services' privacy policies.
 - **External developer tools:** optional downloads for tools such as Git, Node.js, or an editor occur only after user action.
 - **SMTP relay:** LocalDeck sends mail outside the local Mailpit inbox only when the user configures and invokes an external SMTP server.
@@ -35,7 +34,7 @@ Local Web Management, Mail Management, phpMyAdmin, project domains, webhook capt
 
 The website uses no advertising, analytics, or tracking cookies. Its functional language cookie stores only the selected language.
 
-When an official download button is used, the website increments an aggregate counter for the version and edition. It does not store an IP address, browser profile, or unique user identifier in the download counter. Normal web-server access logs may still contain standard connection data according to the hosting provider's configuration and retention policy.
+Downloads through the site's own download route increment an aggregate counter for the version and edition. The counter does not store an IP address, browser profile or unique user identifier. GitHub counts direct GitHub downloads separately. Normal web-server access logs may still contain standard connection data according to the hosting provider's configuration and retention policy.
 
 Support submissions contain the category, title, message, and optional name and email address entered by the sender. They are emailed to the LocalDeck administration inbox. A local delivery copy is retained for no more than 180 days and is pruned by the website. The application never submits a support bundle automatically.
 
