@@ -67,9 +67,7 @@ let previewState:AppState={
  logs:[{id:'log-1',at:now,level:'success',source:'Runtime',message:'Apache, PHP en MySQL zijn gestart.'},{id:'log-2',at:now,level:'info',source:'Project',message:'webshop.test gebruikt PHP 8.4.'}]
 };
 
-previewState.update={...previewState.update,currentVersion:'1.2.0',latestVersion:'1.2.0',components:[],history:[{version:'1.2.0',title:'LocalDeck 1.2.0',titleEn:'LocalDeck 1.2.0',notes:'Moderne app-shell, componentbewuste updates en extra beveiligingscontroles.',notesEn:'Modern app shell, component-aware updates, and additional security checks.',changes:['Electron 45, React 19, Vite 8 en TypeScript 7','Update-inzicht per onderdeel','Automatische audit en CodeQL'],changesEn:['Electron 45, React 19, Vite 8, and TypeScript 7','Component-level update insight','Automated audit and CodeQL'],publishedAt:now,channel:'stable'},...previewState.update.history]};
-
-previewState.update={...previewState.update,currentVersion:releaseInfo.release.version,latestVersion:releaseInfo.release.version,history:[{...releaseInfo.release,channel:'stable'},...previewState.update.history]};
+previewState.update={status:'idle',currentVersion:releaseInfo.release.version,history:[]};
 const listeners=new Set<(state:AppState)=>void>();
 const publish=()=>{previewState={...previewState};listeners.forEach(listener=>listener(previewState));return previewState};
 const frameworkActions:FrameworkAction[]=[
@@ -84,6 +82,11 @@ export function installBrowserPreview(){
   if(property==='onStateChanged')return(listener:(state:AppState)=>void)=>{listeners.add(listener);return()=>listeners.delete(listener)};
   if(property==='chooseDirectory')return async()=>'C:\\Projects';
   if(property==='openWebsite')return async()=>{window.open('https://localdeck.nl/','_blank','noopener,noreferrer');return previewState};
+  if(property==='checkUpdates')return async()=>{
+   previewState.update={...previewState.update,status:'current',latestVersion:previewState.update.currentVersion,checkedAt:new Date().toISOString()};
+   return publish();
+  };
+  if(property==='trustCenter')return async()=>({checked:0,issues:[]});
   if(property==='getFrameworkActions')return async()=>frameworkActions;
   if(property==='getDatabaseTables')return async()=>[{name:'products',rows:124,engine:'InnoDB',size:'96 KB',collation:'utf8mb4_unicode_ci'},{name:'users',rows:18,engine:'InnoDB',size:'64 KB',collation:'utf8mb4_unicode_ci'}];
   if(property==='queryDatabase')return async()=>({columns:['id','name','status'],rows:[{id:'1',name:'Demo product',status:'active'}],durationMs:4,limited:true});

@@ -1,5 +1,16 @@
 # Windows-testmatrix
 
+### Handmatige uitgave 2.2.1
+
+Gebruik de [handmatige checklist](RELEASE-CHECKLIST.md). Onderstaande punten zijn testinstructies, geen geslaagde resultaten. Leg per exacte EXE en ZIP vast welke Windows-omgevingen werkelijk zijn getest. Markeer ontbrekend bewijs als niet getest en vermeld de beperkingen bij de beoordeling. Voor 2.2.1 gelden bij punten 9 en 10 van de algemene checklist deze controles:
+
+- Controleer de SHA-256 van beide downloads, de 14 runtimepakketten en de status `NotSigned` van de installer en LocalDeck.exe. Noteer waarschuwingen of blokkades; schakel geen Windows-beveiliging uit.
+- Controleer zonder op de knop te drukken dat bij opstarten, op de achtergrond en na een upgrade met oude voorkeuren geen updatecheck start.
+- Test **Check voor updates** met een gelijke, oudere en nieuwere versie en met een onbereikbaar endpoint of ongeldige JSON. Verwacht alleen een vergelijking met het nummer van `https://localdeck.nl/api/version.php`. Een fout is geen bewijs dat de installatie actueel is.
+- Controleer dat alleen een afzonderlijke gebruikersactie bij een nieuwere versie de officiële pagina `https://localdeck.nl/downloads.php` in de browser opent. De app mag geen pakket ophalen, uitvoeren of installeren. Controleer dat geen URL uit de versierespons wordt geopend.
+
+### Eerdere vrijgaven en reguliere matrix
+
 **Handmatige downloads 2.2.0:** de [afzonderlijke publicatieregel](../CODE_SIGNING_POLICY.md) staat uitsluitend voor [deze twee bestanden](manual-220.json) een handmatige uitgave met de beschikbare lokale testresultaten toe na expliciete beoordeling. De volledige matrix is niet uitgevoerd. Dit is geen vrijstelling voor automatische updates of voor andere bestanden.
 
 Een reguliere LocalDeck-versie mag pas worden vrijgegeven nadat alle verplichte rijen op een schone x64-installatie zijn uitgevoerd. De testresultaten horen bij het releasearchief en vermelden exact dezelfde EXE- en ZIP-hashes als de uiteindelijke downloads.

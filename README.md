@@ -19,7 +19,7 @@
 <p align="center">
   <img alt="Windows 11; Windows 10 compatibility" src="https://img.shields.io/badge/Windows-11%20%7C%2010%20compatibility-1677ff?style=flat-square&logo=windows11&logoColor=white">
   <img alt="PHP 8.2 through 8.6" src="https://img.shields.io/badge/PHP-8.2%E2%80%938.6-777bb4?style=flat-square&logo=php&logoColor=white">
-  <img alt="LocalDeck 2.2.0 Windows x64" src="https://img.shields.io/badge/source-2.2.0-1677ff?style=flat-square">
+  <img alt="LocalDeck 2.2.1 Windows x64" src="https://img.shields.io/badge/source-2.2.1-1677ff?style=flat-square">
   <img alt="Offline-first" src="https://img.shields.io/badge/runtime-offline--first-18bfe8?style=flat-square">
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-2ea44f?style=flat-square"></a>
 </p>
@@ -28,7 +28,13 @@ LocalDeck brings a complete local web-development stack into one Windows desktop
 
 The complete runtime is included. The standard setup requires no LocalDeck account, license key, online activation, or separate component downloads.
 
-## What's new in 2.2.0
+## What's new in 2.2.1
+
+Select **Check for updates** when you want to compare versions. LocalDeck reads only the version number from the [official version endpoint](https://localdeck.nl/api/version.php). If a newer version is available, you can open the [download page](https://localdeck.nl/downloads.php) in your browser and choose the EXE or ZIP yourself.
+
+There are no automatic checks. The app does not download or install updates. A version match is not a security check. See the [release notes](UPDATES.md).
+
+## Changes in 2.2.0
 
 Service buttons now show progress and ignore repeated clicks. A new workspace starts with HTTP; enable HTTPS under Websites when you need it. Databases stay in sync with MySQL and each database has a shortcut to phpMyAdmin. [Manual download notes, checksums and test coverage](UPDATES.md).
 
@@ -60,7 +66,7 @@ Save encrypted `.localdeck` capsules or move a supported website to Trash. Trash
 | Mailpit + LocalDeck Mail Management | SMTP capture, virtual test inboxes, search, source view, and retention controls |
 | Redis | Local cache, sessions, queues, and worker workflows |
 | Composer | PHP dependency management and project tasks |
-| mkcert, WinSW, and supporting runtimes | Automatic local certificates and optional Windows service mode |
+| mkcert, WinSW, and supporting runtimes | Optional local certificates and Windows service mode |
 
 Optional integrations are separate from the bundled stack. Nginx, Caddy, Node.js and Python require compatible local executables. PostgreSQL and MariaDB connections need a running server and a compatible client. Docker inventory requires Docker Desktop. Optional local advice requires Ollama for Windows and a local model. The regular diagnostics work without AI.
 
@@ -104,12 +110,12 @@ The installed app uses `%APPDATA%\LocalDeck\runtime\www` by default. For the ZIP
 - One-click project templates and XAMPP, WampServer, and Laragon migration tools
 - Project capsules, start profiles, task runners, queue workers, Xdebug tools, API testing, and webhook capture
 - English and Dutch interfaces across the desktop app, Web Management, Mail Management, and local start pages
-- Update notifications with SHA-256 verification and atomic rollback support
+- On-demand version comparison with a link to the official download page
 - Offline runtime installation with no hidden CMD or PowerShell windows during normal use
 
 ## Downloads
 
-The source version is **2.2.0**. The [manual Windows x64 build](UPDATES.md) is unsigned and is not an automatic update. Windows may block it. See [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) for published files. Choose one format:
+The source version is **2.2.1**. The [manual Windows x64 build](UPDATES.md) is unsigned and is not an automatic update. Windows may block it. See [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) for published files. Choose one format:
 
 | Download | Use it when… |
 | --- | --- |
@@ -118,7 +124,7 @@ The source version is **2.2.0**. The [manual Windows x64 build](UPDATES.md) is u
 
 Both formats include the offline runtime. Compare your download's SHA-256 hash with the matching value on the download page. Before upgrading, back up websites and databases, stop services and quit LocalDeck from the notification area. Do not extract the ZIP over an existing workspace or preview.
 
-The newest release is shown first. Older versions remain available from the [release archive](https://localdeck.nl/downloads.php?lang=en) or [GitHub](https://github.com/Platinum-Radio/LocalDeck/releases).
+Choose a published release by version number. GitHub Latest can refer to an older version because earlier clients use it as their update source. Older versions remain available from the [release archive](https://localdeck.nl/downloads.php?lang=en) or [GitHub](https://github.com/Platinum-Radio/LocalDeck/releases).
 
 For a concise, human-readable overview of every notable change, see [Latest updates](UPDATES.md).
 
@@ -130,7 +136,7 @@ For a concise, human-readable overview of every notable change, see [Latest upda
 
 ## Privacy and connectivity
 
-LocalDeck is designed for local development. Projects, databases, captured email, logs, certificates, and diagnostics remain on the computer. No LocalDeck account or activation is required. Internet access is limited to documented features, including the configurable automatic update check and user-triggered Git, Composer, tool download, SMTP, or online template actions.
+LocalDeck is designed for local development. Projects, databases, captured email, logs, certificates, and diagnostics remain on the computer. No LocalDeck account or activation is required. Internet access is limited to documented features, including the manual version check and user-triggered Git, Composer, tool download, SMTP, or online template actions.
 
 See [Privacy](PRIVACY.md) for the exact network behavior of the desktop application and website.
 
@@ -138,7 +144,7 @@ See [Privacy](PRIVACY.md) for the exact network behavior of the desktop applicat
 
 LocalDeck is open-source software under the [Apache License 2.0](LICENSE). Contributions are welcome under the rules in [CONTRIBUTING.md](CONTRIBUTING.md). Bundled runtimes retain their own licenses and are documented in [Third-party notices](THIRD-PARTY-NOTICES.md) and the machine-readable runtime source lock.
 
-[LocalDeck Trust](docs/TRUST.md) verifies automatic update metadata with a pinned public key. This is **not Windows Authenticode**. Manual 2.2.0 downloads have checksums, not a signed release receipt. The signed-only update preference stays in force. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Security policy](SECURITY.md).
+The 2.2.1 version check does not verify a package or certify a publisher. Manual downloads include SHA-256 checksums, not an Authenticode signature or a signed release receipt. Earlier clients keep their existing [LocalDeck Trust](docs/TRUST.md) update channel. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Security policy](SECURITY.md).
 
 ## Development
 
@@ -167,4 +173,4 @@ The large redistributable runtime bundles are included in the official LocalDeck
 - [Privacy](PRIVACY.md), [security](SECURITY.md), and [support policy](SUPPORT.md)
 - [License](LICENSE), [contributing](CONTRIBUTING.md), and [code signing policy](CODE_SIGNING_POLICY.md)
 
-LocalDeck is built for developers who want the convenience of an all-in-one local stack without giving up modern project isolation, automatic HTTPS, recoverability, and transparent service control.
+LocalDeck is built for developers who want the convenience of an all-in-one local stack without giving up modern project isolation, optional HTTPS, recoverability, and transparent service control.

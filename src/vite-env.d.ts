@@ -54,8 +54,8 @@ declare global{
   importApiWorkspace():Promise<AppState>;saveApiWorkspace(workspace:{id?:string;name:string;baseUrl:string;projectId?:string}):Promise<AppState>;deleteApiWorkspace(id:string):Promise<AppState>;runApiRequest(workspaceId:string,endpointId:string,body:string):Promise<AppState>;generateApiFixture(workspaceId:string,endpointId:string):Promise<string>;createWebhookEndpoint(name:string):Promise<AppState>;deleteWebhookEndpoint(id:string):Promise<AppState>;replayWebhook(eventId:string,targetUrl:string):Promise<AppState>;saveReplayCapture(capture:Omit<import('../electron/types').ReplayCapture,'id'|'createdAt'>):Promise<AppState>;runReplayCapture(id:string):Promise<AppState>;deleteReplayCapture(id:string):Promise<AppState>;
   startShare(projectId:string,durationMinutes:number):Promise<AppState>;stopShare(id:string):Promise<AppState>;copyShare(id:string):Promise<AppState>;copyMcpConfig():Promise<AppState>;copyCliCommand():Promise<AppState>;
   saveSecret(key:string,value:string,projectId?:string):Promise<AppState>;deleteSecret(id:string):Promise<AppState>;detectDevDrive():Promise<AppState>;
-  trustCenter(action:'scan'|'status'|'verify'|'repair'|'rollback'|'website'):Promise<import('../electron/trust-scan').Scan & {store:boolean;approved:boolean;revoked?:boolean;policyUntil?:number;previous:string;installed:boolean}>;
-  checkUpdates(manual?:boolean):Promise<AppState>;downloadUpdate():Promise<AppState>;rollbackUpdate():Promise<AppState>;dismissUpdate():Promise<AppState>;onStateChanged(callback:(state:AppState)=>void):()=>void;
+  trustCenter(action:'scan'|'status'):Promise<import('../electron/trust-scan').Scan & {store:boolean;approved:boolean;revoked?:boolean;policyUntil?:number;previous:string;installed:boolean}>;
+  checkUpdates(manual?:boolean):Promise<AppState>;onStateChanged(callback:(state:AppState)=>void):()=>void;
  }}
 }
 

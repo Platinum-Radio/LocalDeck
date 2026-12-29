@@ -1,5 +1,16 @@
 # LocalDeck Windows-releasechecklist
 
+## Handmatige downloads 2.2.1 voor Windows x64
+
+Deze route levert uitsluitend bestanden voor handmatige installatie. De versiecheck is geen updatecertificering. Volg het [publicatiebeleid](../CODE_SIGNING_POLICY.md) en leg de resultaten per bestand vast in de [Windows-testmatrix](WINDOWS-TEST-MATRIX.md).
+
+1. Gebruik de beoordeelde broncommit met geslaagde GitHub-controles en een schone werkmap. Valideer de bron, alle 14 offline pakketten en de gebundelde services. Leg de uitgevoerde tests en resterende beperkingen vast. Neem nooit de uitslagen of goedkeuring van 2.2.0 over.
+2. Controleer de afzonderlijke testkopie met `scripts/qa/Test-Manual221.ps1 -Directory <staging> -SourceCommit <40-hex-commit>`. Laat de beheerder die exacte EXE en ZIP, de SHA-256-waarden, bytegroottes en testresultaten beoordelen. Gebruik na goedkeuring een nieuwe definitieve map, controleer de kopie opnieuw en deel geen bouwgegevens of testmappen.
+3. Maak op GitHub een concept voor **v2.2.1** op de beoordeelde broncommit, **niet** als Latest. Voeg alleen `LocalDeck-2.2.1-Windows-Setup-x64.exe`, `LocalDeck-2.2.1-Windows-x64.zip` en `SHA256SUMS.txt` toe. Vergelijk bij alle drie de naam, lengte en SHA-256 met de gecontroleerde lokale bestanden. Meld dat de programma’s niet zijn ondertekend, dat Windows ze kan blokkeren en welke tests nog ontbreken. Publiceer nooit over een bestaande tag heen.
+4. Controleer de gepubliceerde GitHub-release en beide openbare downloadlinks. Toon de handmatige uitgave pas op LocalDeck.nl als de gecontroleerde bestanden overeenkomen. Controleer startpagina, downloads en updates in vijf talen. Laat het actuele versienummer naar een daadwerkelijk verkrijgbare versie verwijzen.
+5. Controleer `https://localdeck.nl/api/version.php`: uitsluitend `schemaVersion` (getal 1) en `version` (versietekst), bijvoorbeeld `{"schemaVersion":1,"version":"2.2.1"}`. Geen pakketlinks of installatieopdrachten. Test de knop en de afzonderlijke keuze om de officiële downloadpagina te openen. Controleer dat GitHub Latest, stabiele en bètafeeds en de ondertekende updategegevens voor oudere clients ongewijzigd zijn.
+6. Bij een afwijking: stop de publicatie, verberg het foutieve aanbod en controleer opnieuw welke versie werkelijk beschikbaar is. Laat een gewijzigde bestandsset opnieuw beoordelen.
+
 ## Handmatige downloads 2.2.0 voor Windows x64
 
 Deze eenmalige route geldt uitsluitend na expliciete beoordeling en samenvoeging van het [publicatiebeleid](../CODE_SIGNING_POLICY.md) en de [exacte bestanden](manual-220.json). De normale publicatiescripts en handtekeningcontroles blijven ongewijzigd.

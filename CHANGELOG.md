@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.1 — Zelf controleren op updates
+
+- Klik op **Check voor updates** om het geïnstalleerde versienummer te vergelijken met dat op LocalDeck.nl. De app controleert niet bij het opstarten of op de achtergrond.
+- Is er een nieuwere versie? Dan kun je zelf de [officiële downloadpagina](https://localdeck.nl/downloads.php) openen in je browser. LocalDeck downloadt of installeert zelf geen updates.
+- De versiecheck geeft geen oordeel over een bestand of uitgever. Controleer de SHA-256 van de gekozen versie. Windows kan niet-ondertekende bestanden blokkeren.
+
+Kies **v2.2.1** op [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases), niet het label Latest dat oudere clients gebruiken. Maak eerst een back-up van websites en databases, stop de services en sluit LocalDeck af via het systeemvak. Start de EXE of pak de ZIP uit in een nieuwe, beschrijfbare map.
+
 ## 2.2.0 — Handmatige downloads voor Windows x64
 
 Zoek **v2.2.0** bij [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) of op de [downloadpagina](https://localdeck.nl/downloads.php?lang=nl#manual-220). Kies de EXE voor installatie of pak de ZIP uit in een nieuwe map. Maak eerst een back-up van je websites en databases.

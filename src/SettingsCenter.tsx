@@ -7,8 +7,6 @@ import {
   HardDrive,
   Languages,
   Network,
-  RefreshCw,
-  RotateCcw,
   Save,
   Server,
   Settings,
@@ -18,7 +16,7 @@ import type {LucideIcon} from 'lucide-react';
 import type {StateAction} from './ControlCenter';
 import {InterfaceModeCard} from './EaseCenter';
 
-type SettingsTab = 'general' | 'network' | 'updates' | 'privacy';
+type SettingsTab = 'general' | 'network' | 'backups' | 'privacy';
 
 interface SettingsTabDefinition {
   id: SettingsTab;
@@ -30,7 +28,7 @@ interface SettingsTabDefinition {
 const settingsTabs: SettingsTabDefinition[] = [
   {id: 'general', label: 'Algemeen', description: 'Taal en programmagedrag', icon: Settings},
   {id: 'network', label: 'Netwerk & domeinen', description: 'Lokale toegang en integraties', icon: Network},
-  {id: 'updates', label: 'Updates & back-ups', description: 'Versies, herstel en vertrouwen', icon: RefreshCw},
+  {id: 'backups', label: 'Back-ups & pakketten', description: 'Databases en lokale componenten', icon: ArchiveRestore},
   {id: 'privacy', label: 'Privacy & beveiliging', description: 'Lokale gegevens en diagnose', icon: ShieldCheck},
 ];
 
@@ -77,8 +75,6 @@ function SettingsCardHeader({icon: Icon, title, description}: {icon: LucideIcon;
 
 export function SettingsCenter({state, action}: SettingsProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>('general');
-  const [feed, setFeed] = useState(state.settings.updateFeedUrl);
-  const [publisher, setPublisher] = useState(state.settings.trustedUpdatePublisher);
   const [packPublisher, setPackPublisher] = useState(state.settings.trustedPackPublisher);
   const activeDefinition = settingsTabs.find(tab => tab.id === activeTab) ?? settingsTabs[0];
   const openWebsite = () => action(
@@ -227,16 +223,8 @@ export function SettingsCenter({state, action}: SettingsProps) {
             </div>
           ) : null}
 
-          {activeTab === 'updates' ? (
+          {activeTab === 'backups' ? (
             <div className="settingsCardGrid">
-              <article className="settingsCard">
-                <SettingsCardHeader icon={RefreshCw} title="Updates" description="Releasekanaal en automatische controle" />
-                <CompactToggle label="Automatisch updates controleren" description="Toont een melding zodra een nieuwe versie bestaat." checked={state.settings.autoUpdateCheck} onChange={checked => void action(() => window.localdeck.updateSettings({autoUpdateCheck: checked}))} />
-                <label className="settingsField"><span><b>Updatekanaal</b><small>Stabiel of vroege bètaversies.</small></span><select value={state.settings.updateChannel} onChange={event => void action(() => window.localdeck.updateSettings({updateChannel: event.target.value as AppSettings['updateChannel']}))}><option value="stable">Stabiel</option><option value="beta">Bèta</option></select></label>
-                <label className="settingsField stacked"><span><b>Updatefeed-URL</b><small>Machineleesbare Windows-updatefeed.</small></span><input value={feed} spellCheck={false} onChange={event => setFeed(event.target.value)} onBlur={() => void action(() => window.localdeck.updateSettings({updateFeedUrl: feed}))} /></label>
-                <button className="ghost settingsActionButton" type="button" onClick={() => void action(() => window.localdeck.checkUpdates(true))}><RefreshCw />Nu controleren</button>
-              </article>
-
               <article className="settingsCard">
                 <SettingsCardHeader icon={ArchiveRestore} title="Back-ups" description="Schema en bewaartermijn per database" />
                 <CompactToggle label="Automatische back-ups" description="Maakt back-ups volgens het gekozen schema." checked={state.settings.autoBackup} onChange={checked => void action(() => window.localdeck.updateSettings({autoBackup: checked}))} />
@@ -244,20 +232,9 @@ export function SettingsCenter({state, action}: SettingsProps) {
                 <label className="settingsField"><span><b>Bewaren per database</b><small>Oudere exemplaren worden automatisch opgeruimd.</small></span><select value={state.settings.backupRetention} onChange={event => void action(() => window.localdeck.updateSettings({backupRetention: Number(event.target.value)}))}>{[3, 7, 14, 30].map(number => <option key={number}>{number}</option>)}</select></label>
               </article>
 
-              <article className="settingsCard settingsCardWide">
-                <SettingsCardHeader icon={ShieldCheck} title="Updatevertrouwen" description="Hashes, Windows-handtekeningen en veilig terugdraaien" />
-                <div className="compactToggleGrid">
-                  <CompactToggle label="Atomische updates" description="Maakt vóór het downloaden automatisch een volledig werkruimteherstelpunt." checked={state.settings.atomicUpdates} onChange={checked => void action(() => window.localdeck.updateSettings({atomicUpdates: checked}))} />
-                  <CompactToggle label="Alleen ondertekende updates" description="Controleert Authenticode na SHA-256." checked={state.settings.requireSignedUpdates} onChange={checked => void action(() => window.localdeck.updateSettings({requireSignedUpdates: checked}))} />
-                </div>
-                <div className="settingsPublisherGrid">
-                  <label className="settingsField stacked"><span><b>Vertrouwde update-uitgever</b><small>Exacte certificaatnaam.</small></span><input value={publisher} onChange={event => setPublisher(event.target.value)} onBlur={() => void action(() => window.localdeck.updateSettings({trustedUpdatePublisher: publisher}))} /></label>
-                  <label className="settingsField stacked"><span><b>Vertrouwde componentuitgever</b><small>Volledige SHA-1-thumbprint aanbevolen.</small></span><input value={packPublisher} spellCheck={false} onChange={event => setPackPublisher(event.target.value)} onBlur={() => void action(() => window.localdeck.updateSettings({trustedPackPublisher: packPublisher}))} /></label>
-                </div>
-                <div className="settingsButtonRow">
-                  <button className="ghost" type="button" onClick={() => void action(() => window.localdeck.checkUpdates(true))}><RefreshCw />Feed vernieuwen</button>
-                  <button className="ghost" type="button" disabled={!state.update.rollbackUrl} onClick={() => void action(() => window.localdeck.rollbackUpdate())}><RotateCcw />Rollbackinstaller downloaden</button>
-                </div>
+              <article className="settingsCard">
+                <SettingsCardHeader icon={Box} title="Offline pakketten" description="Import van lokale componenten" />
+                <label className="settingsField stacked"><span><b>Vertrouwde componentuitgever</b><small>Volledige SHA-1-thumbprint aanbevolen.</small></span><input value={packPublisher} spellCheck={false} onChange={event => setPackPublisher(event.target.value)} onBlur={() => void action(() => window.localdeck.updateSettings({trustedPackPublisher: packPublisher}))} /></label>
               </article>
             </div>
           ) : null}

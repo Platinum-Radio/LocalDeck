@@ -3,18 +3,14 @@ import {windowBounds} from './window-bounds';
 import{app,BrowserWindow,clipboard,dialog,ipcMain,safeStorage,shell,Tray,Menu,nativeImage,net,screen}from'electron';
 import path from'node:path';
 import{spawn}from'node:child_process';
-import{createHash,randomUUID}from'node:crypto';
-import{copyFileSync,createReadStream,createWriteStream,existsSync,mkdirSync,mkdtempSync,readFileSync,rmdirSync,writeFileSync,unlinkSync}from'node:fs';
-import {inspectInstallation,indexName,type Scan} from './trust-scan.js';
-import {refreshPolicy,requireAllowed} from './trust-policy.js';
-import {previous,recoveryApproval} from './trust-recovery.js';
-import{Readable,Transform}from'node:stream';
-import{pipeline}from'node:stream/promises';
+import{randomUUID}from'node:crypto';
+import{copyFileSync,existsSync,mkdirSync,readFileSync,writeFileSync}from'node:fs';
+import {inspectInstallation,type Scan} from './trust-scan.js';
 import type{Server}from'node:http';
 import type{Socket as DgramSocket}from'node:dgram';
 import{startLocalDns}from'./dns.js';
 import{RuntimeManager,phpMyAdminUrl}from'./runtime.js';
-import{compareVersions,GITHUB_RELEASES_URL,resolveUpdateManifest}from'./updates.js';
+import {checkPublishedVersion, downloadsPage} from './manual-check.js';
 import{getWebControlToken,startWebControl}from'./web-control.js';
 import{runCli,runMcpServer}from'./mcp.js';
 import{startLanShare}from'./share.js';
@@ -31,7 +27,7 @@ import {approvedRemovalName,WebsiteMonitor,siteFolderStatus} from './website-mon
 import type {WebsiteRemoval} from './types.js';
 import {overview} from './overview.js';
 import {delivery} from './delivery.js';
-import {maintenance, prepareFolderUpdate, inspectFolder} from './maintenance.js';
+import {maintenance, inspectFolder} from './maintenance.js';
 import releaseInfo from './release-info.json';
 
 let win:BrowserWindow|null=null;
@@ -43,7 +39,6 @@ const lanShares=new Map<string,{server:Server;timer:ReturnType<typeof setTimeout
 let quitting=false;
 let rendered=false;
 let refreshRoutesOnOpen=false;
-let pendingUpdate:(()=>Promise<void>)|undefined;
 
 const packagedPath=(...parts:string[])=>app.isPackaged?path.join(process.resourcesPath,...parts):path.join(__dirname,'..',...parts);
 const installerScript=(name:string)=>app.isPackaged?packagedPath('installer',name):packagedPath('scripts',name);
@@ -196,137 +191,33 @@ async function setRuntimeMode(mode:RuntimeMode){
  await serviceCommand('Uninstall');runtime.setRuntimeMode('application');await startEmbeddedWebControl();await startEmbeddedDns();return runtime.refreshServiceStates();
 }
 
-const noUpdateDownload={downloadUrl:undefined,sha256:undefined,portable:undefined};
-const noUpdateLinks={...noUpdateDownload,trust:undefined,source:undefined,releaseNotesUrl:undefined,rollbackVersion:undefined,rollbackUrl:undefined,rollbackSha256:undefined};
-
-
-const storeBuild=Boolean(process.windowsStore);
-const policyDir=()=>path.join(app.getPath('userData'),'LocalDeckTrust');
-let scanning:Promise<Scan>|undefined,lastScan:Scan|undefined,approvedHash:string|undefined;
-let lastPolicy:Awaited<ReturnType<typeof refreshPolicy>>|undefined;
-let recovering=false;
+let scanning:Promise<Scan>|undefined,lastScan:Scan|undefined;
 
 async function scanApp(){
  if(!app.isPackaged)throw Error('Alleen in de verpakte app / Packaged app only.');
  if(!scanning)scanning=inspectInstallation(executableDirectory).then(s=>lastScan=s).finally(()=>{scanning=undefined});
  return scanning;
 }
-async function policyFor(version:string){
- lastPolicy=await refreshPolicy(policyDir(),net.fetch);
- requireAllowed(lastPolicy,version);
-}
-async function recovery(mode:'repair'|'rollback'){
- const installed=app.getVersion(),{settings}=runtime.snapshot(),en=settings.language==='en';
- if(storeBuild||!app.isPackaged||pendingUpdate||closing||settings.requireSignedUpdates||
-    settings.runtimeMode!=='application'||!settings.atomicUpdates||settings.simulationMode||
-    existsSync(path.join(executableDirectory,'localdeck-test.json')))
-   throw Error(en?'Requires app mode, restore points and a compatible distribution.':'Vereist programmamodus, herstelpunten en een geschikte distributie.');
- const target=await recoveryApproval(mode,installed,policyDir(),net.fetch);
- const scan=await scanApp();
- if(mode==='repair'&&target.receipt.indexHash===scan.hash&&!scan.issues.length)return;
- if(mode==='rollback'&&scan.issues.length)throw Error(en?'Repair this installation first.':'Herstel eerst deze installatie.');
- const zip=Boolean(folderModeRoot),file=zip?target.zip:target.setup;
- const answer=await dialog.showMessageBox(win!,{type:'warning',title:'LocalDeck Trust 2.0',defaultId:0,cancelId:0,
-   message:(mode==='repair'?(en?'Repair LocalDeck ':'LocalDeck herstellen: '):(en?'Roll back to LocalDeck ':'Terug naar LocalDeck '))+target.version+'?',
-   detail:[en?'Save your work. Local services will stop.':'Sla je werk op. Lokale services stoppen.',
-    zip?(en?'LocalDeck will restore the application files and restart.':'LocalDeck herstelt de programmabestanden en start opnieuw.'):
-        (en?'The verified installer will open. Select the same installation folder.':'De gecontroleerde installer opent. Kies dezelfde installatiemap.'),
-    mode==='rollback'?(en?'A workspace backup will be made first. Project data is not downgraded.':'Eerst wordt een werkruimteback-up gemaakt. Projectgegevens worden niet teruggezet.'):'',
-    target.version==='2.1.0'?(en?'2.1.0 lacks Trust 2.0 and complete Windows test coverage.':'2.1.0 mist Trust 2.0 en is niet op alle Windows-versies getest.'):'',
-    en?'No Authenticode signature. Windows may block the app.':'Geen Authenticode-handtekening. Windows kan de app blokkeren.'].filter(Boolean).join('\n'),
-   buttons:en?['Cancel','Download and proceed']:['Annuleren','Downloaden en doorgaan']});
- if(answer.response!==1)return;
- const name='LocalDeck-'+target.version+'-Windows-'+(zip?'x64.zip':'Setup-x64.exe');
- const dest=await downloadVerifiedUpdate(file.downloadUrl,file.sha256,name,zip?'zip':'exe',false,app.getPath('downloads'),file.packageBytes);
- if(mode==='rollback')await prepareUpdateRecoveryPoint(target.version);
- await policyFor(target.version);
- const latest=runtime.snapshot().settings;
- if(latest.requireSignedUpdates||latest.runtimeMode!=='application'||!latest.atomicUpdates||pendingUpdate||closing)throw Error('Controleer de instellingen opnieuw / Recheck settings.');
- if(folderModeRoot){
-   pendingUpdate=await prepareFolderUpdate(runtime,folderModeRoot,dest,file.sha256,target.version,false,mode);
- }else{
-   pendingUpdate=async()=>{
-     const hash=createHash('sha256');
-     for await(const part of createReadStream(dest))hash.update(part);
-     if(hash.digest('hex')!==file.sha256)throw Error('LocalDeck Trust: SHA-256.');
-     const error=await shell.openPath(dest);
-     if(error)throw Error(error);
-   };
- }
- if(pendingUpdate)setImmediate(()=>app.quit());
-}
-async function trustCenter(action:unknown){
- if(action==='website')await shell.openExternal('https://localdeck.nl/code-signing.php?lang='+runtime.snapshot().settings.language);
- else if(action==='repair'||action==='rollback'){
-   if(recovering)throw Error('LocalDeck Trust: busy.');
-   recovering=true;
-   try{await recovery(action)}finally{recovering=false}
- }else if(action==='verify'){
-   await policyFor(app.getVersion());
-   const target=await recoveryApproval('repair',app.getVersion(),policyDir(),net.fetch);
-   approvedHash=target.receipt.indexHash;
- }else if(action!=='scan'&&action!=='status')throw Error('Invalid Trust operation.');
+async function localIntegrity(action:unknown){
+ if(action!=='scan'&&action!=='status')throw Error('Local scan only.');
  const scan=action==='status'&&lastScan?lastScan:await scanApp();
- const fresh=lastPolicy && lastPolicy.expiresAt>Date.now()/1000;
- return {...scan,store:storeBuild,installed:app.isPackaged,previous,
-  approved:!!fresh&&!!approvedHash&&approvedHash===scan.hash&&!lastPolicy?.revoked.includes(app.getVersion()),
-  revoked:lastPolicy?.revoked.includes(app.getVersion()),policyUntil:fresh?lastPolicy?.expiresAt:undefined,
-  issues:approvedHash&&approvedHash!==scan.hash?[{file:indexName,reason:'index'}]:scan.issues};
+ return {...scan,store:Boolean(process.windowsStore),installed:app.isPackaged,approved:false};
 }
 
-async function checkUpdates(manual=false){
- if(storeBuild){
-  if(manual)await shell.openExternal('ms-windows-store://downloadsandupdates');
-  return runtime.snapshot();
- }
- const settings=runtime.snapshot().settings,feed=settings.updateFeedUrl||process.env.LOCALDECK_UPDATE_URL||'';
- const english=settings.language==='en';
- if(!feed){if(manual)return runtime.setUpdate({...noUpdateLinks,status:'error',latestVersion:undefined,error:english?'Set an update feed URL in Settings first.':'Stel eerst een updatefeed-URL in bij Instellingen.',checkedAt:new Date().toISOString(),showPopup:true});return runtime.snapshot()}
- runtime.setUpdate({...noUpdateLinks,status:'checking',latestVersion:undefined,error:undefined,showPopup:false});
+let versionCheck:Promise<ReturnType<RuntimeManager['snapshot']>>|undefined;
+async function checkUpdates(){
+ const settings=runtime.snapshot().settings;
+ runtime.setUpdate({status:'checking',latestVersion:undefined,checkedAt:undefined,error:undefined,showPopup:false});
  try{
-  const manifest=await resolveUpdateManifest(feed,settings.updateChannel,net.fetch,settings.folderMode?app.getVersion():undefined),available=compareVersions(manifest.version,app.getVersion())>0;
-  if(available&&!manifest.verifiedTrust)throw Error('LocalDeck Trust: update zonder geverifieerde handtekening.');
-  if(available||compareVersions(manifest.version,'2.2.0')>=0){
-    await policyFor(manifest.version);
-    if(manifest.version===app.getVersion()&&manifest.trust)approvedHash=manifest.verifiedTrust?.indexHash;
-  }
-  return runtime.setUpdate({
-   ...(available?{downloadUrl:manifest.downloadUrl,sha256:manifest.sha256,portable:manifest.portable}:noUpdateDownload),
-   trust:manifest.verifiedTrust,status:available?'available':'current',latestVersion:manifest.version,title:manifest.title||`LocalDeck ${manifest.version}`,titleEn:manifest.titleEn,notes:manifest.notes,notesEn:manifest.notesEn,publishedAt:manifest.publishedAt,releaseNotesUrl:manifest.releaseNotesUrl,source:manifest.source,history:manifest.history,components:manifest.components??[],packageBytes:settings.folderMode?manifest.portable?.packageBytes:manifest.packageBytes,runtimeChanged:manifest.runtimeChanged,updateStrategy:manifest.updateStrategy,signed:manifest.signed,publisher:manifest.publisher,
-   rollbackVersion:manifest.rollbackVersion,rollbackUrl:manifest.rollbackUrl,rollbackSha256:manifest.rollbackSha256,checkedAt:new Date().toISOString(),error:undefined,showPopup:available||manual
-  });
- }
- catch(error){
-  const reason=error instanceof Error?error.message:String(error);
-  const unavailable=/ERR_(?:NAME_NOT_RESOLVED|CONNECTION_|INTERNET_DISCONNECTED|TIMED_OUT)|ENOTFOUND|EAI_AGAIN|fetch failed|timeout|abort|niet bereikbaar|onbereikbaar|unavailable/i.test(reason);
-  const message=unavailable?(english?'The update source could not be reached. Check your connection or view releases on GitHub.':'De updatebron is niet bereikbaar. Controleer je verbinding of bekijk de releases op GitHub.'):(english?'LocalDeck could not verify the update feed. Check the URL in Settings or view releases on GitHub.':reason);
-  return runtime.setUpdate({...noUpdateLinks,status:'error',latestVersion:undefined,error:message,checkedAt:new Date().toISOString(),showPopup:manual});
+  const result=await checkPublishedVersion(app.getVersion(),net.fetch);
+  return runtime.setUpdate({...result,checkedAt:new Date().toISOString(),showPopup:false});
+ }catch{
+  const error=settings.language==='en'
+   ?'Could not check the latest version. Check your connection and try again.'
+   :'De nieuwste versie kon niet worden gecontroleerd. Controleer je verbinding en probeer het opnieuw.';
+  return runtime.setUpdate({status:'error',latestVersion:undefined,error,checkedAt:new Date().toISOString(),showPopup:false});
  }
 }
-
-async function downloadVerifiedUpdate(url:string,sha256:string,name:string,format:'exe'|'zip',forceSignature=false,destinationDirectory=app.getPath('downloads'),expectedBytes?:number){
- if(!/^[a-f0-9]{64}$/i.test(sha256))throw new Error('De download heeft geen geldige SHA-256.');
- if(format==='zip'&&runtime.snapshot().settings.requireSignedUpdates)throw new Error('Ondertekende updates zijn verplicht. Een ZIP kan niet op Authenticode worden gecontroleerd.');
- mkdirSync(destinationDirectory,{recursive:true});
- const temporaryDirectory=mkdtempSync(path.join(destinationDirectory,'LocalDeck-')),destination=path.join(temporaryDirectory,name);
- try{
-  const response=await net.fetch(url);
-  if(!response.ok||!response.body)throw new Error(`Download mislukt met status ${response.status}.`);
-  const finalUrl=new URL(response.url||url);
-  if(finalUrl.protocol!=='https:'&&!(finalUrl.protocol==='http:'&&['127.0.0.1','localhost'].includes(finalUrl.hostname)))throw new Error('De download is omgeleid naar een onveilige verbinding.');
-  const hash=createHash('sha256');let bytes=0;
-  const verifyBytes=new Transform({transform(chunk:Buffer,_,done){bytes+=chunk.length;if(expectedBytes!==undefined&&bytes>expectedBytes){done(new Error('De download is groter dan in de updatefeed is opgegeven.'));return}hash.update(chunk);done(null,chunk)}});
-  await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>),verifyBytes,createWriteStream(destination,{flags:'wx'}));
-  if(expectedBytes!==undefined&&bytes!==expectedBytes)throw new Error('De grootte van de download komt niet overeen met de updatefeed.');
-  if(hash.digest('hex')!==sha256.toLowerCase())throw new Error('De SHA-256-controle is mislukt.');
-  const settings=runtime.snapshot().settings;
-  if(format==='zip'&&settings.requireSignedUpdates)throw new Error('Ondertekende updates zijn verplicht. Een ZIP kan niet op Authenticode worden gecontroleerd.');
-  if(format==='exe'&&(settings.requireSignedUpdates||forceSignature))try{await runPowerShell(installerScript('verify-update.ps1'),['-File',destination,'-Publisher',settings.trustedUpdatePublisher])}catch(error){throw new Error(`De updatehandtekening is afgekeurd. ${error instanceof Error?error.message:String(error)}`)}
-  return destination;
- }catch(error){try{unlinkSync(destination)}catch{}try{rmdirSync(temporaryDirectory)}catch{}throw error}
-}
-
-async function prepareUpdateRecoveryPoint(targetVersion:string){const initial=runtime.snapshot(),mysqlWasRunning=initial.services.find(item=>item.id==='mysql')?.status==='running';let mysqlStarted=false;try{if(initial.databases.length&&!initial.settings.simulationMode){await ensureService('mysql');mysqlStarted=!mysqlWasRunning&&runtime.snapshot().services.find(item=>item.id==='mysql')?.status==='running';runtime.refreshDatabases();for(const database of runtime.snapshot().databases)runtime.backupDatabase(database.id)}const safeVersion=targetVersion.replace(/[^0-9A-Za-z.-]/g,'-'),directory=path.join(initial.settings.dataDirectory,'updates','recovery'),stamp=new Date().toISOString().replace(/[:.]/g,'-'),destination=path.join(directory,`LocalDeck-${app.getVersion()}-voor-${safeVersion}-${stamp}.zip`);mkdirSync(directory,{recursive:true});await runPowerShell(installerScript('export-workspace.ps1'),['-RuntimeDir',initial.settings.dataDirectory,'-ProjectsDir',initial.settings.projectsDirectory,'-OutputFile',destination]);if(!existsSync(destination))throw new Error('Het automatische updateherstelpunt is niet gemaakt.');return destination}finally{if(mysqlStarted)try{await toggleService('mysql')}catch{}}}
 
 async function confirmHealthyStart(){
  const trial=process.argv.find(s=>s.startsWith('--localdeck-trial='))?.split('=')[1];
@@ -638,49 +529,18 @@ function registerIpc(){
   return runtime.snapshot();
  });
  ipcMain.handle('website:open',async()=>{await shell.openExternal(LOCALDECK_WEBSITE_URL);return runtime.snapshot()});
- ipcMain.handle('updates:website',async()=>{
+ ipcMain.handle('updates:website',async event=>{
+  trusted(event);
   const {update,settings}=runtime.snapshot();
-  const version=update.latestVersion;
-  const url=update.source==='github'&&version&&/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)?`${GITHUB_RELEASES_URL}/tag/v${version}`:update.status==='error'||settings.folderMode&&update.status==='available'&&!update.portable?GITHUB_RELEASES_URL:new URL('updates.php',LOCALDECK_WEBSITE_URL).toString();
-  await shell.openExternal(url);return runtime.snapshot();
+  if(update.status==='available')await shell.openExternal(downloadsPage(settings.language));
+  return runtime.snapshot();
  });
- ipcMain.handle('update:check',(_,manual:boolean)=>checkUpdates(manual));
- ipcMain.handle('trust:center',(_,action:unknown)=>trustCenter(action));
- ipcMain.handle('update:download',async()=>{
-  if(storeBuild||recovering||pendingUpdate)throw Error('LocalDeck Trust: download unavailable.');
-  const {update,settings}=runtime.snapshot(),version=update.latestVersion;
-  if(update.status!=='available'||!version||!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)||compareVersions(version,app.getVersion())<=0)throw new Error('Er is geen gecontroleerde update beschikbaar.');
-  // Never authorize an installation from cached settings or a prior channel check.
-  const fresh=await resolveUpdateManifest(settings.updateFeedUrl||process.env.LOCALDECK_UPDATE_URL||'',settings.updateChannel,net.fetch,settings.folderMode?app.getVersion():undefined);
-  if(!fresh.verifiedTrust || fresh.version!==version || !update.trust ||
-    fresh.verifiedTrust.sourceCommit!==update.trust.sourceCommit ||
-    (settings.folderMode ? fresh.portable?.sha256!==update.portable?.sha256 : fresh.sha256!==update.sha256))
-      throw Error('LocalDeck Trust: de release is gewijzigd. Controleer opnieuw.');
-  await policyFor(version);
-  if(settings.folderMode){
-   if(settings.requireSignedUpdates)throw new Error('Ondertekende updates zijn verplicht. Een ZIP kan niet op Authenticode worden gecontroleerd.');
-   if(!update.portable)throw new Error('De updatebron biedt geen gecontroleerde ZIP aan voor deze uitgepakte installatie. Bekijk de release voor details.');
-   const delta=fresh.delta,zip=delta??fresh.portable!;
-   const destination=await downloadVerifiedUpdate(zip.downloadUrl,zip.sha256,`LocalDeck-${version}-Windows-x64${delta?'-patch':''}.zip`,'zip',false,app.getPath('downloads'),zip.packageBytes);
-   if(!folderModeRoot)throw Error('De lokale map is niet beschikbaar.');
-   await policyFor(version);
-   const launch=await prepareFolderUpdate(runtime,folderModeRoot,destination,zip.sha256,version,!!delta);
-   if(launch){
-    const backup=await prepareUpdateRecoveryPoint(version);
-    runtime.stageAtomicUpdate(version,destination,backup);
-    pendingUpdate=launch;setImmediate(()=>app.quit());
-   }
-   return runtime.dismissUpdate();
-  }
-  if(!update.downloadUrl||!update.sha256)throw new Error('Er is geen gecontroleerde installer beschikbaar.');
-  if(settings.requireSignedUpdates&&fresh.signed===false)throw new Error('Ondertekende updates zijn verplicht. Deze installer is niet ondertekend.');
-  const atomic=settings.atomicUpdates,recovery=atomic?await prepareUpdateRecoveryPoint(version):undefined,staging=atomic?path.join(settings.dataDirectory,'updates','staging'):app.getPath('downloads');
-  const destination=await downloadVerifiedUpdate(fresh.downloadUrl,fresh.sha256,`LocalDeck-${version}-Windows-Setup-x64.exe`,'exe',fresh.signed===true,staging,fresh.packageBytes);
-  await policyFor(version);
-  if(atomic)runtime.stageAtomicUpdate(version,destination,recovery);
-  shell.showItemInFolder(destination);return runtime.dismissUpdate();
+ ipcMain.handle('update:check',(event,manual:unknown)=>{
+  trusted(event);
+  if(manual!==true)return runtime.snapshot();
+  return versionCheck??=checkUpdates().finally(()=>{versionCheck=undefined});
  });
- ipcMain.handle('update:rollback',async()=>{await trustCenter('rollback');return runtime.snapshot()});
+ ipcMain.handle('trust:center',(event,action:unknown)=>{trusted(event);return localIntegrity(action)});
  ipcMain.handle('update:dismiss',()=>runtime.dismissUpdate());
  runtime.on('change',state=>{
   if(win&&!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('state:changed',state);
@@ -716,11 +576,11 @@ app.whenReady().then(async()=>{
     setTimeout(()=>void scanApp().then(scan=>{
      if(scan.issues.length&&win&&!closing){
       const en=runtime.snapshot().settings.language==='en';
-      void dialog.showMessageBox(win,{type:'warning',title:'LocalDeck Trust 2.0',message:en?'Application files differ. Open Updates to inspect and repair.':'Programmabestanden wijken af. Open Updates om te controleren en herstellen.',detail:scan.issues.slice(0,5).map(i=>i.file).join('\n')});
+      void dialog.showMessageBox(win,{type:'warning',title:'LocalDeck',message:en?'Application files differ. Reinstall from a verified copy.':'Programmabestanden wijken af. Installeer opnieuw vanuit een gecontroleerde kopie.',detail:scan.issues.slice(0,5).map(i=>i.file).join('\n')});
      }
     }).catch(()=>console.warn('Trust: scan unavailable.')),2500);
    }
-   runtime=new RuntimeManager(runtimeDirectory(),runtimeOptions());runtime.beginSession();registerIpc();createWindow();createTray();await startEmbeddedWebControl();try{await startEmbeddedDns()}catch(error){console.warn('Lokale DNS kon niet starten:',error)}if(runtime.snapshot().settings.runtimeMode==='windows-service'&&runtime.snapshot().installation.status==='installed'){void runtime.refreshServiceStates();setInterval(()=>{runtime.reloadPersistedState();void runtime.refreshServiceStates()},3000)}else {await runtime.recoverFromCrash();let checking=false;setInterval(async()=>{if(checking||closing||runtime.snapshot().settings.simulationMode)return;checking=true;try{await runtime.refreshServiceStates()}catch(e){console.warn('Services:',e)}finally{checking=false}},9500)}runtime.detectDevDrive();setInterval(()=>void runtime.applyResourcePolicy(),15_000);setTimeout(()=>void confirmHealthyStart().catch(err=>console.warn('Startcontrole:',err)),8000);if(runtime.snapshot().settings.autoUpdateCheck)setTimeout(()=>void checkUpdates(false),3500);if(runtime.snapshot().settings.securityScanOnStart)setTimeout(()=>runtime.scanSecurity(),4500);
+   runtime=new RuntimeManager(runtimeDirectory(),runtimeOptions());runtime.beginSession();registerIpc();createWindow();createTray();await startEmbeddedWebControl();try{await startEmbeddedDns()}catch(error){console.warn('Lokale DNS kon niet starten:',error)}if(runtime.snapshot().settings.runtimeMode==='windows-service'&&runtime.snapshot().installation.status==='installed'){void runtime.refreshServiceStates();setInterval(()=>{runtime.reloadPersistedState();void runtime.refreshServiceStates()},3000)}else {await runtime.recoverFromCrash();let checking=false;setInterval(async()=>{if(checking||closing||runtime.snapshot().settings.simulationMode)return;checking=true;try{await runtime.refreshServiceStates()}catch(e){console.warn('Services:',e)}finally{checking=false}},9500)}runtime.detectDevDrive();setInterval(()=>void runtime.applyResourcePolicy(),15_000);setTimeout(()=>void confirmHealthyStart().catch(err=>console.warn('Startcontrole:',err)),8000);if(runtime.snapshot().settings.securityScanOnStart)setTimeout(()=>runtime.scanSecurity(),4500);
   });
 }
  let closing=false, finished=false;
@@ -733,12 +593,11 @@ app.whenReady().then(async()=>{
    try {
     await stopWorkbench();
     await runtime.shutdown();
-    if(pendingUpdate){const launch=pendingUpdate;pendingUpdate=undefined;await launch()}
     stopEmbeddedWebControl();stopEmbeddedDns();
     for(const share of lanShares.values()){clearTimeout(share.timer);share.server.close()}
     lanShares.clear();finished=true;app.quit();
    }catch(error){
-    closing=false;quitting=false;pendingUpdate=undefined;
+    closing=false;quitting=false;
     if(!win||win.isDestroyed())createWindow();else win.show();
     dialog.showErrorBox('LocalDeck · Afsluiten onderbroken',error instanceof Error?error.message:String(error));
    }
