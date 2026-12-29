@@ -11,6 +11,14 @@ This policy describes how LocalDeck release artifacts are built, reviewed, signe
 - Privacy policy: [PRIVACY.md](PRIVACY.md)
 - Third-party software: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 
+## Manual Windows downloads: 2.2.0 only
+
+The maintainer may release **only** the [recorded Windows x64 pair](docs/manual-220.json) from [reviewed source #23](https://github.com/Platinum-Radio/LocalDeck/pull/23) for manual download, without an Authenticode signature or a LocalDeck Trust receipt. This is separate from signed updates. It requires explicit maintainer review and merge of this policy, the exact hashes, sizes and source commit, successful source checks and the [manual release checklist](docs/RELEASE-CHECKLIST.md). It does not cover rebuilds, a different tag or later versions.
+
+The evidence is 243 local automated tests, offline runtime and service tests, an extracted installer payload check, a folder-mode startup and two migration plans. This is **not** a completed clean Windows matrix, installation test on all supported builds or proof of SmartScreen reputation. Disclose the test limits and that Windows can block the files.
+
+Do not mark this release as GitHub Latest, add it to an automatic feed or the verified download catalogue, create a Trust receipt, or present the checksums as publisher authentication. No change to signed-update verification, recovery, revocations, client preferences or Authenticode release requirements is authorized by this exception.
+
 ## LocalDeck Trust (2.1.0 and later)
 
 The maintainer signs the release manifest, not the Windows executable. LocalDeck Trust does not provide an Authenticode identity. Windows may block unsigned applications. It never satisfies the signed-only preference. See [the operating procedure](docs/TRUST.md). No third-party signing service, certificate installation or account is required to verify updates. Authenticode remains a separate optional build route.

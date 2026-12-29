@@ -1,6 +1,8 @@
 # Windows-testmatrix
 
-Een publieke LocalDeck-versie mag pas worden vrijgegeven nadat alle verplichte rijen op een schone x64-installatie zijn uitgevoerd. De testresultaten horen bij het releasearchief en vermelden exact dezelfde EXE- en ZIP-hashes als de uiteindelijke downloads.
+**Handmatige downloads 2.2.0:** de [afzonderlijke publicatieregel](../CODE_SIGNING_POLICY.md) staat uitsluitend voor [deze twee bestanden](manual-220.json) een handmatige uitgave met de beschikbare lokale testresultaten toe na expliciete beoordeling. De volledige matrix is niet uitgevoerd. Dit is geen vrijstelling voor automatische updates of voor andere bestanden.
+
+Een reguliere LocalDeck-versie mag pas worden vrijgegeven nadat alle verplichte rijen op een schone x64-installatie zijn uitgevoerd. De testresultaten horen bij het releasearchief en vermelden exact dezelfde EXE- en ZIP-hashes als de uiteindelijke downloads.
 
 **Eenmalige vrijgave 2.1.0:** uitsluitend voor het [gepubliceerde x64-bestandspaar](../UPDATES.md) is afzonderlijk toestemming gegeven om zonder de schone Windows-tests en Authenticode uit te brengen. Het ondertekende Trust-bewijs vermeldt `windowsTested: false`. Deze toestemming geldt niet voor een herbouw of volgende versie.
 
