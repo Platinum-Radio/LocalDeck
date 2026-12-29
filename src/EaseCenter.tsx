@@ -135,7 +135,7 @@ export function ProjectWorkspace({state, action, navigate, openProject,selectedI
           <button className="ghost" type="button" onClick={() => open('terminal')}><Terminal />Terminal</button>
         </div>
         <div className="projectFacts">
-          <span><Globe2 /><b>{selected.certificate?.status === 'active' ? 'HTTPS actief' : 'HTTPS wordt voorbereid'}</b></span>
+          <span><Globe2 /><b>{selected.certificate?.status === 'active' ? 'HTTPS actief' : 'HTTP'}</b></span>
           <span><Database /><b>{databaseName || 'Database nog niet gekoppeld'}</b></span>
           <span><Archive /><b>{snapshots.length} herstelpunten</b></span>
           <span><Mail /><b>{mailCount} testadressen</b></span>

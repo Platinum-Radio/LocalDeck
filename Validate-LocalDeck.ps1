@@ -80,6 +80,7 @@ try{
   }
   Write-Host '[controle] Alle PowerShell-scripts hebben geldige syntax' -ForegroundColor Green
   & (Join-Path $root 'scripts\qa\Test-ReleaseChecks.ps1')
+  & (Join-Path $root 'scripts\qa\Test-TrustRecovery.ps1')
 
   & (Join-Path $root 'scripts\Test-SupportBundlePrivacy.ps1')
   if($LASTEXITCODE-ne0){throw 'De privacytest voor supportbundels is mislukt.'}

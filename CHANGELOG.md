@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.2.0 — LocalDeck Trust 2.0 · releasekandidaat
+
+- Dubbele serviceopdrachten worden samengevoegd. Voortgang is zichtbaar tijdens starten en stoppen.
+- Lokaal HTTP zonder certificaatvraag tijdens installatie. Vertrouwd HTTPS is optioneel via Websites. Bestaande certificaten blijven staan.
+- Automatische lokale controle van alle geïnventariseerde Windows-bestanden; online vergelijking met de vrijgavehandtekening is apart zichtbaar.
+- Ondertekende intrekkingslijst voor nieuwe downloads, herstel en terugzetten. Updates vallen bij een ongeldige lijst stil; offline projecten blijven bereikbaar.
+- Herstel na bevestiging vanuit een gecontroleerd pakket. De ZIP kan losse programmabestanden herstellen. De installatieversie opent de installer.
+- Terug naar de vastgelegde vorige versie met een werkruimteback-up. Databases krijgen geen automatische schema-downgrade.
+- Verificatiecentrum in vijf talen; apart MSIX-haalbaarheidsonderzoek, nog geen Store-uitgave.
+
+Geen publieke goedkeuring, Windows-certificaat of hergebruik van de eenmalige uitzondering voor 2.1.0.
+
 ## 2.1.0 — LocalDeck Trust · 27 december 2026
 
 [Download voor Windows x64: installeren met de EXE of de ZIP uitpakken](https://github.com/Platinum-Radio/LocalDeck/releases/tag/v2.1.0). Maak eerst een back-up van je websites en databases. De [SHA-256-waarden](UPDATES.md) horen bij deze twee bestanden en het Trust-bewijs.

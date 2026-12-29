@@ -1,6 +1,6 @@
 {
   "name": "localdeck",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "license": "Apache-2.0",
   "description": "A modern local PHP development environment for Windows 10 and 11",
@@ -57,6 +57,7 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
+      "scripts/apply-folder-update.ps1",
       "!dist-electron/**/*.d.ts",
       "!dist-electron/**/*.test.js",
       "package.json"

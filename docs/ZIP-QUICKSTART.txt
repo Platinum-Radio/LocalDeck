@@ -1,4 +1,4 @@
-LocalDeck 2.0.0 - Windows x64 - ZIP
+LocalDeck 2.2.0 - Windows x64 - ZIP
 
 Nederlands
 1. Pak de hele ZIP uit in een nieuwe, beschrijfbare map. Start LocalDeck.exe
@@ -7,6 +7,8 @@ Nederlands
    Runtime installeren en doorgaan. Alle 14 pakketten staan al in de ZIP.
 3. Kies Alles starten en open localhost of phpMyAdmin via het dashboard.
    Maak en bewerk je projecten in de map websites. Ctrl+K opent de zoekfunctie.
+4. HTTP werkt zonder certificaat. Kies alleen voor vertrouwd lokaal HTTPS
+   de optie Websites > Lokaal HTTPS. Windows kan om toestemming vragen.
 
 Bewaar localdeck-folder.json naast LocalDeck.exe: zo herkent de app de mapversie.
 Bij een upgrade: maak een back-up van je websites en databases, stop alle
@@ -22,6 +24,8 @@ English
    setup. All 14 packages are included in the ZIP.
 3. Select Start all, then open localhost or phpMyAdmin from the dashboard.
    Create and edit projects in the websites folder. Press Ctrl+K to search.
+4. HTTP works without certificates. For trusted local HTTPS only, choose
+   Websites > Local HTTPS. Windows may ask for permission.
 
 Keep localdeck-folder.json next to LocalDeck.exe to enable folder mode.
 When upgrading, back up sites and databases, stop all services and quit

@@ -8,6 +8,7 @@ const Workbench=lazy(()=>import('./Workbench').then(m=>({default:m.Workbench})))
 const Delivery=lazy(()=>import('./Delivery').then(m=>({default:m.Delivery})));
 
 import {LiveStrip} from './LiveStrip';
+import {DatabaseSync} from './DatabaseSync';
 import './deck20.css';
 const Capsules=lazy(()=>import('./Capsules').then(m=>({default:m.Capsules})));
 const Trash=lazy(()=>import('./Trash').then(m=>({default:m.Trash})));
@@ -63,7 +64,7 @@ export function clearWebsiteCache(ids:string[]){
  for(const id of ids)void writePin(id,false);
  void import('./Workbench').then(({discardDrafts})=>discardDrafts(ids));
 }
-export function DeckHome({state,action,select,navigate,theme,create,missing,review}:Basic&{action:StateAction;missing:ReadonlySet<string>;review:(p:Project)=>void;navigate:(p:'projects'|'updates'|'services'|'logs'|'doctor')=>void;theme:ReturnType<typeof useDeckTheme>}){
+export function DeckHome({state,action,select,navigate,theme,create,missing,review}:Basic&{action:StateAction;missing:ReadonlySet<string>;review:(p:Project)=>void;navigate:(p:'databases'|'projects'|'updates'|'services'|'logs'|'doctor')=>void;theme:ReturnType<typeof useDeckTheme>}){
  const en=state.settings.language==='en',t=(nl:string,eng:string)=>en?eng:nl;
  const [pins,setPins]=useState<string[]>([]),[compact,setCompact]=useState<boolean>(readCompact);
  const projectIds=JSON.stringify(state.projects.map(p=>p.id));
@@ -75,6 +76,7 @@ export function DeckHome({state,action,select,navigate,theme,create,missing,revi
  const [query,search]=useState(''),[alerts,toggle]=useState(false),[busy,setBusy]=useState(''),[error,setError]=useState('');
  const [meter,setMeter]=useState<{readings:Record<number,Meter>;freeGB:number}>();
  const running=state.services.filter(s=>s.status==='running');
+ const changing=state.services.some(s=>s.pending||s.status==='starting');
  const issues=state.services.filter(s=>s.error||s.status==='error');
  const logs=state.logs.filter(l=>l.level!=='info').slice(0,12);
  const projects=[...state.projects].sort((a,b)=>Number(pins.includes(b.id))-Number(pins.includes(a.id))||(b.lastOpenedAt||b.createdAt).localeCompare(a.lastOpenedAt||a.createdAt)).filter(p=>(p.name+' '+p.domain+' '+p.phpVersion).toLowerCase().includes(query.trim().toLowerCase()));
@@ -117,17 +119,30 @@ export function DeckHome({state,action,select,navigate,theme,create,missing,revi
    <div className="d13-title"><h3><Activity/> {t('Services','Services')}</h3><div className="d13-stat">
     <button className="ghost" onClick={()=>select('monitor',projects[0]?.id||'')}><Activity/>Monitor</button>
     <button className="ghost" onClick={()=>navigate('services')}>{t('Beheer','Manage')}<ChevronRight/></button>
-    <button className="primary" onClick={()=>void action(()=>window.localdeck.toggleAll(!running.length))}>{running.length?t('Alles stoppen','Stop all'):t('Alles starten','Start all')}</button>
+    <button className="primary" disabled={changing} onClick={()=>void action(()=>window.localdeck.toggleAll(!running.length))}>{changing?t('Bezig…','Working…'):running.length?t('Alles stoppen','Stop all'):t('Alles starten','Start all')}</button>
    </div></div>
    <div className="d13-grid">{state.services.map(s=>{
     const m=s.pid&&meter?.readings?.[s.pid],on=s.status==='running';
-    return <article key={s.id} data-status={s.error?'error':s.status}>
-     <button title={s.error||s.description} disabled={s.status==='starting'} onClick={()=>void action(()=>window.localdeck.toggleService(s.id))}><span className="d13-light"/><b>{s.name}</b><span className="d13-switch" data-on={on}/></button>
-     <small>:{s.port} · {on?t('Aan','On'):s.error?t('Controleer','Check'):t('Uit','Off')}</small>
+    const progress=s.pending==='stop'?t('Stoppen…','Stopping…'):s.pending==='start'||s.status==='starting'?t('Starten…','Starting…'):'';
+    return <article key={s.id} aria-busy={!!progress} data-status={progress?'starting':s.error?'error':s.status}>
+     <button title={progress||s.error||s.description} disabled={!!progress} onClick={()=>void action(()=>window.localdeck.toggleService(s.id,!on))}><span className="d13-light"/><b>{s.name}</b><span className="d13-switch" data-on={on}/></button>
+     <small aria-live="polite">:{s.port} · {progress||(on?t('Aan','On'):s.error?t('Controleer','Check'):t('Uit','Off'))}</small>
      {!compact&&<small title={t('Hoofdproces: CPU · werkgeheugen · I/O per seconde','Main process: CPU · RAM · I/O per second')}>{m?m.cpu.toFixed(1)+'% · '+Math.round(m.ram)+' MB · '+Math.round(m.io)+' KB/s':on?'CPU · RAM · I/O …':s.version}</small>}
     </article>
    })}</div>
    {issues.map(s=><button key={s.id} className="d13-warning" onClick={()=>navigate('doctor')}>{s.name} · {s.error||s.status} <ChevronRight/></button>)}
+  </section>
+  <section className="d13-pulse home-catalog">
+   <div className="d13-title">
+    <h3><DatabaseIcon/> Databases ({state.databases.length})</h3>
+    <div className="d13-stat">
+     <DatabaseSync state={state} action={action}/>
+     <button className="ghost" onClick={()=>navigate('databases')}>{t('Beheer','Manage')}<ChevronRight/></button>
+    </div>
+   </div>
+   {!state.settings.privacyMode&&state.databases.length>0&&<ul>{state.databases.map(db=>
+    <li key={db.id}><DatabaseIcon/>{db.name}</li>
+   )}</ul>}
   </section>
   <div className="d13-title"><div><h2>{t('Mijn websites','My sites')}</h2><p>{t('Favorieten bovenaan, daarna recent geopend.','Favorites first, then recently opened.')}</p></div>
    <div className="d13-stat"><button type="button" className="ghost" onClick={()=>navigate('projects')}><LayoutGrid/>{t('Alle websites','All websites')} ({state.projects.length})<ChevronRight/></button><label className="d13-search"><Search/><input placeholder={t('Zoek naam, domein of PHP…','Search name, domain or PHP…')} value={query} onChange={e=>search(e.target.value)}/>{query&&<button aria-label="Reset" onClick={()=>search('')}><X/></button>}</label></div></div>

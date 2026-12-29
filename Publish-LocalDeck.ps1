@@ -84,10 +84,25 @@ try{
   }else{Assert-ReleaseSignature $appExe $Publisher}
 
   $installerRoot=Join-Path $unpacked 'resources\installer';$packageDirectory=Join-Path $installerRoot 'packages'
+  # 2.1.0 compares the package directory byte-for-byte before accepting an in-place
+  # update. Keep its Windows line endings regardless of the developer's checkout.
+  foreach($jsonName in 'runtime-sources.json','offline-runtime.json'){
+    $stagedJson=Join-Path $packageDirectory $jsonName
+    $encoding=[Text.UTF8Encoding]::new(($jsonName -eq 'offline-runtime.json'),$true)
+    $jsonText=[IO.File]::ReadAllText($stagedJson,$encoding)
+    [IO.File]::WriteAllText($stagedJson,($jsonText -replace '\r?\n',"`r`n"),$encoding)
+  }
+  # NSIS normally injects this file after our inventory is sealed. Stage the same
+  # helper first and disable that late injection for this prepackaged build.
+  $elevate=Join-Path $builderCache 'nsis/nsis-3.0.4.1/elevate.exe'
+  if((Get-FileHash -LiteralPath $elevate).Hash -ne '9B1FBF0C11C520AE714AF8AA9AF12CFD48503EEDECD7398D8992EE94D1B4DC37'){throw 'Onverwachte NSIS-helper.'}
+  Copy-Item -LiteralPath $elevate -Destination (Join-Path $unpacked 'resources/elevate.exe')
   # Reference hashes bind future folder updates to the installed program files.
   $integrity=[ordered]@{}
-  foreach($asset in 'LocalDeck.exe','resources/app.asar','resources/installer/apply-folder-update.ps1'){
-    $integrity[$asset]=(Get-FileHash -LiteralPath (Join-Path $unpacked $asset) -Algorithm SHA256).Hash.ToLowerInvariant()
+  foreach($file in Get-ChildItem -LiteralPath $unpacked -File -Recurse -Force | Sort-Object FullName){
+    if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Geen koppelingen in programmabestanden.'}
+    $asset=[IO.Path]::GetRelativePath($unpacked,$file.FullName).Replace('\','/')
+    $integrity[$asset]=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
   }
   [IO.File]::WriteAllText((Join-Path $installerRoot 'app-integrity.json'),($integrity|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
   Write-Host '[release] Exact verpakte runtime volledig offline installeren' -ForegroundColor Cyan
@@ -102,6 +117,7 @@ try{
 
   $packageBuildArguments=@('node_modules/electron-builder/out/cli/cli.js','--prepackaged',$unpacked,'--win','nsis','--x64',"--config.directories.output=$release")
   if($AllowUnsigned){$packageBuildArguments+='--config.win.signExecutable=false'}else{$packageBuildArguments+=@('--config.win.verifyUpdateCodeSignature=true',"--config.win.publisherName=$Publisher")}
+  $packageBuildArguments+='--config.nsis.packElevateHelper=false'
   Invoke-Node $packageBuildArguments $(if($AllowUnsigned){'Ongetekende installatie-EXE bouwen'}else{'Ondertekende installatie-EXE bouwen'})
   $setupName="LocalDeck-$version-Windows-Setup-x64.exe";$folderName="LocalDeck-$version-Windows-x64";$zipName="$folderName.zip"
   $setup=Join-Path $release $setupName

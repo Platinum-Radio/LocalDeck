@@ -5,9 +5,10 @@ param(
  [Parameter(Mandatory)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$Sha256,
  [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$')][string]$Version,
  [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$')][string]$Ticket,
- [int]$ParentId=0,[switch]$Apply,[switch]$Delta
+ [int]$ParentId=0,[switch]$Apply,[switch]$Delta,[switch]$Repair
 )
 $ErrorActionPreference='Stop'
+if($Repair -and $Delta){throw 'Herstel vereist het volledige pakket.'}
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -88,7 +89,7 @@ try{
   $mayRestart=$true
  }
  [void][IO.Directory]::CreateDirectory($new)
- if($Apply -or $Delta){Assert-Integrity $integrity @{}}
+ if(!$Repair -and ($Apply -or $Delta)){Assert-Integrity $integrity @{}}
  $handle=[IO.File]::Open($Package,'Open','Read','Read')
  try{
   if((Get-FileHash -InputStream $handle -Algorithm SHA256).Hash -ne $Sha256){throw 'ZIP-controlesom klopt niet.'}
@@ -109,14 +110,15 @@ try{
    if($rel -notmatch '^(LocalDeck\.exe|localdeck\.cmd|[a-z0-9_-]+\.(pak|dll|dat|bin|json)|LICENSES?[\w.-]+|locales/[\w-]+\.pak|resources/[\w. /-]+)$'){throw "Onbekend onderdeel: $rel"}
    $dest=Join-Path $Root $rel
    Check-Path $dest
-   if(!(Test-Path -LiteralPath $dest -PathType Leaf)){throw "Nieuwe bestandsstructuur: pak deze versie apart uit ($rel)."}
+   $exists=Test-Path -LiteralPath $dest -PathType Leaf
+   if(!$exists -and !$Repair){throw "Nieuwe bestandsstructuur: pak deze versie apart uit ($rel)."}
    $bytes+=$entry.Length
    if($bytes -gt 3GB -or $seen.Count -gt 1500){throw 'Update te groot.'}
    $h=[Security.Cryptography.SHA256]::Create();$inputStream=$entry.Open()
    try{$hash=([BitConverter]::ToString($h.ComputeHash($inputStream))).Replace('-','')}finally{$h.Dispose();$inputStream.Dispose()}
-   $prior=Hash $dest
+   $prior=if($exists){Hash $dest}else{$null}
    if($hash -eq $prior){continue}
-   if($rel -like 'resources/installer/packages/*'){throw 'De serverpakketten zijn gewijzigd. Gebruik een aparte uitpakmap.'}
+   if(!$Repair -and $rel -like 'resources/installer/packages/*'){throw 'De serverpakketten zijn gewijzigd. Gebruik een aparte uitpakmap.'}
    $file=Join-Path $new $rel
    Check-Path $file
    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
@@ -126,7 +128,7 @@ try{
    $changed+=@([pscustomobject]@{rel=$rel;dest=$dest;prior=$prior;hash=$hash;file=$file})
   }
   if(!$seen['resources/app.asar'] -or (!$Delta -and (!$seen['LocalDeck.exe'] -or !$seen['localdeck-folder.json']))){throw 'Onvolledige app-update.'}
-  if(($Apply -or $Delta) -and !$seen[$integrityRel]){throw 'De integriteitslijst ontbreekt in het updatepakket.'}
+  if(($Apply -or $Delta -or $Repair) -and !$seen[$integrityRel]){throw 'De integriteitslijst ontbreekt in het updatepakket.'}
   if($seen[$integrityRel]){
    $newTable=if($prepared.ContainsKey($integrityRel)){$prepared[$integrityRel]}else{$integrity}
    Assert-Integrity $newTable $prepared
@@ -136,16 +138,21 @@ try{
  Check-Path $plan
  ConvertTo-Json -InputObject @($changed) -Depth 4|Set-Content -LiteralPath $plan -Encoding UTF8
  if(!$Apply){Write-Output "Gecontroleerde programmabestanden: $($seen.Count); gewijzigd: $($changed.Count)";return}
- if(!$prepared.ContainsKey('resources/app.asar')){throw 'Geen nieuwe app aangetroffen.'}
+ if(!$Repair -and !$prepared.ContainsKey('resources/app.asar')){throw 'Geen nieuwe app aangetroffen.'}
  foreach($c in $changed){
   if(Test-AppActive){throw 'LocalDeck is alweer actief.'}
   Check-Path $c.dest
   Check-Path $c.file
-  if((Hash $c.dest) -ne $c.prior -or (Hash $c.file) -ne $c.hash){throw 'Installatie is gewijzigd.'}
+  if(($c.prior -and (Hash $c.dest) -ne $c.prior) -or (!$c.prior -and (Test-Path -LiteralPath $c.dest)) -or (Hash $c.file) -ne $c.hash){throw 'Installatie is gewijzigd.'}
   $copy=Join-Path $old $c.rel
   Check-Path $copy
   [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($copy))
-  [IO.File]::Replace($c.file,$c.dest,$copy)
+  if($c.prior){[IO.File]::Replace($c.file,$c.dest,$copy)}
+  else{
+   [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($c.dest))
+   Check-Path $c.dest
+   [IO.File]::Move($c.file,$c.dest)
+  }
   $done+=$c
   if((Hash $c.dest) -ne $c.hash){throw 'Kopieerfout.'}
  }
@@ -180,17 +187,20 @@ try{
    Check-Path $c.file
    $copy=Join-Path $old $c.rel
    Check-Path $copy
-   if((Hash $c.dest) -ne $c.hash -or (Hash $copy) -ne $c.prior){throw 'Bestand of herstelkopie is tussentijds gewijzigd.'}
+   if((Hash $c.dest) -ne $c.hash -or ($c.prior -and (Hash $copy) -ne $c.prior)){throw 'Bestand of herstelkopie is tussentijds gewijzigd.'}
   }
   for($i=$done.Count-1;$i -ge 0;$i--){
    if(Test-AppActive){throw 'LocalDeck is alweer actief.'}
    $c=$done[$i]
    $copy=Join-Path $old $c.rel
-   [IO.File]::Replace($copy,$c.dest,$c.file)
-   if((Hash $c.dest) -ne $c.prior){throw 'Hersteld bestand wijkt af.'}
+   if($c.prior){
+    [IO.File]::Replace($copy,$c.dest,$c.file)
+    if((Hash $c.dest) -ne $c.prior){throw 'Hersteld bestand wijkt af.'}
+   }else{[IO.File]::Move($c.dest,$c.file)}
   }
   Check-Path $exe
   Save-Failure "$cause De vorige versie is behouden of hersteld."
+  if($Repair){throw 'Beschadigde installatie niet automatisch opnieuw gestart.'}
   Start-Process -FilePath $exe -WorkingDirectory $Root -WindowStyle Hidden
  }catch{
   $notice="$cause Herstel niet voltooid: $($_.Exception.Message) Sluit LocalDeck via het systeemvak. Gebruik plan.json en de map previous in $run om de vorige versie te herstellen. Websites en databases blijven ongewijzigd."

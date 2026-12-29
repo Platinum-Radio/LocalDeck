@@ -39,6 +39,12 @@ function Assert-ReleaseArchive($archive,[string]$folder,$manifest) {
      $marker.runtimeDirectory -ne 'runtime' -or $marker.projectsDirectory -ne 'websites'){throw 'Mapmodus ontbreekt of wijkt af.'}
 
   $integrity=Read-EntryJson 'resources/installer/app-integrity.json'
+  if($folder -match '^LocalDeck-(\d+\.\d+\.\d+)-Windows-x64$' -and [version]$Matches[1] -ge [version]'2.2.0'){
+    $items=@($archive.Entries | Where-Object { !$_.FullName.EndsWith('/') } | ForEach-Object { $_.FullName.Substring($folder.Length+1) } |
+      Where-Object { $_ -notin 'localdeck-folder.json','LEESMIJ-README.txt','resources/installer/app-integrity.json' })
+    if($items.Count -lt 20 -or $items.Count -ne @($integrity.PSObject.Properties).Count){throw 'Onvolledige Trust 2.0-inventaris.'}
+    foreach($part in $items){Assert-EntryHash $part $integrity.PSObject.Properties[$part].Value}
+  }
   foreach($part in 'LocalDeck.exe','resources/app.asar','resources/installer/apply-folder-update.ps1'){
     Assert-EntryHash $part $integrity.PSObject.Properties[$part].Value
   }

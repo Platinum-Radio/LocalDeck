@@ -41,6 +41,16 @@ describe('offline Windows-installer',()=>{
   expect(script).toContain('function Remove-TreeSafe');
  });
 
+ it('vraagt nooit om CA-vertrouwen tijdens installatie, reparatie of domeinsynchronisatie',()=>{
+  expect(script).not.toMatch(/& \$mkcert\b|local-ca-trusted\.json/);
+  expect(hostsScript.match(/& \$mkcert -install/g)).toHaveLength(1);
+  expect(hostsScript).toContain('if($TrustLocalHttps -and !$testOnly){');
+  expect(hostsScript).toContain('if(!$httpsEnabled){continue}');
+  const main=readFileSync(path.join(process.cwd(),'electron','main.ts'),'utf8');
+  expect(main).toContain('response===1?configureProjectRouting(true,true)');
+  expect(main.match(/configureProjectRouting\(true,true\)/g)).toHaveLength(1);
+  expect(main).toContain("...(trustLocalHttps?['-TrustLocalHttps']:[])");
+ });
  it('maakt zonder download een eigen certificaat voor ieder lokaal project',()=>{
   expect(hostsScript).toContain("'certs\\projects'");
   expect(hostsScript).toContain("'certificate.pem'");

@@ -4,13 +4,16 @@ import{app,BrowserWindow,clipboard,dialog,ipcMain,safeStorage,shell,Tray,Menu,na
 import path from'node:path';
 import{spawn}from'node:child_process';
 import{createHash,randomUUID}from'node:crypto';
-import{copyFileSync,createWriteStream,existsSync,mkdirSync,mkdtempSync,readFileSync,rmdirSync,writeFileSync,unlinkSync}from'node:fs';
+import{copyFileSync,createReadStream,createWriteStream,existsSync,mkdirSync,mkdtempSync,readFileSync,rmdirSync,writeFileSync,unlinkSync}from'node:fs';
+import {inspectInstallation,indexName,type Scan} from './trust-scan.js';
+import {refreshPolicy,requireAllowed} from './trust-policy.js';
+import {previous,recoveryApproval} from './trust-recovery.js';
 import{Readable,Transform}from'node:stream';
 import{pipeline}from'node:stream/promises';
 import type{Server}from'node:http';
 import type{Socket as DgramSocket}from'node:dgram';
 import{startLocalDns}from'./dns.js';
-import{RuntimeManager}from'./runtime.js';
+import{RuntimeManager,phpMyAdminUrl}from'./runtime.js';
 import{compareVersions,GITHUB_RELEASES_URL,resolveUpdateManifest}from'./updates.js';
 import{getWebControlToken,startWebControl}from'./web-control.js';
 import{runCli,runMcpServer}from'./mcp.js';
@@ -24,7 +27,7 @@ import {capsules} from './capsules.js';
 import {trash} from './trash.js';
 import {databaseStudio} from './database-studio.js';
 import {hub20} from './hub20.js';
-import {WebsiteMonitor,siteFolderStatus} from './website-monitor.js';
+import {approvedRemovalName,WebsiteMonitor,siteFolderStatus} from './website-monitor.js';
 import type {WebsiteRemoval} from './types.js';
 import {overview} from './overview.js';
 import {delivery} from './delivery.js';
@@ -74,17 +77,32 @@ async function serviceCommand(action:'Install'|'Uninstall'|'Start'|'Stop'|'Start
  return runtime.refreshServiceStates();
 }
 
-async function toggleService(id:ServiceId){
- const before=runtime.snapshot(),service=before.services.find(item=>item.id===id);if(!service)throw new Error('Service niet gevonden.');const starting=service.status!=='running';
- if(starting)for(const dependency of runtime.requiredServices(id)){const required=runtime.snapshot().services.find(item=>item.id===dependency);if(required?.status!=='running')await toggleService(dependency)}
- else for(const dependent of runtime.dependentServices(id)){const consumer=runtime.snapshot().services.find(item=>item.id===dependent);if(consumer?.status==='running')await toggleService(dependent)}
- if(runtime.snapshot().settings.runtimeMode==='windows-service'&&!runtime.snapshot().settings.simulationMode){const result=await serviceCommand('Toggle',id);runtime.setServiceIntent(id,starting);return result}
- return runtime.toggleService(id);
+async function setService(id:ServiceId,start:boolean):Promise<void>{
+ const before=runtime.snapshot(),service=before.services.find(item=>item.id===id);
+ if(!service)throw new Error('Service niet gevonden.');
+ if((service.status==='running')===start)return;
+ const related=start?runtime.requiredServices(id):runtime.dependentServices(id);
+ for(const other of related)await setService(other,start);
+ const latest=runtime.snapshot();
+ if((latest.services.find(item=>item.id===id)?.status==='running')===start)return;
+ if(latest.settings.runtimeMode==='windows-service'&&!latest.settings.simulationMode){
+  await serviceCommand(start?'Start':'Stop',id);
+  runtime.setServiceIntent(id,start);
+ }else await runtime.toggleService(id);
+}
+async function toggleService(id:ServiceId,start?:boolean){
+ const service=runtime.snapshot().services.find(item=>item.id===id);
+ if(!service)throw new Error('Service niet gevonden.');
+ const target=start??(service.pending?service.pending==='start':service.status!=='running');
+ return runtime.commands.run(id,target,()=>setService(id,target));
 }
 
 async function toggleAll(start:boolean){
- if(runtime.snapshot().settings.runtimeMode==='windows-service'&&!runtime.snapshot().settings.simulationMode){const result=await serviceCommand(start?'StartAll':'StopAll','all');runtime.setAllServiceIntent(start);return result}
- return runtime.toggleAll(start);
+ return runtime.commands.run('all',start,async()=>{
+  if(runtime.snapshot().settings.runtimeMode==='windows-service'&&!runtime.snapshot().settings.simulationMode){
+   await serviceCommand(start?'StartAll':'StopAll','all');runtime.setAllServiceIntent(start);
+  }else await runtime.toggleAll(start);
+ });
 }
 
 async function applyStartProfile(id:string){const profile=runtime.snapshot().startProfiles.find(item=>item.id===id);if(!profile)throw new Error('Startprofiel niet gevonden.');const desired=new Set(runtime.expandServiceSelection(profile.services)),stopOrder=(['mail','redis','phpmyadmin','apache','php','mysql']as ServiceId[]),startOrder=(['mysql','php','apache','phpmyadmin','redis','mail']as ServiceId[]);for(const serviceId of stopOrder){const service=runtime.snapshot().services.find(item=>item.id===serviceId);if(service?.status==='running'&&!desired.has(serviceId))await toggleService(serviceId)}for(const serviceId of startOrder){const service=runtime.snapshot().services.find(item=>item.id===serviceId);if(desired.has(serviceId)&&service?.status!=='running')await toggleService(serviceId)}runtime.activateStartProfile(id);return runtime.refreshServiceStates()}
@@ -123,9 +141,10 @@ async function changeServicePort(id:ServiceId,port:number,track=true){
 async function ensureService(id:ServiceId){const service=runtime.snapshot().services.find(item=>item.id===id);if(!service)throw new Error('Service niet gevonden.');if(service.status!=='running')await toggleService(id)}
 function projectUrl(project:ReturnType<RuntimeManager['snapshot']>['projects'][number],developer=false){const isolated=project.profile?.isolated,certificateDirectory=path.join(runtime.snapshot().settings.dataDirectory,'certs','projects',project.id),hasCertificate=existsSync(path.join(certificateDirectory,'certificate.pem'))&&existsSync(path.join(certificateDirectory,'private-key.pem')),secure=project.secure&&hasCertificate,port=isolated?(secure?project.profile?.httpsPort:project.profile?.httpPort):(secure?runtime.sharedHttpsPort:runtime.snapshot().services.find(s=>s.id==='apache')?.port),base=`${secure?'https':'http'}://${project.domain}${port&&port!==(secure?443:80)?`:${port}`:''}`;return developer?`${base}/__localdeck`:base}
 function projectDomainConfigured(domain:string){if(runtime.snapshot().settings.dnsMode!=='hosts'||!domain.toLowerCase().endsWith('.test'))return true;try{const hosts=path.join(process.env.SystemRoot||'C:\\Windows','System32','drivers','etc','hosts'),pattern=new RegExp(`^(?:127\\.0\\.0\\.1|::1)\\s+${domain.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?:\\s|$)`,'im');return pattern.test(readFileSync(hosts,'utf8'))}catch{return false}}
+function localHttpsEnabled(){return runtime.localHttpsConfigured}
 function projectCertificateConfigured(id:string){const directory=path.join(runtime.snapshot().settings.dataDirectory,'certs','projects',id);return existsSync(path.join(directory,'certificate.pem'))&&existsSync(path.join(directory,'private-key.pem'))}
-async function configureProjectRouting(force=false){const before=runtime.snapshot();if(before.settings.simulationMode)return runtime.refreshProjectConfiguration();const needsConfiguration=force||before.projects.some(project=>!projectDomainConfigured(project.domain)||project.secure&&!projectCertificateConfigured(project.id));if(!needsConfiguration&&!refreshRoutesOnOpen)return before;const apache=before.services.find(service=>service.id==='apache'),wasRunning=apache?.status==='running';if(needsConfiguration)await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',before.settings.dataDirectory,...(force?['-ForceCertificates']:[])]);runtime.refreshProjectConfiguration();refreshRoutesOnOpen=false;if(wasRunning){if(before.settings.runtimeMode==='windows-service')await serviceCommand('Refresh','apache');else{await runtime.toggleService('apache');await runtime.toggleService('apache')}}return runtime.snapshot()}
-async function ensureProjectDomain(domain:string){const project=runtime.snapshot().projects.find(item=>item.domain===domain);if(!project)return runtime.snapshot();return !refreshRoutesOnOpen&&projectDomainConfigured(domain)&&(!project.secure||projectCertificateConfigured(project.id))?runtime.snapshot():configureProjectRouting()}
+async function configureProjectRouting(force=false,trustLocalHttps=false){const before=runtime.snapshot();if(before.settings.simulationMode)return runtime.refreshProjectConfiguration();const needsConfiguration=force||before.projects.some(project=>!projectDomainConfigured(project.domain)||project.secure&&localHttpsEnabled()&&!projectCertificateConfigured(project.id));if(!needsConfiguration&&!refreshRoutesOnOpen)return before;const apache=before.services.find(service=>service.id==='apache'),wasRunning=apache?.status==='running';if(needsConfiguration)await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',before.settings.dataDirectory,...(force?['-ForceCertificates']:[]),...(trustLocalHttps?['-TrustLocalHttps']:[])]);runtime.refreshProjectConfiguration();refreshRoutesOnOpen=false;if(wasRunning){if(before.settings.runtimeMode==='windows-service')await serviceCommand('Refresh','apache');else{await runtime.toggleService('apache');await runtime.toggleService('apache')}}return runtime.snapshot()}
+async function ensureProjectDomain(domain:string){const project=runtime.snapshot().projects.find(item=>item.domain===domain);if(!project)return runtime.snapshot();return !refreshRoutesOnOpen&&projectDomainConfigured(domain)&&(!project.secure||!localHttpsEnabled()||projectCertificateConfigured(project.id))?runtime.snapshot():configureProjectRouting()}
 
 function assertLocalUrl(value:string){let parsed:URL;try{parsed=new URL(value)}catch{throw new Error('Gebruik een geldige lokale URL.')}const host=parsed.hostname.toLowerCase(),allowed=host==='localhost'||host==='127.0.0.1'||host==='::1'||host.endsWith('.localhost')||host.endsWith('.test')||runtime.snapshot().projects.some(project=>project.domain.toLowerCase()===host);if(!allowed||!['http:','https:'].includes(parsed.protocol))throw new Error('LocalDeck verstuurt API- en replayverzoeken alleen naar lokale http(s)-adressen.');return parsed}
 async function runPerformanceBaseline(projectId:string){const project=runtime.snapshot().projects.find(item=>item.id===projectId);if(!project)throw new Error('Project niet gevonden.');const operationId=runtime.beginOperation('performance',`Performancebaseline · ${project.name}`,{projectId,steps:['Services gereedmaken','Vijf requests meten','Baseline vergelijken','Rapport opslaan']});try{runtime.updateOperation(operationId,15,'Apache en PHP gereedmaken…',{index:0,status:'running',detail:'Lokale services worden volgens hun afhankelijkheden gestart.'});await ensureService('php');await ensureService('apache');await ensureProjectDomain(project.domain);runtime.updateOperation(operationId,28,'Services zijn gereed.',{index:0,status:'ok',detail:projectUrl(project)});const url=projectUrl(project),samples:number[]=[],sizes:number[]=[],statuses:number[]=[];runtime.updateOperation(operationId,36,'Vijf lokale requests meten…',{index:1,status:'running',detail:'Warm-up plus vijf tijdmetingen.'});await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(12_000)}).catch(()=>undefined);for(let index=0;index<5;index++){const started=performance.now(),response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(12_000)}),bytes=Buffer.from(await response.arrayBuffer()).length;samples.push(Math.round(performance.now()-started));sizes.push(bytes);statuses.push(response.status);runtime.updateOperation(operationId,40+(index+1)*8,`Meting ${index+1}/5: ${samples.at(-1)} ms.`,{index:1,status:'running',detail:`HTTP ${response.status} · ${bytes} bytes`})}runtime.updateOperation(operationId,82,'Metingen afgerond.',{index:1,status:statuses.every(status=>status<400)?'ok':'error',detail:samples.map(value=>`${value} ms`).join(' · ')});const avg=Math.round(samples.reduce((sum,value)=>sum+value,0)/samples.length),p95=[...samples].sort((a,b)=>a-b)[Math.ceil(samples.length*.95)-1],bytes=Math.round(sizes.reduce((sum,value)=>sum+value,0)/sizes.length),previous=runtime.snapshot().engineeringReports.find(item=>item.kind==='performance'&&item.projectId===projectId),previousAvg=Number(previous?.metrics?.averageMs||0),delta=previousAvg?Math.round(((avg-previousAvg)/previousAvg)*100):0,checks:EngineeringCheck[]=[{id:'http',label:'HTTP-status',status:statuses.every(status=>status<400)?'ok':'error',detail:statuses.join(', ')},{id:'response-time',label:'Gemiddelde responstijd',status:avg<=500?'ok':avg<=1500?'warning':'error',detail:`${avg} ms gemiddeld · p95 ${p95} ms.`},{id:'regression',label:'Regressiecontrole',status:previousAvg&&delta>25?'error':previousAvg&&delta>10?'warning':'ok',detail:previousAvg?`${delta>=0?'+':''}${delta}% ten opzichte van ${previousAvg} ms.`:'Eerste baseline; toekomstige metingen worden hiermee vergeleken.'}];runtime.updateOperation(operationId,90,'Met vorige baseline vergelijken…',{index:2,status:checks[2].status,detail:checks[2].detail});return runtime.recordExternalReport('performance',{projectId,title:`Performance · ${project.name}`,summary:`${avg} ms gemiddeld, p95 ${p95} ms en ${bytes} bytes.`,checks,metrics:{averageMs:avg,p95Ms:p95,bytes,deltaPercent:delta,samples:samples.join(',')}},operationId)}catch(error){const message=error instanceof Error?error.message:String(error);runtime.completeOperation(operationId,message,'failed');throw error}}
@@ -144,6 +163,9 @@ function createWindow(){
  win.webContents.on('will-navigate',event=>event.preventDefault());
  win.webContents.setWindowOpenHandler(({url})=>{if(/^https?:/.test(url))void shell.openExternal(url);return{action:'deny'}});
  win.on('close',event=>{if(!quitting&&runtime.snapshot().settings.minimizeToTray){event.preventDefault();win?.hide()}});
+ // Shutdown can still emit service logs after the renderer has closed.
+ const dashboard=win;
+ dashboard.once('closed',()=>{if(win===dashboard)win=null});
 }
 
 function createTray(){
@@ -177,7 +199,86 @@ async function setRuntimeMode(mode:RuntimeMode){
 const noUpdateDownload={downloadUrl:undefined,sha256:undefined,portable:undefined};
 const noUpdateLinks={...noUpdateDownload,trust:undefined,source:undefined,releaseNotesUrl:undefined,rollbackVersion:undefined,rollbackUrl:undefined,rollbackSha256:undefined};
 
+
+const storeBuild=Boolean(process.windowsStore);
+const policyDir=()=>path.join(app.getPath('userData'),'LocalDeckTrust');
+let scanning:Promise<Scan>|undefined,lastScan:Scan|undefined,approvedHash:string|undefined;
+let lastPolicy:Awaited<ReturnType<typeof refreshPolicy>>|undefined;
+let recovering=false;
+
+async function scanApp(){
+ if(!app.isPackaged)throw Error('Alleen in de verpakte app / Packaged app only.');
+ if(!scanning)scanning=inspectInstallation(executableDirectory).then(s=>lastScan=s).finally(()=>{scanning=undefined});
+ return scanning;
+}
+async function policyFor(version:string){
+ lastPolicy=await refreshPolicy(policyDir(),net.fetch);
+ requireAllowed(lastPolicy,version);
+}
+async function recovery(mode:'repair'|'rollback'){
+ const installed=app.getVersion(),{settings}=runtime.snapshot(),en=settings.language==='en';
+ if(storeBuild||!app.isPackaged||pendingUpdate||closing||settings.requireSignedUpdates||
+    settings.runtimeMode!=='application'||!settings.atomicUpdates||settings.simulationMode||
+    existsSync(path.join(executableDirectory,'localdeck-test.json')))
+   throw Error(en?'Requires app mode, restore points and a compatible distribution.':'Vereist programmamodus, herstelpunten en een geschikte distributie.');
+ const target=await recoveryApproval(mode,installed,policyDir(),net.fetch);
+ const scan=await scanApp();
+ if(mode==='repair'&&target.receipt.indexHash===scan.hash&&!scan.issues.length)return;
+ if(mode==='rollback'&&scan.issues.length)throw Error(en?'Repair this installation first.':'Herstel eerst deze installatie.');
+ const zip=Boolean(folderModeRoot),file=zip?target.zip:target.setup;
+ const answer=await dialog.showMessageBox(win!,{type:'warning',title:'LocalDeck Trust 2.0',defaultId:0,cancelId:0,
+   message:(mode==='repair'?(en?'Repair LocalDeck ':'LocalDeck herstellen: '):(en?'Roll back to LocalDeck ':'Terug naar LocalDeck '))+target.version+'?',
+   detail:[en?'Save your work. Local services will stop.':'Sla je werk op. Lokale services stoppen.',
+    zip?(en?'LocalDeck will restore the application files and restart.':'LocalDeck herstelt de programmabestanden en start opnieuw.'):
+        (en?'The verified installer will open. Select the same installation folder.':'De gecontroleerde installer opent. Kies dezelfde installatiemap.'),
+    mode==='rollback'?(en?'A workspace backup will be made first. Project data is not downgraded.':'Eerst wordt een werkruimteback-up gemaakt. Projectgegevens worden niet teruggezet.'):'',
+    target.version==='2.1.0'?(en?'2.1.0 lacks Trust 2.0 and complete Windows test coverage.':'2.1.0 mist Trust 2.0 en is niet op alle Windows-versies getest.'):'',
+    en?'No Authenticode signature. Windows may block the app.':'Geen Authenticode-handtekening. Windows kan de app blokkeren.'].filter(Boolean).join('\n'),
+   buttons:en?['Cancel','Download and proceed']:['Annuleren','Downloaden en doorgaan']});
+ if(answer.response!==1)return;
+ const name='LocalDeck-'+target.version+'-Windows-'+(zip?'x64.zip':'Setup-x64.exe');
+ const dest=await downloadVerifiedUpdate(file.downloadUrl,file.sha256,name,zip?'zip':'exe',false,app.getPath('downloads'),file.packageBytes);
+ if(mode==='rollback')await prepareUpdateRecoveryPoint(target.version);
+ await policyFor(target.version);
+ const latest=runtime.snapshot().settings;
+ if(latest.requireSignedUpdates||latest.runtimeMode!=='application'||!latest.atomicUpdates||pendingUpdate||closing)throw Error('Controleer de instellingen opnieuw / Recheck settings.');
+ if(folderModeRoot){
+   pendingUpdate=await prepareFolderUpdate(runtime,folderModeRoot,dest,file.sha256,target.version,false,mode);
+ }else{
+   pendingUpdate=async()=>{
+     const hash=createHash('sha256');
+     for await(const part of createReadStream(dest))hash.update(part);
+     if(hash.digest('hex')!==file.sha256)throw Error('LocalDeck Trust: SHA-256.');
+     const error=await shell.openPath(dest);
+     if(error)throw Error(error);
+   };
+ }
+ if(pendingUpdate)setImmediate(()=>app.quit());
+}
+async function trustCenter(action:unknown){
+ if(action==='website')await shell.openExternal('https://localdeck.nl/code-signing.php?lang='+runtime.snapshot().settings.language);
+ else if(action==='repair'||action==='rollback'){
+   if(recovering)throw Error('LocalDeck Trust: busy.');
+   recovering=true;
+   try{await recovery(action)}finally{recovering=false}
+ }else if(action==='verify'){
+   await policyFor(app.getVersion());
+   const target=await recoveryApproval('repair',app.getVersion(),policyDir(),net.fetch);
+   approvedHash=target.receipt.indexHash;
+ }else if(action!=='scan'&&action!=='status')throw Error('Invalid Trust operation.');
+ const scan=action==='status'&&lastScan?lastScan:await scanApp();
+ const fresh=lastPolicy && lastPolicy.expiresAt>Date.now()/1000;
+ return {...scan,store:storeBuild,installed:app.isPackaged,previous,
+  approved:!!fresh&&!!approvedHash&&approvedHash===scan.hash&&!lastPolicy?.revoked.includes(app.getVersion()),
+  revoked:lastPolicy?.revoked.includes(app.getVersion()),policyUntil:fresh?lastPolicy?.expiresAt:undefined,
+  issues:approvedHash&&approvedHash!==scan.hash?[{file:indexName,reason:'index'}]:scan.issues};
+}
+
 async function checkUpdates(manual=false){
+ if(storeBuild){
+  if(manual)await shell.openExternal('ms-windows-store://downloadsandupdates');
+  return runtime.snapshot();
+ }
  const settings=runtime.snapshot().settings,feed=settings.updateFeedUrl||process.env.LOCALDECK_UPDATE_URL||'';
  const english=settings.language==='en';
  if(!feed){if(manual)return runtime.setUpdate({...noUpdateLinks,status:'error',latestVersion:undefined,error:english?'Set an update feed URL in Settings first.':'Stel eerst een updatefeed-URL in bij Instellingen.',checkedAt:new Date().toISOString(),showPopup:true});return runtime.snapshot()}
@@ -185,6 +286,10 @@ async function checkUpdates(manual=false){
  try{
   const manifest=await resolveUpdateManifest(feed,settings.updateChannel,net.fetch,settings.folderMode?app.getVersion():undefined),available=compareVersions(manifest.version,app.getVersion())>0;
   if(available&&!manifest.verifiedTrust)throw Error('LocalDeck Trust: update zonder geverifieerde handtekening.');
+  if(available||compareVersions(manifest.version,'2.2.0')>=0){
+    await policyFor(manifest.version);
+    if(manifest.version===app.getVersion()&&manifest.trust)approvedHash=manifest.verifiedTrust?.indexHash;
+  }
   return runtime.setUpdate({
    ...(available?{downloadUrl:manifest.downloadUrl,sha256:manifest.sha256,portable:manifest.portable}:noUpdateDownload),
    trust:manifest.verifiedTrust,status:available?'available':'current',latestVersion:manifest.version,title:manifest.title||`LocalDeck ${manifest.version}`,titleEn:manifest.titleEn,notes:manifest.notes,notesEn:manifest.notesEn,publishedAt:manifest.publishedAt,releaseNotesUrl:manifest.releaseNotesUrl,source:manifest.source,history:manifest.history,components:manifest.components??[],packageBytes:settings.folderMode?manifest.portable?.packageBytes:manifest.packageBytes,runtimeChanged:manifest.runtimeChanged,updateStrategy:manifest.updateStrategy,signed:manifest.signed,publisher:manifest.publisher,
@@ -234,7 +339,7 @@ async function confirmHealthyStart(){
   if(trial){
    if(!folderModeRoot||!/^[a-f0-9-]{36}$/.test(trial)||!existsSync(path.join(dir,'trials',trial,'plan.json')))throw Error('Invalid trial');
    const integrity=await inspectFolder(folderModeRoot);
-   if(integrity.length!==3||integrity.some(item=>!item.ok))throw Error('Programmacontrole na update mislukt.');
+   if(!integrity.length||integrity.some(item=>!item.ok))throw Error('Programmacontrole na update mislukt.');
    const intent=JSON.parse(readFileSync(path.join(dir,'helpers',trial,'intent.json'),'utf8'));
    if(intent.version!==app.getVersion()||!Array.isArray(intent.services)||!intent.services.every((id:unknown)=>state.services.some(s=>s.id===id)))throw Error('Onverwachte updateversie.');
    required=intent.services;
@@ -331,7 +436,7 @@ function registerIpc(){
   }
  });
  ipcMain.handle('state:get',()=>runtime.snapshot());
- ipcMain.handle('service:toggle',(_,id:ServiceId)=>toggleService(id));
+ ipcMain.handle('service:toggle',(_,id:ServiceId,start?:boolean)=>toggleService(id,typeof start==='boolean'?start:undefined));
  ipcMain.handle('service:all',(_,start:boolean)=>toggleAll(start));
  ipcMain.handle('service:port',(_,id:ServiceId,port:number)=>changeServicePort(id,port));
  ipcMain.handle('service:auto-port',(_,id:ServiceId)=>runtime.autoPort(id));
@@ -353,6 +458,18 @@ function registerIpc(){
  ipcMain.handle('diagnostics:export',async()=>{const result=await dialog.showSaveDialog({defaultPath:`LocalDeck-diagnose-${new Date().toISOString().slice(0,10)}.json`,filters:[{name:'JSON rapport',extensions:['json']}]});return result.canceled?runtime.snapshot():runtime.exportDiagnostics(result.filePath!)});
  ipcMain.handle('diagnostics:bundle',async()=>{const result=await dialog.showSaveDialog({defaultPath:`LocalDeck-support-${new Date().toISOString().slice(0,10)}.zip`,filters:[{name:'LocalDeck supportbundel',extensions:['zip']}]});if(result.canceled)return runtime.snapshot();await runPowerShell(installerScript('export-support-bundle.ps1'),['-RuntimeDir',runtime.snapshot().settings.dataDirectory,'-OutputFile',result.filePath!]);shell.showItemInFolder(result.filePath!);return runtime.snapshot()});
  ipcMain.handle('network:sync',()=>configureProjectRouting(true));
+ ipcMain.handle('network:enable-https',async()=>{
+  const state=runtime.snapshot();
+  if(state.settings.simulationMode||state.installation.status!=='installed')throw Error('Installeer eerst de lokale runtime.');
+  const english=state.settings.language==='en';
+  const {response}=await dialog.showMessageBox({
+   type:'question',title:'LocalDeck · HTTPS',defaultId:0,cancelId:0,
+   buttons:english?['Cancel','Enable local HTTPS']:['Annuleren','Lokaal HTTPS inschakelen'],
+   message:english?'Trust a local root certificate on this computer?':'Een lokaal basiscertificaat vertrouwen op deze computer?',
+   detail:english?'Windows may prompt you to trust the mkcert certificate authority. Windows will trust certificates it issues. This is optional for local websites and separate from software updates. Apache may restart.':'Windows kan vragen om de certificeringsinstantie van mkcert te vertrouwen. Windows vertrouwt dan de certificaten die deze uitgeeft. Dit is optioneel voor lokale websites en staat los van software-updates. Apache kan opnieuw starten.'
+  });
+  return response===1?configureProjectRouting(true,true):runtime.snapshot();
+ });
  ipcMain.handle('workspace:open',()=>shell.openPath(runtime.snapshot().settings.projectsDirectory));
  ipcMain.handle('workspace:export',async()=>{const state=runtime.snapshot();if(state.databases.length&&!state.settings.simulationMode)await ensureService('mysql');for(const database of state.databases)runtime.backupDatabase(database.id);const result=await dialog.showSaveDialog({defaultPath:`LocalDeck-Werkruimte-${new Date().toISOString().slice(0,10)}.zip`,filters:[{name:'LocalDeck werkruimte',extensions:['zip']}]});if(result.canceled)return runtime.snapshot();await runPowerShell(installerScript('export-workspace.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-ProjectsDir',state.settings.projectsDirectory,'-OutputFile',result.filePath!]);shell.showItemInFolder(result.filePath!);return runtime.snapshot()});
  ipcMain.handle('workspace:import',async()=>{const archive=await dialog.showOpenDialog({title:'Selecteer een LocalDeck-werkruimte',filters:[{name:'LocalDeck werkruimte',extensions:['zip']}],properties:['openFile']});if(archive.canceled)return runtime.snapshot();const target=await dialog.showOpenDialog({title:'Kies een lege map voor veilig herstel',properties:['openDirectory','createDirectory']});if(target.canceled)return runtime.snapshot();await runPowerShell(installerScript('import-workspace.ps1'),['-Archive',archive.filePaths[0],'-Destination',target.filePaths[0]]);await shell.openPath(target.filePaths[0]);return runtime.snapshot()});
@@ -413,9 +530,8 @@ function registerIpc(){
   }
   return runtime.snapshot();
  }
- ipcMain.handle('project:remove',(event,id:string,confirmation:string,signature:string)=>{
-  if(typeof confirmation!=='string'||!confirmation.trim())throw Error('Typ eerst de naam van de website.');
-  return changeWebsite(event,id,signature,confirmation);
+ ipcMain.handle('project:remove',(event,id:string,confirmed:unknown,signature:string)=>{
+  return changeWebsite(event,id,signature,approvedRemovalName(previews.get(id),id,signature,confirmed));
  });
  ipcMain.handle('project:forget-missing',(event,id:string,signature:string)=>changeWebsite(event,id,signature));
  ipcMain.handle('project:composer',(_,id:string,command:'install'|'update'|'audit')=>runtime.runComposer(id,command));
@@ -454,7 +570,7 @@ function registerIpc(){
  ipcMain.handle('database:tables',(_,id:string)=>runtime.getDatabaseTables(id));ipcMain.handle('database:query',(_,id:string,query:string)=>runtime.queryDatabase(id,query));
  ipcMain.handle('database:credentials',()=>{clipboard.writeText(runtime.getDatabasePassword());runtime.setUpdate({});return runtime.snapshot()});
  ipcMain.handle('database:delete',(_,id)=>runtime.deleteDatabase(id));
- ipcMain.handle('database:refresh',()=>runtime.refreshDatabases());
+ ipcMain.handle('database:refresh',()=>runtime.syncDatabases());
  ipcMain.handle('database:import',async(_,id)=>{const result=await dialog.showOpenDialog({filters:[{name:'SQL database',extensions:['sql']}],properties:['openFile']});return result.canceled?runtime.snapshot():runtime.importDatabase(id,result.filePaths[0])});
  ipcMain.handle('database:import:safe',async(_,id:string)=>{const database=runtime.snapshot().databases.find(item=>item.id===id);if(!database)throw new Error('Database niet gevonden.');const result=await dialog.showOpenDialog({title:'Selecteer een productie-SQL-dump',filters:[{name:'SQL database',extensions:['sql']}],properties:['openFile']});if(result.canceled)return runtime.snapshot();const answer=await dialog.showMessageBox(win!,{type:'warning',title:'Veilige productie-import',message:`Importeren in ${database.name} en direct anonimiseren?`,detail:'LocalDeck maakt eerst een back-up van de huidige database. Daarna wordt de dump geïmporteerd en worden herkenbare persoonsgegevens en tokens onomkeerbaar vervangen.',buttons:['Annuleren','Back-up, import en anonimiseer'],defaultId:0,cancelId:0});return answer.response===1?runtime.importDatabaseSanitized(id,result.filePaths[0]):runtime.snapshot()});
  ipcMain.handle('database:export',async(_,id)=>{const db=runtime.snapshot().databases.find(item=>item.id===id),result=await dialog.showSaveDialog({defaultPath:`${db?.name??'database'}.sql`,filters:[{name:'SQL database',extensions:['sql']}]});return result.canceled?runtime.snapshot():runtime.exportDatabase(id,result.filePath!)});
@@ -498,7 +614,29 @@ function registerIpc(){
  ipcMain.handle('runtime:offline:import',async()=>{const result=await dialog.showOpenDialog({title:'Selecteer een LocalDeck offline-runtimemap',properties:['openDirectory']});return result.canceled?runtime.snapshot():runtime.importOfflineRuntime(result.filePaths[0])});
  ipcMain.handle('runtime:offline:export',async()=>{const result=await dialog.showOpenDialog({title:'Kies een map voor het offline-runtimepakket',properties:['openDirectory','createDirectory']});return result.canceled?runtime.snapshot():runtime.exportOfflineRuntime(result.filePaths[0])});
  ipcMain.handle('runtime:offline:prepare',async()=>{const result=await dialog.showOpenDialog({title:'Kies een map voor een kopie van de ingebouwde runtimepakketten',properties:['openDirectory','createDirectory']});return result.canceled?runtime.snapshot():runtime.exportOfflineRuntime(result.filePaths[0])});
- ipcMain.handle('tool:open',async(_,tool:ServiceId|'webcontrol')=>{if(tool==='webcontrol')return openWebControl();if(runtime.snapshot().settings.simulationMode)throw new Error('Installeer eerst de native Windows-runtime via Installatie.');let url:string;if(tool==='apache'){await ensureService('php');await ensureService('apache');const port=runtime.snapshot().services.find(item=>item.id==='apache')!.port;url=`http://localhost${port===80?'':`:${port}`}`}else if(tool==='phpmyadmin'){await ensureService('mysql');await ensureService('phpmyadmin');url=`http://127.0.0.1:${runtime.snapshot().services.find(item=>item.id==='phpmyadmin')!.port}`}else if(tool==='mail'){await ensureService('mail');if(runtime.snapshot().settings.webControlEnabled)return openWebControl('/mail');url=`http://127.0.0.1:${runtime.snapshot().services.find(item=>item.id==='mail')!.port}`}else throw new Error('Voor deze service is geen webpagina beschikbaar.');await shell.openExternal(url);return runtime.snapshot()});
+ ipcMain.handle('tool:open',async(_,tool:ServiceId|'webcontrol',databaseId?:string)=>{
+  if(tool==='webcontrol')return openWebControl();
+  if(runtime.snapshot().settings.simulationMode)throw new Error('Installeer eerst de native Windows-runtime via Installatie.');
+  let url:string;
+  if(tool==='apache'){
+   await ensureService('php');await ensureService('apache');
+   const port=runtime.snapshot().services.find(item=>item.id==='apache')!.port;
+   url='http://localhost'+(port===80?'':':'+port);
+  }else if(tool==='phpmyadmin'){
+   await ensureService('mysql');
+   await ensureService('phpmyadmin');
+   if(databaseId!==undefined)await runtime.syncDatabases();
+   const admin=await runtime.inspectPort('phpmyadmin');
+   if(admin.status!=='localdeck')throw new Error('De lokale phpMyAdmin-service is niet bereikbaar.');
+   url=phpMyAdminUrl(admin.port,runtime.snapshot().databases,databaseId);
+  }else if(tool==='mail'){
+   await ensureService('mail');
+   if(runtime.snapshot().settings.webControlEnabled)return openWebControl('/mail');
+   url='http://127.0.0.1:'+runtime.snapshot().services.find(item=>item.id==='mail')!.port;
+  }else throw new Error('Voor deze service is geen webpagina beschikbaar.');
+  await shell.openExternal(url);
+  return runtime.snapshot();
+ });
  ipcMain.handle('website:open',async()=>{await shell.openExternal(LOCALDECK_WEBSITE_URL);return runtime.snapshot()});
  ipcMain.handle('updates:website',async()=>{
   const {update,settings}=runtime.snapshot();
@@ -507,7 +645,9 @@ function registerIpc(){
   await shell.openExternal(url);return runtime.snapshot();
  });
  ipcMain.handle('update:check',(_,manual:boolean)=>checkUpdates(manual));
+ ipcMain.handle('trust:center',(_,action:unknown)=>trustCenter(action));
  ipcMain.handle('update:download',async()=>{
+  if(storeBuild||recovering||pendingUpdate)throw Error('LocalDeck Trust: download unavailable.');
   const {update,settings}=runtime.snapshot(),version=update.latestVersion;
   if(update.status!=='available'||!version||!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)||compareVersions(version,app.getVersion())<=0)throw new Error('Er is geen gecontroleerde update beschikbaar.');
   // Never authorize an installation from cached settings or a prior channel check.
@@ -516,12 +656,14 @@ function registerIpc(){
     fresh.verifiedTrust.sourceCommit!==update.trust.sourceCommit ||
     (settings.folderMode ? fresh.portable?.sha256!==update.portable?.sha256 : fresh.sha256!==update.sha256))
       throw Error('LocalDeck Trust: de release is gewijzigd. Controleer opnieuw.');
+  await policyFor(version);
   if(settings.folderMode){
    if(settings.requireSignedUpdates)throw new Error('Ondertekende updates zijn verplicht. Een ZIP kan niet op Authenticode worden gecontroleerd.');
    if(!update.portable)throw new Error('De updatebron biedt geen gecontroleerde ZIP aan voor deze uitgepakte installatie. Bekijk de release voor details.');
    const delta=fresh.delta,zip=delta??fresh.portable!;
    const destination=await downloadVerifiedUpdate(zip.downloadUrl,zip.sha256,`LocalDeck-${version}-Windows-x64${delta?'-patch':''}.zip`,'zip',false,app.getPath('downloads'),zip.packageBytes);
    if(!folderModeRoot)throw Error('De lokale map is niet beschikbaar.');
+   await policyFor(version);
    const launch=await prepareFolderUpdate(runtime,folderModeRoot,destination,zip.sha256,version,!!delta);
    if(launch){
     const backup=await prepareUpdateRecoveryPoint(version);
@@ -534,20 +676,15 @@ function registerIpc(){
   if(settings.requireSignedUpdates&&fresh.signed===false)throw new Error('Ondertekende updates zijn verplicht. Deze installer is niet ondertekend.');
   const atomic=settings.atomicUpdates,recovery=atomic?await prepareUpdateRecoveryPoint(version):undefined,staging=atomic?path.join(settings.dataDirectory,'updates','staging'):app.getPath('downloads');
   const destination=await downloadVerifiedUpdate(fresh.downloadUrl,fresh.sha256,`LocalDeck-${version}-Windows-Setup-x64.exe`,'exe',fresh.signed===true,staging,fresh.packageBytes);
+  await policyFor(version);
   if(atomic)runtime.stageAtomicUpdate(version,destination,recovery);
   shell.showItemInFolder(destination);return runtime.dismissUpdate();
  });
- ipcMain.handle('update:rollback',async()=>{
-  const {update,settings}=runtime.snapshot(),url=update.rollbackUrl,version=update.rollbackVersion;
-  if(settings.folderMode)throw new Error('Een rollbackinstaller werkt niet voor een uitgepakte LocalDeck-map. Bekijk eerdere ZIP-versies op de releasepagina.');
-  if(!url||!version||!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)||!update.rollbackSha256)throw new Error('De updatefeed biedt geen volledig gecontroleerde rollbackinstaller aan.');
-  const answer=await dialog.showMessageBox(win!,{type:'warning',title:'Vorige versie downloaden',message:`Rollbackinstaller voor LocalDeck ${version} downloaden?`,detail:'LocalDeck controleert SHA-256 en Authenticode en toont het bestand daarna in Verkenner. Start de installer zelf nadat je snapshots en databaseback-ups hebt gemaakt.',buttons:['Annuleren','Veilig downloaden'],defaultId:0,cancelId:0});
-  if(answer.response!==1)return runtime.snapshot();
-  const destination=await downloadVerifiedUpdate(url,update.rollbackSha256,`LocalDeck-${version}-Windows-Setup-x64.exe`,'exe',true);
-  shell.showItemInFolder(destination);return runtime.snapshot();
- });
+ ipcMain.handle('update:rollback',async()=>{await trustCenter('rollback');return runtime.snapshot()});
  ipcMain.handle('update:dismiss',()=>runtime.dismissUpdate());
- runtime.on('change',state=>win?.webContents.send('state:changed',state));
+ runtime.on('change',state=>{
+  if(win&&!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('state:changed',state);
+ });
 }
 
 async function runHeadlessControl(){
@@ -575,6 +712,14 @@ app.whenReady().then(async()=>{
   if(process.argv.includes('--localdeck-control-service')){await runHeadlessControl();return}
   if(process.argv.includes('--localdeck-mcp')){await runHeadlessIntegration('mcp');return}
   if(process.argv.some(arg=>arg.startsWith('--localdeck-cli='))){await runHeadlessIntegration('cli');return}
+   if(app.isPackaged&&!process.argv.some(arg=>arg.startsWith('--localdeck-screenshot='))){
+    setTimeout(()=>void scanApp().then(scan=>{
+     if(scan.issues.length&&win&&!closing){
+      const en=runtime.snapshot().settings.language==='en';
+      void dialog.showMessageBox(win,{type:'warning',title:'LocalDeck Trust 2.0',message:en?'Application files differ. Open Updates to inspect and repair.':'Programmabestanden wijken af. Open Updates om te controleren en herstellen.',detail:scan.issues.slice(0,5).map(i=>i.file).join('\n')});
+     }
+    }).catch(()=>console.warn('Trust: scan unavailable.')),2500);
+   }
    runtime=new RuntimeManager(runtimeDirectory(),runtimeOptions());runtime.beginSession();registerIpc();createWindow();createTray();await startEmbeddedWebControl();try{await startEmbeddedDns()}catch(error){console.warn('Lokale DNS kon niet starten:',error)}if(runtime.snapshot().settings.runtimeMode==='windows-service'&&runtime.snapshot().installation.status==='installed'){void runtime.refreshServiceStates();setInterval(()=>{runtime.reloadPersistedState();void runtime.refreshServiceStates()},3000)}else {await runtime.recoverFromCrash();let checking=false;setInterval(async()=>{if(checking||closing||runtime.snapshot().settings.simulationMode)return;checking=true;try{await runtime.refreshServiceStates()}catch(e){console.warn('Services:',e)}finally{checking=false}},9500)}runtime.detectDevDrive();setInterval(()=>void runtime.applyResourcePolicy(),15_000);setTimeout(()=>void confirmHealthyStart().catch(err=>console.warn('Startcontrole:',err)),8000);if(runtime.snapshot().settings.autoUpdateCheck)setTimeout(()=>void checkUpdates(false),3500);if(runtime.snapshot().settings.securityScanOnStart)setTimeout(()=>runtime.scanSecurity(),4500);
   });
 }

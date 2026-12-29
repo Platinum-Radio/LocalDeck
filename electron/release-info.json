@@ -1,26 +1,29 @@
 {
   "localOnly": false,
+  "previousVersion": "2.1.0",
   "release": {
-    "version": "2.1.0",
+    "version": "2.2.0",
     "channel": "stable",
-    "title": "LocalDeck 2.1.0 · LocalDeck Trust",
-    "titleEn": "LocalDeck 2.1.0 · LocalDeck Trust",
-    "publishedAt": "2026-12-27T00:00:00+01:00",
-    "notes": "LocalDeck Trust controleert de herkomst van updates vóór je een EXE of ZIP downloadt.",
-    "notesEn": "LocalDeck Trust checks who approved an update before you download its EXE or ZIP.",
+    "title": "LocalDeck 2.2.0 · LocalDeck Trust 2.0",
+    "titleEn": "LocalDeck 2.2.0 · LocalDeck Trust 2.0",
+    "publishedAt": "2026-12-28T00:00:00+01:00",
+    "notes": "Controleer alle meegeleverde programmabestanden en herstel een beschadigde versie vanuit een gecontroleerd pakket.",
+    "notesEn": "Check all bundled application files and repair damaged versions from a verified package.",
     "changes": [
-      "Het Updatecentrum controleert de releasehandtekening met de ingebouwde publieke sleutel.",
-      "Verkeerde versies, vervalste updates en verlopen goedkeuringen worden geweigerd.",
-      "LocalDeck controleert bestandsgrootte en SHA-256 voor zowel de installatie als de ZIP.",
-      "Controleer een gedownload bestand op de website zonder het te uploaden.",
-      "LocalDeck Trust staat los van een Windows-uitgeverscertificaat."
+      "Starten en stoppen toont direct de voortgang en voorkomt dubbele serviceopdrachten.",
+      "Lokale websites werken standaard via HTTP. Vertrouwd HTTPS is een aparte keuze onder Websites.",
+      "Het Updatecentrum controleert de installatie lokaal bij het starten.",
+      "Een ondertekende intrekkingslijst blokkeert onveilige downloads.",
+      "Herstel en terugzetten zijn gescheiden van gewone updates en vereisen bevestiging.",
+      "Het verificatiecentrum controleert je download lokaal in de browser."
     ],
     "changesEn": [
-      "The Update Center verifies the release signature with its built-in public key.",
-      "Mismatched versions, tampered updates and expired approvals are rejected.",
-      "LocalDeck checks the size and SHA-256 of both the installer and the ZIP.",
-      "Verify a downloaded file on the website without uploading it.",
-      "LocalDeck Trust is separate from Windows publisher certification."
+      "Service controls show progress and avoid duplicate start and stop requests.",
+      "Local websites use HTTP by default. Trusted HTTPS is an optional step under Websites.",
+      "The Update Center checks installed files locally on startup.",
+      "A signed revocation list blocks unsafe downloads.",
+      "Repair and rollback require confirmation and are separate from regular updates.",
+      "The verification center checks downloads locally in your browser."
     ]
   },
   "runtimeChanged": false,
@@ -29,15 +32,15 @@
     {
       "id": "localdeck",
       "name": "LocalDeck",
-      "currentVersion": "2.0.1",
-      "targetVersion": "2.1.0",
+      "currentVersion": "2.1.0",
+      "targetVersion": "2.2.0",
       "status": "updated"
     },
     {
       "id": "update-center",
       "name": "LocalDeck Update Center",
-      "currentVersion": "2.0.1",
-      "targetVersion": "2.1.0",
+      "currentVersion": "2.1.0",
+      "targetVersion": "2.2.0",
       "status": "updated"
     }
   ]

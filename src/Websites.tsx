@@ -32,6 +32,13 @@ export function Websites({state, action, create, showTool, manage, remove, missi
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('name');
   const [opening, setOpening] = useState('');
+  const [configuring,setConfiguring] = useState(false);
+  async function enableHttps() {
+    if(configuring)return;
+    setConfiguring(true);
+    try { await action(()=>window.localdeck.enableLocalHttps()); }
+    finally { setConfiguring(false); }
+  }
   const apachePort = state.services.find(service => service.id === 'apache')?.port ?? 80;
   const filter = query.trim().toLowerCase();
   const total = state.projects.length;
@@ -80,6 +87,13 @@ export function Websites({state, action, create, showTool, manage, remove, missi
       </>}
     </div>
 
+    {state.installation.status==='installed' && !state.settings.simulationMode && <details className="ws-https">
+      <summary>{t('Lokaal HTTPS · optioneel','Local HTTPS · optional')}</summary>
+      <p>{t('HTTP werkt zonder certificaat. Voor lokaal HTTPS vraagt Windows mogelijk om een basiscertificaat van mkcert te vertrouwen. Dit is niet nodig voor updates.','HTTP works without a certificate. Local HTTPS may prompt Windows to trust a mkcert root certificate. Updates do not require it.')}</p>
+      <button className="ghost" disabled={configuring||state.services.some(s=>s.pending)} onClick={enableHttps}>
+        <LockKeyhole/>{configuring?t('Bezig…','Working…'):t('HTTPS instellen of vernieuwen','Set up or renew HTTPS')}
+      </button>
+    </details>}
     {sites.length > 0 ? <div className="ws-list">
       <div className="ws-head" aria-hidden="true">
         <span>Website</span><span>{t('Omgeving', 'Environment')}</span><span>Database</span><span>{t('Acties', 'Actions')}</span>

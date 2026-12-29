@@ -137,16 +137,59 @@ export function projectDatabases(state:AppState,projects:Project[],ids:Set<strin
   }
   names.set(name.toLowerCase(),name);
  }
+ // Secondary databases are explicitly linked during migration, never inferred
+ // from a site's name or supplied by its source files. Reject a replacement.
+ for(const project of projects)for(const link of project.linkedDatabases??[]){
+  if(!validId(link.id)||!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/.test(link.name)||/^(mysql|sys|information_schema|performance_schema)$/i.test(link.name))
+   stop('Ongeldige extra databasekoppeling.');
+  const key=link.name.toLowerCase();
+  const current=state.databases.find(db=>db.name.toLowerCase()===key||db.id===link.id);
+  if(current&&(current.id!==link.id||current.name.toLowerCase()!==key))stop('De extra database is vervangen. Controleer de koppeling: '+link.name);
+  names.set(key,link.name);
+ }
  const databaseNames=[...names.values()];
  const sharedDatabases=databaseNames.filter(name=>{
   const isMatch=(s?:string)=>!!s&&s.toLowerCase()===name.toLowerCase();
   return state.projects.some(p=>{
    if(ids.has(p.id))return false;
-   if(isMatch(p.profile?.databaseName)||isMatch(p.profile?.env?.DB_DATABASE))return true;
+   if(isMatch(p.profile?.databaseName)||isMatch(p.profile?.env?.DB_DATABASE)||p.linkedDatabases?.some(link=>isMatch(link.name)))return true;
    try{return isMatch(decodeURIComponent(new URL(p.profile?.env?.DATABASE_URL||'').pathname.slice(1)))}catch{return false}
   })||state.branchEnvironments.some(b=>!ids.has(b.childProjectId)&&isMatch(b.databaseName));
  });
  return {branches,databaseNames,sharedDatabases};
+}
+
+// Standalone legacy vhosts are not part of localdeck-vhosts.conf. Only
+// consider explicitly registered, unchanged, single-site configurations.
+export function aliasArtifacts(runtime:string,state:AppState,projects:Project[]){
+ const domains:string[]=[],files:string[]=[],folders:string[]=[];
+ for(const project of projects)for(const link of project.localAliases??[]){
+  const {domain,configHash}=link;
+  if(!/^[a-z0-9][a-z0-9-]{0,62}\.local$/.test(domain)||domains.includes(domain)||
+     state.projects.some(p=>p.domain.toLowerCase()===domain||p.id!==project.id&&p.localAliases?.some(a=>a.domain===domain)))
+   stop('Ongeldige of gedeelde lokale domeinkoppeling.');
+  const conf=plainPath(path.join(runtime,'apache','conf',domain+'.conf'));
+  const config=readFileSync(conf,'utf8');
+  const roots=[...config.matchAll(/^\s*DocumentRoot\s+"([^"]+)"/gmi)];
+  const names=[...config.matchAll(/^\s*ServerName\s+(\S+)/gmi)];
+  if(hash(config)!==configHash||roots.length!==1||!same(roots[0][1],project.documentRoot||project.path)||
+     !names.length||names.some(m=>m[1]!==domain)||/^\s*ServerAlias\s/im.test(config))
+   stop('De lokale domeinkoppeling is gewijzigd. Controleer '+domain);
+  domains.push(domain);
+  files.push(conf);
+  const cert=safeDirectory(path.join(runtime,'certs',domain));
+  if(existsSync(cert)){
+   if(readdirSync(cert,{withFileTypes:true}).some(f=>!f.isFile()||!['certificate.pem','private-key.pem'].includes(f.name)))
+    stop('Onbekende bestanden in de certificaatmap van '+domain);
+   folders.push(cert);
+  }
+  const logs=safeDirectory(path.join(runtime,'logs'));
+  if(existsSync(logs))for(const file of readdirSync(logs)){
+   if(file.startsWith(domain+'-')&&/^(access|error)(-\d{8})?\.log$/.test(file.slice(domain.length+1)))
+    files.push(artifactPath(logs,path.join(logs,file)));
+  }
+ }
+ return {domains,files,folders};
 }
 
 export function projectStorage(runtime:string,projects:Project[],ids:Set<string>){

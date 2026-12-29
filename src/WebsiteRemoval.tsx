@@ -50,11 +50,11 @@ export function MissingWebsites({state,items,review,close}:{state:AppState;items
 export function ProjectRemovalDialog({project,state,action,close}:{project:Project;state:AppState;action:StateAction;close:()=>void}){
  const en=state.settings.language==='en',t=(nl:string,eng:string)=>en?eng:nl;
  const modal=useRef<HTMLDialogElement>(null),generation=useRef(0);
- const [plan,setPlan]=useState<WebsiteRemoval>(),[error,setError]=useState(''),[confirmation,typeName]=useState('');
+ const [plan,setPlan]=useState<WebsiteRemoval>(),[error,setError]=useState(''),[accepted,setAccepted]=useState(false);
  const [busy,setBusy]=useState(false),[checking,setChecking]=useState(true),[confirming,confirm]=useState(false);
  const load=async(start=false)=>{
   const turn=++generation.current;
-  typeName('');setChecking(true);setError('');setPlan(undefined);confirm(false);
+  setAccepted(false);setChecking(true);setError('');setPlan(undefined);confirm(false);
   try{
    const next=await window.localdeck.projectRemovalPreview(project.id,start);
    if(turn===generation.current){setPlan(next);confirm(!next.missing&&(!!project.parentProjectId||next.projectIds.length!==1))}
@@ -72,13 +72,13 @@ export function ProjectRemovalDialog({project,state,action,close}:{project:Proje
  const deletionAllowed=!!plan&&!blocked&&(!plan.missing||!unknown);
  const recycle=!!plan&&!plan.missing&&!blocked&&!confirming;
  const finish=async(keep:boolean,archive=false)=>{
-  if(!plan||checking||busy||(archive?!recycle:!keep&&(!deletionAllowed||!confirming||confirmation!==plan.name)))return;
+  if(!plan||plan.projectId!==project.id||checking||busy||(archive?!recycle:!keep&&(!deletionAllowed||!confirming||!accepted)))return;
   setBusy(true);setError('');
   const ok=await action(async()=>{
    try{
     if(archive)await window.localdeck.studio('trash',{action:'move',id:project.id,signature:plan.signature});
     const next=archive?await window.localdeck.getState():keep?await window.localdeck.forgetMissingProject(project.id,plan.signature):
-     await window.localdeck.removeProject(project.id,confirmation,plan.signature);
+     await window.localdeck.removeProject(project.id,accepted,plan.signature);
     if(next.projects.some(p=>p.id===project.id))throw Error(t('Website niet verwijderd.','Site not removed.'));
     clearWebsiteCache(plan.projectIds);
     return next;
@@ -86,7 +86,7 @@ export function ProjectRemovalDialog({project,state,action,close}:{project:Proje
   },{success:{title:archive?t('Website naar prullenbak verplaatst','Site moved to recycle bin'):keep?t('Website uit overzicht gehaald','Site removed from list'):t('Website verwijderd','Website deleted'),
     message:archive?t('Terugzetten via Werkbank → Overdracht & herstel → Prullenbak.','Restore via Workbench → Transfer & recovery → Trash.'):keep?t('De overige bestanden en databases zijn bewaard.','Remaining files and databases were kept.'):plan.name+t(' en de bevestigde onderdelen zijn verwijderd.',' and the confirmed items have been deleted.')}});
   setBusy(false);
-  if(ok)close();else{setPlan(undefined);typeName('')}
+  if(ok)close();else{setPlan(undefined);setAccepted(false)}
  };
  return <dialog className="ld13 ws-confirm" ref={modal} aria-labelledby="ws-confirm-title" aria-describedby="ws-confirm-desc"
   translate="no" onCancel={e=>{e.preventDefault();if(!busy)close()}} onKeyDown={e=>e.stopPropagation()}>
@@ -113,28 +113,27 @@ export function ProjectRemovalDialog({project,state,action,close}:{project:Proje
     <div><Archive/><span><b>{recycle?t('Blijft bewaard buiten de prullenbak','Kept outside the recycle bin'):t('Overige gegevens','Other data')}</b><small>{plan.snapshotCount} snapshots · {plan.backupCount} {t('databaseback-ups','database backups')} · {recycle?t('logboeken en eventuele MySQL-database','logs and any MySQL database'):t('logboeken, taken en lokale instellingen','logs, tasks and local settings')}</small></span></div>
    </div>
    {blocked&&<div className="ws-stop" role="alert">{t('Verwijderen geblokkeerd. Ook een andere website gebruikt: ','Deletion blocked. Another site also uses: ')}{plan.sharedDatabases.join(', ')}</div>}
-   {recycle&&<p>{t('De bestanden, privégegevens en SSL gaan naar de prullenbak. Van een aanwezige database maken we een SQL-kopie. Apache wordt indien nodig kort herstart.','Files, private data and SSL move to the recycle bin. We save a SQL copy of any existing database. Apache may restart briefly.')}</p>}
+   {recycle&&<p>{t('De prullenbak bewaart de website en een kopie van de hoofddatabase als die bestaat. De databases zelf blijven actief. Kies definitief verwijderen om alles samen te wissen.','The recycle bin keeps the site and a copy of the primary database if present. Live databases are kept. Choose permanent deletion to remove everything together.')}</p>}
    {plan.missing&&!confirming&&<p>{t('Kies ‘Bewaren’ om alleen de koppeling uit het overzicht te halen. Met ‘Later’ kun je de map eerst terugzetten.','Choose Keep to remove only the listing. Choose Later to restore the folder first.')}</p>}
-   {confirming&&deletionAllowed&&<>
-    <div className="ws-stop"><b>{t('Dit kan niet ongedaan worden gemaakt.','This cannot be undone.')}</b> {t('Bewaar een eventuele reservekopie buiten LocalDeck.','Save any backups outside LocalDeck.')}</div>
-    <label className="ws-name">{t('Typ de websitenaam ter bevestiging: ','Enter the website name to confirm: ')}<strong>{plan.name}</strong>
-     <input spellCheck={false} autoComplete="off" disabled={busy} value={confirmation} onChange={e=>typeName(e.target.value)}/>
-    </label>
-   </>}
+   {confirming&&deletionAllowed&&<label className="ws-stop ws-consent">
+    <input type="checkbox" checked={accepted} disabled={busy} onChange={event=>setAccepted(event.currentTarget.checked)}/>
+    <span><b>{t('Ja, verwijder ','Yes, permanently delete ')}{plan.name}{t(' en alle hierboven genoemde onderdelen definitief.',' and all items listed above.')}</b>
+     <small>{t('Dit kan niet ongedaan worden gemaakt. Bewaar zo nodig eerst een kopie buiten LocalDeck.','This cannot be undone. Save a copy outside LocalDeck first if needed.')}</small></span>
+   </label>}
   </>}
   {error&&<div className="ws-stop" role="alert">{error}</div>}
   <div className="ws-confirm-actions">
    <button type="button" className="ghost" disabled={busy} onClick={close}>{plan?.missing&&!confirming?t('Later','Later'):t('Annuleren','Cancel')}</button>
    {!plan&&!checking&&<button type="button" className="ghost" onClick={()=>void load()}>{t('Opnieuw controleren','Check again')}</button>}
    {recycle&&<>
-    <button type="button" className="ghost" disabled={busy} onClick={()=>confirm(true)}>{t('Definitief wissen…','Delete permanently…')}</button>
+    <button type="button" className="ghost" disabled={busy} onClick={()=>confirm(true)}>{t('Definitief verwijderen…','Delete permanently…')}</button>
     <button type="button" className="primary" disabled={busy} onClick={()=>void finish(false,true)}><Archive/>{t('Naar prullenbak','Move to recycle bin')}</button>
    </>}
    {plan?.missing&&!confirming&&<>
     <button type="button" className="ghost" disabled={busy} onClick={()=>void finish(true)}><ShieldCheck/>{t('Bewaren','Keep')}</button>
     <button type="button" className="ws-wipe" disabled={busy||!deletionAllowed} onClick={()=>confirm(true)}><Trash2/>{plan.present?.length?t('Database en restanten verwijderen…','Delete database and remaining data…'):t('Restanten verwijderen…','Delete remaining data…')}</button>
    </>}
-   {confirming&&plan&&<button type="button" className="ws-wipe" disabled={!deletionAllowed||busy||confirmation!==plan.name} onClick={()=>void finish(false)}><Trash2/>{t('Definitief verwijderen','Delete permanently')}</button>}
+   {confirming&&plan&&<button type="button" className="ws-wipe" disabled={!deletionAllowed||busy||!accepted} onClick={()=>void finish(false)}><Trash2/>{t('Alles definitief verwijderen','Delete everything permanently')}</button>}
   </div>
   {busy&&<p role="status">{t('Wijzigingen toepassen…','Applying changes…')}</p>}
  </dialog>;

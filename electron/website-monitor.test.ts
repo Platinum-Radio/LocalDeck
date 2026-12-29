@@ -3,7 +3,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {RuntimeManager} from './runtime.js';
-import {siteFolderStatus, WebsiteMonitor} from './website-monitor.js';
+import {approvedRemovalName, siteFolderStatus, WebsiteMonitor} from './website-monitor.js';
 
 const scratch = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.run-work');
 let root:string;
@@ -38,6 +38,21 @@ function fixture() {
 }
 
 describe('Synchronisatie van de websitemap',()=>{
+  it('accepteert alleen een aangevinkt vakje voor de getoonde website en de actuele lijst',async()=>{
+    const {app,site,project,monitor}=fixture();
+    app.createDatabase('shop_db');
+    const preview=await monitor.preview(project.id);
+    for(const value of [false,null,undefined,1,'true',project.name])
+      expect(()=>approvedRemovalName(preview,project.id,preview.signature,value)).toThrow();
+    expect(()=>approvedRemovalName(preview,'other',preview.signature,true)).toThrow();
+    expect(()=>approvedRemovalName(preview,project.id,'stale',true)).toThrow();
+    expect(()=>approvedRemovalName(undefined,project.id,preview.signature,true)).toThrow();
+    expect(siteFolderStatus(site)).toBe('exists');
+    const approved=approvedRemovalName(preview,project.id,preview.signature,true);
+    app.removeProject(project.id,approved,preview.signature);
+    expect(siteFolderStatus(site)).toBe('missing');
+    expect(app.snapshot().databases).toHaveLength(0);
+  });
   it.each([true,false])('meldt pas herhaalde afwezigheid; database aanwezig: %s',async present=>{
     const {app,site,moved,project,monitor}=fixture();
     if(present)app.createDatabase('shop_db');

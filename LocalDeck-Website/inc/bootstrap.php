@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/trust.php';
 
 const LOCALDECK_SITE_ROOT = __DIR__ . '/..';
 const LOCALDECK_SITE_VERSION = '2.1.0';
@@ -164,6 +165,7 @@ function latest_published_release_for_channel(string $channel): array
 
 function release_artifact_is_available(array $release, array $artifact): bool
 {
+    if (!ld_trust_allows((string)($release['version']??''))) return false;
     if (empty($release['published']) || empty($artifact['file'])) {
         return false;
     }

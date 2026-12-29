@@ -15,8 +15,7 @@ function decode(value: unknown, limit: number) {
 }
 
 // Only the compiled-in root is used by the app. A feed cannot nominate its own key.
-export function checkTrust(feed: UpdateManifest, channel: 'stable'|'beta', root = key, now = Math.floor(Date.now()/1000)) {
-  const {trust, ...outer} = feed;
+export function signedDocument(trust: UpdateManifest['trust'], root=key, now=Math.floor(Date.now()/1000)) {
   const raw = decode(trust?.payload, 512 * 1024);
   const signature = decode(trust?.signature, 1024);
   const der = decode(root.spki, 2048);
@@ -26,10 +25,18 @@ export function checkTrust(feed: UpdateManifest, channel: 'stable'|'beta', root 
       createHash('sha256').update(der).digest('hex') !== root.keyId ||
       !verify('sha256', raw, publicKey, signature)) return failure();
   const data = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
-  const {issuedAt, expiresAt, sourceCommit, manifest:m} = data;
-  if (data.purpose !== 'LocalDeck/windows-x64/release/v1' || data.keyId !== root.keyId ||
+  const {issuedAt,expiresAt}=data;
+  if (data.keyId !== root.keyId ||
       !Number.isSafeInteger(issuedAt) || !Number.isSafeInteger(expiresAt) || issuedAt > now + 300 ||
-      expiresAt <= now || expiresAt <= issuedAt || expiresAt - issuedAt > 180*86400 ||
+      expiresAt <= now || expiresAt <= issuedAt || expiresAt - issuedAt > 180*86400) return failure();
+  return data;
+}
+
+export function checkTrust(feed: UpdateManifest, channel: 'stable'|'beta', root = key, now = Math.floor(Date.now()/1000)) {
+  const {trust, ...outer} = feed;
+  const data=signedDocument(trust,root,now);
+  const {expiresAt, sourceCommit, manifest:m} = data;
+  if (data.purpose !== 'LocalDeck/windows-x64/release/v1' ||
       typeof sourceCommit !== 'string' || !/^[a-f0-9]{40}$/.test(sourceCommit) ||
       !isDeepStrictEqual(m, outer) || !m || m.schemaVersion !== 2 || m.channel !== channel ||
       typeof m.signed !== 'boolean' || m.updateStrategy !== 'full' || m.delta ||
@@ -44,5 +51,7 @@ export function checkTrust(feed: UpdateManifest, channel: 'stable'|'beta', root 
         !Number.isSafeInteger(file.packageBytes) || file.packageBytes < 1 || file.packageBytes > 2147483648) return failure();
   }
   if(m.sha256===m.portable.sha256) return failure();
-  return {keyId:root.keyId, expiresAt:expiresAt as number, sourceCommit};
+  if (m.version!=='2.1.0' && (data.windowsTested!==true || data.autoPublish!==true ||
+      typeof data.indexHash!=='string' || !/^[a-f0-9]{64}$/.test(data.indexHash))) return failure();
+  return {keyId:root.keyId, expiresAt:expiresAt as number, sourceCommit, indexHash:data.indexHash as string|undefined};
 }

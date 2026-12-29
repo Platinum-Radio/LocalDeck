@@ -176,7 +176,7 @@ async function scan(state:AppState,archived:Project[]){
  const known=[...state.projects,...archived],used=new Set<string>();
  for(const project of known){
   const profile=project.profile;
-  for(const name of [profile?.databaseName,profile?.env?.DB_DATABASE])if(name)used.add(name.toLowerCase());
+  for(const name of [profile?.databaseName,profile?.env?.DB_DATABASE,...(project.linkedDatabases??[]).map(link=>link.name)])if(name)used.add(name.toLowerCase());
   if(profile?.env?.DATABASE_URL)try{used.add(decodeURIComponent(new URL(profile.env.DATABASE_URL).pathname.slice(1)).toLowerCase())}catch{}
  }
  for(const b of state.branchEnvironments)if(b.databaseName)used.add(b.databaseName.toLowerCase());

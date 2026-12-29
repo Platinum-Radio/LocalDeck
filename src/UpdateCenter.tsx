@@ -4,6 +4,7 @@ import {updateChannelNotice} from './updateChannelNotice';
 import {useState} from 'react';
 import releaseInfo from '../electron/release-info.json';
 import './updates20.css';
+import {TrustCenter} from './TrustCenter';
 
 const versionDate = (value: string | undefined, language: AppSettings['language']) => {
   if (!value) return language === 'en' ? 'Date unavailable' : 'Datum onbekend';
@@ -166,6 +167,7 @@ export function UpdateCenter({state, action}: UpdateProps) {
 
     {canDownload ? <section className="panel updateAvailablePanel"><div><span className="eyebrow">{english ? 'READY TO DOWNLOAD' : 'KLAAR OM TE DOWNLOADEN'}</span><h3>LocalDeck {update.latestVersion}</h3><p>{zipMode ? folderNote : notes}</p></div><button className="primary" onClick={() => void action(() => window.localdeck.downloadUpdate())}><Download />{automaticRecovery ? (english ? 'Create restore point & download' : 'Herstelpunt maken & downloaden') : downloadLabel}</button></section> : null}
 
+    <TrustCenter settings={state.settings}/>
     {installed&&<InstalledNotes release={installed} english={english}/>}
     <OfflineOverview state={state} action={action}/>
     {!stale&&!ahead&&(!installed||available||updateComponents.length>0)&&<section className="updateComposition" aria-label={english ? 'Release composition' : 'Samenstelling van de release'}>
@@ -200,7 +202,7 @@ export function UpdateCenter({state, action}: UpdateProps) {
     </section>
 
     <section className="updateFooterActions">
-      {!zipMode&&!stale ? <button className="ghost" disabled={!update.rollbackUrl} onClick={() => void action(() => window.localdeck.rollbackUpdate())}><RotateCcw />{english ? `Download previous version${update.rollbackVersion ? ` ${update.rollbackVersion}` : ''}` : `Vorige versie${update.rollbackVersion ? ` ${update.rollbackVersion}` : ''} downloaden`}</button> : null}
+
       <button className="ghost" onClick={() => void action(() => window.localdeck.openUpdatesWebsite())}><ExternalLink />{useGitHub ? releaseLabel : english ? 'Complete online changelog' : 'Volledig online wijzigingsoverzicht'}</button>
     </section>
   </div>;

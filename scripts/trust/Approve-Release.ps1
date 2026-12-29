@@ -65,6 +65,12 @@ $payload=[ordered]@{
   issuedAt=$now.ToUnixTimeSeconds();expiresAt=$now.AddDays(180).ToUnixTimeSeconds()
   sourceCommit=$ref;windowsTested=[bool]$Publish;autoPublish=[bool]$Publish;manifest=$feed
 }
+$archive=[IO.Compression.ZipFile]::OpenRead($files[1].Path)
+try {
+  $index=$archive.GetEntry("LocalDeck-$v-Windows-x64/resources/installer/app-integrity.json").Open()
+  try { $payload.indexHash=(Get-FileHash -InputStream $index -Algorithm SHA256).Hash.ToLowerInvariant() }
+  finally { $index.Dispose() }
+} finally { $archive.Dispose() }
 $bytes=[Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Compress -Depth 20))
 if ($bytes.Length -gt 380KB){throw 'Te groot manifest.'}
 Write-Host "LocalDeck Trust | $purpose | Windows x64 | $v | $ref"

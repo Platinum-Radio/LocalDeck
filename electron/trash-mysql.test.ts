@@ -9,6 +9,7 @@ import {expect,it,vi} from 'vitest';
 import {plainPath} from './removal-safety.js';
 import {RuntimeManager} from './runtime.js';
 import {trash} from './trash.js';
+import {approvedRemovalName} from './website-monitor.js';
 
 // Opt-in integration test. Only MySQL binaries are copied, never a data
 // directory, configuration or password. No existing server is a test target.
@@ -87,6 +88,16 @@ it.runIf(process.platform==='win32'&&!!fixture)('restores a native website with 
   await expect(trash(checked,{action:'purge',ids:[id],confirmation:'DELETE',signatures:{[id]:archived.items[0].signature}})).rejects.toThrow();
   expect(existsSync(shop)).toBe(true);
   expect(sql('SELECT COUNT(*) FROM trashsample.letters')).toBe('2');
+  // Only the isolated fixture: confirm permanent removal after a bin restore.
+  expect(owner()).toBe(true);
+  sql('CREATE DATABASE trashsample_other;');
+  checked.refreshDatabases();
+  checked.updateSettings({autoBackup:true});
+  const approved={...checked.projectRemovalPreview('sample'),projectIds:['sample'],present:['trashsample'],missing:false};
+  checked.removeProject('sample',approvedRemovalName(approved,'sample',approved.signature,true),approved.signature);
+  expect(existsSync(shop)).toBe(false);
+  expect(sql("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME LIKE 'trashsample%'")).toBe('trashsample_other');
+  expect(checked.snapshot().backups.some(item=>item.database==='trashsample')).toBe(false);
  }finally{
   vi.restoreAllMocks();
   if(server&&server.exitCode===null){
