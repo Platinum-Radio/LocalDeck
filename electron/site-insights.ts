@@ -1,4 +1,6 @@
-import {lstat,open,realpath,readdir} from 'node:fs/promises';
+import {constants} from 'node:fs';
+import {lstat,open,readdir} from 'node:fs/promises';
+import {plainPath} from './removal-safety.js';
 import path from 'node:path';
 import {rootOf} from './workbench-files.js';
 import type {Project} from './types.js';
@@ -11,16 +13,27 @@ export interface Stack {labels:string[]; recipes:Recipe[]; imageGenerator:boolea
 // Inspect signatures only. Do not source config, import modules, follow aliases
 // or execute project code to identify a framework. Never send file data to the UI.
 export async function boundedText(file:string,tail=false){
- const initial=await lstat(file);
- if(!initial.isFile()||initial.nlink!==1||path.relative(await realpath(file),file)!=='')throw Error('Invalid local file.');
- const handle=await open(file,'r');
+ const handle=await open(plainPath(file),constants.O_RDONLY|(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0));
  try{
-  const stat=await handle.stat();
-  if(!stat.isFile()||stat.dev!==initial.dev||stat.ino!==initial.ino||stat.nlink!==1)throw Error('File changed.');
-  const size=Math.min(stat.size,tail?32768:131072);
+  const stat=await handle.stat({bigint:true});
+  if(!stat.isFile()||stat.nlink!==1n||stat.size>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Invalid local file.');
+  const verify=async()=>{
+   const named=await lstat(plainPath(file),{bigint:true});
+   for(const current of [named,await handle.stat({bigint:true})]){
+    if(!current.isFile()||current.nlink!==1n||current.dev!==stat.dev||current.ino!==stat.ino||
+     current.size!==stat.size||current.mtimeNs!==stat.mtimeNs||current.ctimeNs!==stat.ctimeNs)throw Error('File changed.');
+   }
+  };
+  await verify();
+  const length=Number(stat.size),size=Math.min(length,tail?32768:131072);
   const buffer=Buffer.alloc(size);
-  const {bytesRead}=await handle.read(buffer,0,size,tail?stat.size-size:0);
-  return buffer.toString('utf8',0,bytesRead).replace(/^\uFEFF/,'');
+  for(let offset=0;offset<size;){
+   const {bytesRead}=await handle.read(buffer,offset,size-offset,(tail?length-size:0)+offset);
+   if(!bytesRead)throw Error('Incomplete file.');
+   offset+=bytesRead;
+  }
+  await verify();
+  return buffer.toString('utf8').replace(/^\uFEFF/,'');
  }finally{await handle.close()}
 }
 function manifest(raw:string){

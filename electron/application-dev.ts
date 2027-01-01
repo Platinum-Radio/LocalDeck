@@ -1,6 +1,7 @@
 import {execFile} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
-import {existsSync,readFileSync,writeFileSync,mkdirSync,unlinkSync,lstatSync} from 'node:fs';
+import {existsSync,writeFileSync,mkdirSync,unlinkSync,lstatSync} from 'node:fs';
+import {readCheckedFile,updateCheckedFile} from './safe-fs.js';
 import path from 'node:path';
 import type {Setup} from './application-setup.js';
 import {plainPath} from './removal-safety.js';
@@ -31,13 +32,7 @@ function create(s:Setup,name:string,source:string){
  writeFileSync(target,source,{encoding:'utf8',mode:0o600,flag:'wx'});
 }
 function read(s:Setup,name:string){
- const target=file(s,name),st=lstatSync(target);
- if(!st.isFile()||st.nlink!==1||st.size>1024*1024)throw Error('Ongeldig configuratiebestand.');
- return readFileSync(target,'utf8');
-}
-function replace(s:Setup,name:string,value:string){
- read(s,name);
- writeFileSync(file(s,name),value,'utf8');
+ return readCheckedFile(file(s,name),1024*1024).toString('utf8');
 }
 
 const publicOnly=String.raw`Options -Indexes
@@ -158,9 +153,10 @@ async function moodle(s:Setup){
   '--dataroot='+data,'--dbtype=mysqli','--dbhost=127.0.0.1','--dbport='+s.port,'--dbname='+s.database,
   '--dbuser='+s.dbUser,'--dbpass='+s.dbPassword,'--prefix=ldm_','--fullname='+s.title,'--shortname='+s.title.slice(0,40),
   '--adminuser='+s.username,'--adminpass='+s.password,'--adminemail='+s.email],'Moodle');
- const cfg=read(s,'config.php');
- if(!cfg.includes(s.database)||!cfg.includes("'"+data+"'"))throw Error('Controleer de Moodle-configuratie.');
- replace(s,'config.php',cfg.replace("'"+data+"'", "__DIR__ . '/"+storage+"'"));
+ updateCheckedFile(file(s,'config.php'),1024*1024,cfg=>{
+  if(!cfg.includes(s.database)||!cfg.includes("'"+data+"'"))throw Error('Controleer de Moodle-configuratie.');
+  return cfg.replace("'"+data+"'", "__DIR__ . '/"+storage+"'");
+ });
  await php(s,['-r',start+String.raw`
  $admin=$db->query('SELECT username,email,password FROM ldm_user WHERE id=2')->fetch(PDO::FETCH_ASSOC);
  if(!$admin||$admin['username']!==$ld['username']||$admin['email']!==$ld['email'])exit(24);
@@ -172,8 +168,8 @@ async function moodle(s:Setup){
 
 async function composer(s:Setup){
  const binary=plainPath(path.resolve(s.privateDirectory,'..','composer.phar'));
- if(!existsSync(binary)||!lstatSync(binary).isFile()||
-   createHash('sha256').update(readFileSync(binary)).digest('hex')!=='dd158c0afd41d15fac89e1b4e47b5d42911fe316c3687cd5edac98319b25d028')
+ const phar=readCheckedFile(binary,8*1024*1024);
+ if(createHash('sha256').update(phar).digest('hex')!=='dd158c0afd41d15fac89e1b4e47b5d42911fe316c3687cd5edac98319b25d028')
   throw Error('Herstel de meegeleverde LocalDeck Composer 2.11.2.');
  await php(s,[binary,'install','--no-dev','--no-plugins','--no-scripts','--no-ansi','--no-interaction',
   '--no-progress','--prefer-dist','--quiet'],{},'Composer',true);
@@ -234,16 +230,18 @@ async function symfony(s:Setup){
  create(s,'.htaccess',publicOnly);
  // The official skeleton normally delegates project generation to Flex.
  // Generate the small application explicitly instead of running remote recipes.
- const def=JSON.parse(read(s,'composer.json'));
- // The .99 tag identifies the skeleton; Composer resolves the latest stable
- // framework patch on its matching major.minor line.
- const line=def.extra?.symfony?.require;
- if(def.name!=='symfony/skeleton'||(line!=='7.4.*'&&line!=='8.2.*'))throw Error('Onverwacht Symfony-pakket.');
- delete def.require['symfony/flex'];
- for(const key of Object.keys(def['flex-require']))if(key!=='symfony/runtime')def.require[key]=line;
- def.require['doctrine/dbal']='^4.3';
- delete def['flex-require'];delete def.scripts;delete def.config['allow-plugins'];
- replace(s,'composer.json',JSON.stringify(def,null,4)+'\n');
+ updateCheckedFile(file(s,'composer.json'),1024*1024,source=>{
+  const def=JSON.parse(source);
+  // The .99 tag identifies the skeleton; Composer resolves the latest stable
+  // framework patch on its matching major.minor line.
+  const line=def.extra?.symfony?.require;
+  if(def.name!=='symfony/skeleton'||(line!=='7.4.*'&&line!=='8.2.*'))throw Error('Onverwacht Symfony-pakket.');
+  delete def.require['symfony/flex'];
+  for(const key of Object.keys(def['flex-require']))if(key!=='symfony/runtime')def.require[key]=line;
+  def.require['doctrine/dbal']='^4.3';
+  delete def['flex-require'];delete def.scripts;delete def.config['allow-plugins'];
+  return JSON.stringify(def,null,4)+'\n';
+ });
  create(s,'src/Kernel.php',kernel);
  create(s,'src/Controller/HomeController.php',home);
  create(s,'bin/console',String.raw`#!/usr/bin/env php

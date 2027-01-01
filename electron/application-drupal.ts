@@ -1,6 +1,7 @@
 import type {Setup} from './application-setup.js';
 import {installPhp} from './application-dphp.js';
-import {existsSync,lstatSync,readFileSync,writeFileSync} from 'node:fs';
+import {existsSync,writeFileSync} from 'node:fs';
+import {readCheckedFile,updateCheckedFile} from './safe-fs.js';
 import path from 'node:path';
 import {plainPath} from './removal-safety.js';
 
@@ -68,10 +69,7 @@ export async function setupDrupal(input:Setup):Promise<void>{
   // Apache internally rewrites /site/... to /site/web/... . Keep the actual
   // entry point for Composer, but expose the requested mount to HttpFoundation.
   const index=plainPath(path.join(directory,'index.php'));
-  const stat=lstatSync(index);
-  if(!stat.isFile()||stat.nlink!==1||stat.size>8192)throw Error('Ongeldig Drupal-startbestand.');
-  const php=readFileSync(index,'utf8'),hook="require_once 'autoload_runtime.php';";
-  if(php.split(hook).length!==2)throw Error('Onverwacht Drupal-startbestand.');
+  const hook="require_once 'autoload_runtime.php';";
   // Symfony Runtime loads the front controller twice. Strip the internal
   // segment only once, including when the user's application is named "web".
   const mount=String.raw`if (!defined('LOCALDECK_DRUPAL_MOUNT')) {
@@ -81,12 +79,15 @@ export async function setupDrupal(input:Setup):Promise<void>{
   }
 }
 `;
-  writeFileSync(path.join(input.directory,'.htaccess'),webOnly,{flag:'wx'});
-  writeFileSync(index,php.replace(hook,()=>mount+hook));
+  updateCheckedFile(index,8192,php=>{
+   if(php.split(hook).length!==2)throw Error('Onverwacht Drupal-startbestand.');
+   writeFileSync(plainPath(path.join(input.directory,'.htaccess')),webOnly,{flag:'wx'});
+   return php.replace(hook,()=>mount+hook);
+  });
  }
  const parameters={...input,directory,destination,webLayout};
  await installPhp('Drupal',parameters,['autoload.php','core/includes/install.core.inc','sites/default/default.settings.php'],bootstrap);
- if(!readFileSync(config,'utf8').includes(input.database))throw Error('De Drupal-configuratie ontbreekt.');
+ if(!readCheckedFile(config,1024*1024).toString('utf8').includes(input.database))throw Error('De Drupal-configuratie ontbreekt.');
  const sites=webLayout?'/web/sites/default/':'/sites/default/';
  writeFileSync(path.join(input.directory,'.gitignore'),sites+'settings.php\n'+sites+'files/\n'+(webLayout?'/.localdeck-tmp/\n':''),{flag:'wx'});
 }

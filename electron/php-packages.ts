@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
-import {existsSync,lstatSync,readFileSync,readdirSync} from 'node:fs';
+import {existsSync,lstatSync,readdirSync} from 'node:fs';
+import {readCheckedFile} from './safe-fs.js';
 import {mkdir,mkdtemp,open,rename,rm,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {websiteFiles} from './application-archives.js';
@@ -49,15 +50,15 @@ function verifyFile(file:string,expected:string){
  const stamp=[info.dev,info.ino,info.size,info.ctimeNs,info.mtimeNs].join(':');
  const cached=checked.get(file);
  if(cached?.stamp===stamp&&cached.digest===expected)return;
- if(hash(readFileSync(file))!==expected)invalid();
+ // Cache the digest only if the descriptor still matches this exact stamp.
+ if(hash(readCheckedFile(file,32000000,info))!==expected)invalid();
  if(checked.size>4000)checked.clear();
  checked.set(file,{stamp,digest:expected});
 }
 
 function verifyFolder(dir:string,version:string){
- const file=path.join(plainPath(dir),inventory),stat=lstatSync(file);
- if(!stat.isFile()||stat.size>65536||stat.nlink!==1)invalid();
- const item:Inventory=JSON.parse(readFileSync(file,'utf8'));
+ const file=path.join(plainPath(dir),inventory);
+ const item:Inventory=JSON.parse(readCheckedFile(file,65536).toString('utf8'));
  if(item.version!==version||archiveName.exec(item.archive)?.[1]!==version||!isHash(item.sha256)||
     !item.files||typeof item.files!=='object'||required.some(name=>!isHash(item.files[name])))invalid();
  const known=new Set<string>(Object.keys(item.files));

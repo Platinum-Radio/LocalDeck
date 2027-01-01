@@ -1,4 +1,5 @@
-import {lstatSync,readFileSync} from 'node:fs';
+import {lstatSync} from 'node:fs';
+import {readCheckedFile} from './safe-fs.js';
 import path from 'node:path';
 import {plainPath} from './removal-safety.js';
 import type {AppKind,AppState,InstalledApplication,Project} from './types.js';
@@ -26,9 +27,7 @@ export function installedMarker(root:string,kind:AppKind){
  try{
   const web=kind==='drupal'&&lstatSync(plainPath(path.join(root,'web',def[0])),{throwIfNoEntry:false})?.isFile();
   const file=plainPath(path.join(root,web?'web':'',def[0]));
-  const info=lstatSync(file);
-  if(!info.isFile()||info.nlink!==1||info.size>256*1024)return;
-  const version=readFileSync(file,'utf8').match(def[1])?.[1];
+  const version=readCheckedFile(file,256*1024).toString('utf8').match(def[1])?.[1];
   if(version&&/^(?:\d{1,5}(?:\.\d{1,5}){1,3}|\d{4}-\d\d-\d\d[a-z]?)$/.test(version))return version;
  }catch{/* Missing or linked file: show only the original installation version. */}
 }

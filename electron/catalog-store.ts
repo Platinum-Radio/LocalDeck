@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {readFileSync,existsSync,mkdirSync,renameSync,writeFileSync,lstatSync,copyFileSync,constants} from 'node:fs';
+import {mkdirSync,renameSync,writeFileSync,lstatSync} from 'node:fs';
+import {readCheckedFile} from './safe-fs.js';
 import {plainPath} from './removal-safety.js';
 import {statfsSync} from 'node:fs';
 import {observedVersion} from './application-inspection.js';
@@ -34,21 +35,27 @@ export function normalizeEntry(e:CatalogEntry){
 }
 const file=(base:string,name='catalog.json')=>plainPath(path.join(base,'applications',name));
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
+function catalogFile(name:string){
+ try{return readCheckedFile(name,12000000)}
+ catch(error){
+  if((error as NodeJS.ErrnoException).code==='ENOENT')return;
+  throw Error('Controleer het lokale catalogusbestand.',{cause:error});
+ }
+}
 function load<T>(name:string,fallback:T):T{
- if(!existsSync(name))return fallback;
- const stat=lstatSync(name);
- if(!stat.isFile()||stat.size>12000000||stat.nlink!==1)throw Error('Controleer het lokale catalogusbestand.');
- return JSON.parse(readFileSync(name,'utf8'));
+ const data=catalogFile(name);
+ return data===undefined?fallback:JSON.parse(data.toString('utf8'));
 }
 function write(name:string,value:unknown){
  const data=JSON.stringify(value);
  if(Buffer.byteLength(data)>12000000)throw Error('De catalogus mag maximaal 12 MB zijn.');
  mkdirSync(path.dirname(name),{recursive:true});
+ const previous=catalogFile(name);
  const temp=plainPath(name+'.'+randomUUID()+'.tmp');
  writeFileSync(temp,data,{flag:'wx',mode:0o600});
- if(existsSync(name)){
+ if(previous){
   const copy=temp+'.bak';
-  copyFileSync(name,copy,constants.COPYFILE_EXCL);
+  writeFileSync(copy,previous,{flag:'wx',mode:0o600});
   renameSync(copy,plainPath(name+'.previous'));
  }
  renameSync(temp,name);

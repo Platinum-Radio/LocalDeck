@@ -1,4 +1,4 @@
-import {closeSync,existsSync,fstatSync,fsyncSync,ftruncateSync,lstatSync,openSync,readFileSync,writeFileSync,writeSync} from 'node:fs';
+import {closeSync,constants,existsSync,fstatSync,fsyncSync,ftruncateSync,lstatSync,openSync,readSync,writeFileSync,writeSync} from 'node:fs';
 import path from 'node:path';
 import type {AppState} from './types.js';
 import {requiresHostsEntry,validProjectDomain} from './project-domain.js';
@@ -38,29 +38,54 @@ export function planLocalHosts(text:string,domains:string[],hostsMode:boolean){
 // Keep the actual file and ACLs in place. If it is protected, leave the
 // existing, user-confirmed Windows workflow in charge of the hosts step.
 export function syncManagedFile(file:string,domains:string[],hostsMode:boolean){
- const item=lstatSync(plainPath(file));
  const changed=()=>Error('Windows-hostsbestand gewijzigd. Controleer het bestand en probeer opnieuw.');
- if(!item.isFile()||item.size>4194304||item.nlink!==1)throw changed();
- const original=readFileSync(file);
- const next=Buffer.from(planLocalHosts(original.toString('latin1'),domains,hostsMode),'latin1');
- if(original.equals(next))return true;
- let fd:number;
- try{fd=openSync(file,'r+')}catch(err){
-  if(['EACCES','EPERM'].includes((err as NodeJS.ErrnoException).code||''))return false;
-  throw err;
+ const flags=(constants.O_NOFOLLOW??0)|(constants.O_NONBLOCK??0);
+ let fd:number,writable=true;
+ try{fd=openSync(plainPath(file),constants.O_RDWR|flags)}catch(err){
+  if(!['EACCES','EPERM'].includes((err as NodeJS.ErrnoException).code||''))throw err;
+  fd=openSync(plainPath(file),constants.O_RDONLY|flags);
+  writable=false;
  }
  try{
-  const open=fstatSync(fd);
-  if(open.dev!==item.dev||open.ino!==item.ino||open.nlink!==1||!original.equals(readFileSync(fd)))throw changed();
+  // Read, update and verify one pinned descriptor. The pathname only verifies
+  // that this handle still refers to the intended regular, single-link file.
+  const verify=()=>{
+   const open=fstatSync(fd,{bigint:true}),named=lstatSync(plainPath(file),{bigint:true});
+   if(!open.isFile()||!named.isFile()||open.nlink!==1n||named.nlink!==1n||
+    open.ino!==named.ino||open.dev!==named.dev||open.size>4194304n)throw changed();
+   return open;
+  };
+  const read=()=>{
+   const before=verify(),buf=Buffer.alloc(Number(before.size));
+   for(let offset=0;offset<buf.length;){
+    const n=readSync(fd,buf,offset,buf.length-offset,offset);
+    if(!n)throw changed();
+    offset+=n;
+   }
+   const after=verify();
+   if(before.size!==after.size||before.mtimeNs!==after.mtimeNs||before.ctimeNs!==after.ctimeNs)throw changed();
+   return buf;
+  };
+  const original=read();
+  const next=Buffer.from(planLocalHosts(original.toString('latin1'),domains,hostsMode),'latin1');
+  if(original.equals(next))return true;
+  if(next.length>4194304)throw changed();
+  if(!writable)return false;
   const backup=file+'.localdeck.bak';
-  if(!existsSync(backup))writeFileSync(backup,original,{flag:'wx'});
+  try{writeFileSync(backup,original,{flag:'wx'})}
+  catch(err){if((err as NodeJS.ErrnoException).code!=='EEXIST')throw err}
   const write=(buf:Buffer)=>{
-   if(writeSync(fd,buf,0,buf.length,0)!==buf.length)throw changed();
+   verify();
+   for(let offset=0;offset<buf.length;){
+    const n=writeSync(fd,buf,offset,buf.length-offset,offset);
+    if(!n)throw changed();
+    offset+=n;
+   }
    ftruncateSync(fd,buf.length);
    fsyncSync(fd);
-   if(!buf.equals(readFileSync(file)))throw changed();
+   if(!buf.equals(read()))throw changed();
   };
-  if(!original.equals(readFileSync(file)))throw changed();
+  if(!original.equals(read()))throw changed();
   try{write(next)}catch(err){write(original);throw err}
   return true;
  }finally{closeSync(fd)}

@@ -1,7 +1,8 @@
 import path from 'node:path';
 import {cp} from 'node:fs/promises';
 import {randomUUID,createHash} from 'node:crypto';
-import {mkdirSync,existsSync,readFileSync,writeFileSync,lstatSync,renameSync,constants,copyFileSync} from 'node:fs';
+import {mkdirSync,existsSync,writeFileSync,lstatSync,renameSync} from 'node:fs';
+import {readCheckedFile} from './safe-fs.js';
 import type {RuntimeManager} from './runtime.js';
 import {applicationAdmin,appTarget,installApplication} from './applications.js';
 import {releases,joomlaLts,language,fetchArchive,type ArchiveKind} from './application-archives.js';
@@ -30,14 +31,14 @@ export function assertCatalogConsent(state:AppState,req:CatalogTask){
 }
 export function importArchive(state:AppState,file:string){
  const base=state.settings.dataDirectory;
- const src=plainPath(file),stat=lstatSync(src);
- if(!stat.isFile()||stat.size>200000000||stat.nlink!==1)throw Error('Kies een lokaal ZIP-installatiepakket.');
+ // Hash, unpack and cache the same snapshot, never a reopened source path.
+ const data=readCheckedFile(plainPath(file),200000000);
  const known=[...Object.entries(releases),['joomla',joomlaLts] as const,['wordpress-nl',language] as const,
   ['wordpress',{version:wordpressVersion,size:wordpressSize,sha:wordpressSha}] as const];
- const hash=createHash('sha256').update(readFileSync(src)).digest('hex');
- const hit=known.find(([,def])=>def.size===stat.size&&def.sha===hash);
- if(!hit&&stat.size<=1000022){
-  const entry=unpackRecipe(readFileSync(src)),view=catalogView(state);
+ const hash=createHash('sha256').update(data).digest('hex');
+ const hit=known.find(([,def])=>def.size===data.length&&def.sha===hash);
+ if(!hit&&data.length<=1000022){
+  const entry=unpackRecipe(data),view=catalogView(state);
   if(view.cards.some(c=>c.name.toLowerCase()===entry.name.toLowerCase()))throw Error('Deze naam bestaat al. Kies een unieke naam in Webbeheer.');
   catalogChange(state,{entry,revision:view.revision,operation:'add'});
   return entry.name+' toegevoegd aan de catalogus. Er is niets geïnstalleerd.';
@@ -47,8 +48,9 @@ export function importArchive(state:AppState,file:string){
  const dir=plainPath(path.join(base,'applications','cache'));
  mkdirSync(dir,{recursive:true});
  const to=plainPath(path.join(dir,kind+'-'+pkg.version+'.zip'));
- if(!existsSync(to))copyFileSync(src,to,constants.COPYFILE_EXCL);
- if(createHash('sha256').update(readFileSync(to)).digest('hex')!==hash)throw Error('De cache bevat een afwijkend pakket.');
+ try{writeFileSync(to,data,{flag:'wx',mode:0o600})}
+ catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error}
+ if(!readCheckedFile(to,data.length).equals(data))throw Error('De cache bevat een afwijkend pakket.');
  return kind+' '+pkg.version+' · gecontroleerd en lokaal beschikbaar.';
 }
 export async function cacheApplication(base:string,kind:AppKind,state?:AppState,id?:string){

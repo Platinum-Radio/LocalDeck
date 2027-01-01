@@ -1,6 +1,7 @@
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
-import {lstatSync,readFileSync,renameSync,writeFileSync} from 'node:fs';
+import {renameSync,writeFileSync} from 'node:fs';
+import {readCheckedFile} from './safe-fs.js';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {matchesServiceOwner,type WindowsPortOwner} from './service-monitor.js';
@@ -47,9 +48,7 @@ export function matchesReceipt(item:ResumedService,owner?:WindowsPortOwner):bool
 export function previousService(dir:string,endpoint:ServiceEndpoint,owner?:WindowsPortOwner):ResumedService|undefined{
  if(owner?.address!=='127.0.0.1')return;
  try{
-  const file=receiptPath(dir,endpoint),info=lstatSync(file);
-  if(!info.isFile()||info.size>4096)return;
-  const saved=JSON.parse(readFileSync(file,'utf8'));
+  const saved=JSON.parse(readCheckedFile(receiptPath(dir,endpoint),4096).toString('utf8'));
   if(saved.id!==endpoint.id||saved.port!==endpoint.port||saved.version!==endpoint.version||
    typeof saved.exe!=='string'||saved.exe.toLowerCase()!==endpoint.exe.toLowerCase())return;
   const {pid,creationTicks,rootPid,rootTicks}=saved;
@@ -167,28 +166,31 @@ function standardProfile(dir:string,id:Profile,bytes:Buffer){
    localDirectives.has(line));
 }
 export function cacheServiceProfile(dir:string,id:Profile){
- const file=plainPath(profilePath(dir,id)),info=lstatSync(file);
- if(!info.isFile()||info.size>32000)return;
- const bytes=readFileSync(file);
+ const file=plainPath(profilePath(dir,id));
+ let bytes:Buffer;
+ try{bytes=readCheckedFile(file,32000)}
+ catch(err){if((err as NodeJS.ErrnoException).code==='EFBIG')return;throw err}
  if(!standardProfile(dir,id,bytes))return;
  const copy=plainPath(file+'.last-good.json'),temp=copy+'.'+randomUUID()+'.tmp';
  const record=JSON.stringify({file,digest:digest(bytes),data:bytes.toString('base64')});
- if(lstatSync(copy,{throwIfNoEntry:false})?.size===Buffer.byteLength(record)&&readFileSync(copy,'utf8')===record)return;
+ try{
+  if(readCheckedFile(copy,65536).toString('utf8')===record)return;
+ }catch(err){
+  if((err as NodeJS.ErrnoException).code!=='ENOENT')throw err;
+ }
  writeFileSync(temp,record,{flag:'wx',mode:0o600});
  renameSync(temp,copy);
 }
 export function restoreMissingProfile(dir:string,id:Profile,port:number){
  try{
   const file=plainPath(profilePath(dir,id));
-  if(lstatSync(file,{throwIfNoEntry:false}))return false;
-  const copy=plainPath(file+'.last-good.json'),info=lstatSync(copy);
-  if(!info.isFile()||info.size>65536)return false;
-  const saved=JSON.parse(readFileSync(copy,'utf8'));
+  const saved=JSON.parse(readCheckedFile(file+'.last-good.json',65536).toString('utf8'));
   if(saved.file!==file||typeof saved.data!=='string')return false;
   const bytes=Buffer.from(saved.data,'base64');
   if(digest(bytes)!==saved.digest||!standardProfile(dir,id,bytes))return false;
   const ports=[...bytes.toString('utf8').matchAll(id==='apache'?/^Listen (?:127\.0\.0\.1|\[::1\]):(\d+)$/gm:/^port=(\d+)$/gm)];
   if(!ports.length||ports.some(match=>Number(match[1])!==port))return false;
+  // Creation and the missing-file check must be the same operation.
   writeFileSync(file,bytes,{flag:'wx',mode:0o600});
   return true;
  }catch{return false}

@@ -1,4 +1,4 @@
-import {lstatSync,readFileSync} from 'node:fs';
+import {readCheckedFile} from './safe-fs.js';
 import path from 'node:path';
 import {plainPath} from './removal-safety.js';
 
@@ -9,8 +9,8 @@ function aliasConfigs(main:string,confDir:string){
  const includes=/^[ \t]*Include(?:Optional)?[ \t]+(["']?)conf[\\/]([a-z0-9][a-z0-9-]{0,62}\.local\.conf)\1[ \t]*(?:#.*)?$/gim;
  for(const match of main.matchAll(includes)){
   const file=plainPath(path.join(confDir,match[2]));
-  const stat=lstatSync(file,{throwIfNoEntry:false});
-  if(stat?.isFile()&&stat.nlink===1)configs.push(readFileSync(file,'utf8'));
+  try{configs.push(readCheckedFile(file,1024*1024).toString('utf8'))}
+  catch(err){if((err as NodeJS.ErrnoException).code!=='ENOENT')throw err}
  }
  return configs;
 }

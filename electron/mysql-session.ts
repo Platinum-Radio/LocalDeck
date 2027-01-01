@@ -1,4 +1,5 @@
-import {lstatSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node:fs';
+import {lstatSync,readdirSync,renameSync,writeFileSync} from 'node:fs';
+import {readCheckedFile} from './safe-fs.js';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {matchesServiceOwner,type WindowsPortOwner} from './service-monitor.js';
@@ -16,9 +17,7 @@ const executable=(dir:string)=>path.join(dir,'mysql','bin','mysqld.exe');
 
 export function readMysqlSession(dir:string):MysqlSession|undefined {
   try{
-    const file=sessionPath(dir),stat=lstatSync(file);
-    if(!stat.isFile()||stat.size>512)return;
-    const saved=JSON.parse(readFileSync(file,'utf8'));
+    const saved=JSON.parse(readCheckedFile(sessionPath(dir),512).toString('utf8'));
     if(Number.isSafeInteger(saved?.pid)&&saved.pid>0&&Number.isInteger(saved.port)&&saved.port>0&&saved.port<=65535
       &&typeof saved.creationTicks==='string'&&/^[1-9]\d{16,18}$/.test(saved.creationTicks))return saved;
   }catch{/* No verified previous launch. */}
@@ -35,8 +34,7 @@ export function mysqlPidMatches(dir:string,pid:number){
     if(!lstatSync(data).isDirectory())return false;
     const files=readdirSync(data).filter(name=>/\.pid$/i.test(name));
     if(files.length!==1)return false;
-    const file=path.join(data,files[0]),stat=lstatSync(file);
-    return stat.isFile()&&stat.size<=32&&readFileSync(file,'utf8').trim()===String(pid);
+    return readCheckedFile(path.join(data,files[0]),32).toString('utf8').trim()===String(pid);
   }catch{return false}
 }
 

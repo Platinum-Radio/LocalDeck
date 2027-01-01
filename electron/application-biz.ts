@@ -66,7 +66,8 @@ function clean(input:Setup,required:string,config:string){
 }
 function ignore(input:Setup,content:string){
  const file=plainPath(path.join(input.directory,'.gitignore'));
- if(!existsSync(file))writeFileSync(file,content+'\n',{flag:'wx'});
+ try{writeFileSync(file,content+'\n',{flag:'wx'})}
+ catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error}
 }
 
 async function woocommerce(input:Setup){

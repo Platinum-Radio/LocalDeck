@@ -1,7 +1,8 @@
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {lstat,readFile,readdir} from 'node:fs/promises';
+import {lstat,readdir} from 'node:fs/promises';
+import {readCheckedFile} from './safe-fs.js';
 import {phpFor} from './catalog-options.js';
 import {inspectStack} from './site-insights.js';
 import {plainPath} from './removal-safety.js';
@@ -80,9 +81,8 @@ function collect(data:unknown,req:Requirements,conflict=false){
 async function composer(root:string,req:Requirements){
  for(const file of ['composer.json','composer.lock']){
   try{
-   const name=plainPath(path.join(root,file)),stat=await lstat(name);
-   if(!stat.isFile()||stat.nlink!==1||stat.size>6*1024*1024){req.unknown=true;continue}
-   const data=JSON.parse((await readFile(name,'utf8')).replace(/^\uFEFF/,''));
+   const name=plainPath(path.join(root,file));
+   const data=JSON.parse(readCheckedFile(name,6*1024*1024).toString('utf8').replace(/^\uFEFF/,''));
    collect(data.require,req);collect(data.conflict,req,true);collect(data.platform,req);
    if(file==='composer.lock'&&Array.isArray(data.packages)){
     for(const pkg of data.packages){

@@ -1,9 +1,10 @@
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {lstatSync,realpathSync} from 'node:fs';
-import {mkdir,open,readdir,writeFile} from 'node:fs/promises';
+import {mkdir,readdir,writeFile} from 'node:fs/promises';
 import {crc32,inflateRawSync} from 'node:zlib';
 import {plainPath} from './removal-safety.js';
+import {readCheckedFile} from './safe-fs.js';
 
 // Only numbered English releases, never "latest". Dutch translations use
 // the unchanged 7.2 language pack, separately pinned in application-archives.
@@ -53,25 +54,17 @@ export async function verifiedZip(cacheDir:string){
  const version=wordpressVersion,archiveSize=wordpressSize,sha=wordpressSha,zipName='wordpress-'+version+'.zip';
  await mkdir(plainPath(cacheDir),{recursive:true,mode:0o700});
  const file=plainPath(path.join(cacheDir,zipName));
- const old=lstatSync(file,{throwIfNoEntry:false});
- if(old){
-  if(!old.isFile()||old.nlink!==1)invalid();
-  const stream=await open(file,'r');
-  try{
-   const info=await stream.stat();
-   if(info.ino!==old.ino||info.dev!==old.dev||info.nlink!==1)invalid();
-   if(info.size===archiveSize){
-    const data=Buffer.alloc(archiveSize);
-    let offset=0;
-    while(offset<data.length){
-     const {bytesRead}=await stream.read(data,offset,data.length-offset,offset);
-     if(!bytesRead)break;
-     offset+=bytesRead;
-    }
-    if(offset===archiveSize&&valid(data,archiveSize,sha))return data;
-   }
-   throw Error('De WordPress-cache is beschadigd. Verplaats '+zipName+' uit '+cacheDir+' en probeer opnieuw.');
-  }finally{await stream.close()}
+ const damaged=()=>Error('De WordPress-cache is beschadigd. Verplaats '+zipName+' uit '+cacheDir+' en probeer opnieuw.');
+ let cached:Buffer|undefined;
+ try{cached=readCheckedFile(file,archiveSize)}
+ catch(error){
+  const code=(error as NodeJS.ErrnoException).code;
+  if(code==='EFBIG')throw damaged();
+  if(code!=='ENOENT')throw error;
+ }
+ if(cached){
+  if(valid(cached,archiveSize,sha))return cached;
+  throw damaged();
  }
  const data=await download(version,archiveSize,sha);
  // No overwrite, including on simultaneous installs. Only the already verified

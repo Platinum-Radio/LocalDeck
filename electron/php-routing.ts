@@ -1,5 +1,6 @@
 import path from 'node:path';
-import {existsSync,readFileSync,renameSync,mkdirSync,writeFileSync,lstatSync,unlinkSync} from 'node:fs';
+import {existsSync,renameSync,mkdirSync,writeFileSync,unlinkSync} from 'node:fs';
+import {readCheckedFile} from './safe-fs.js';
 import {randomUUID,createHash} from 'node:crypto';
 import {plainPath} from './removal-safety.js';
 import type {Project} from './types.js';
@@ -12,9 +13,9 @@ export function managerDir(root:string,id:string){
  return plainPath(path.join(root,'php-manager','sites',id));
 }
 export function atomicText(file:string,content:string){
- const target=plainPath(file),stat=lstatSync(target,{throwIfNoEntry:false});
- if(stat&&(!stat.isFile()||stat.nlink!==1))throw Error('PHP Manager: ongeldig bestand.');
- if(stat&&readFileSync(target,'utf8')===content)return;
+ const target=plainPath(file);
+ try{if(readCheckedFile(target,16*1024*1024).toString('utf8')===content)return}
+ catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error}
  const tmp=target+'.'+randomUUID()+'.tmp';
  writeFileSync(tmp,content,{flag:'wx'});
  try{renameSync(tmp,target)}catch(error){unlinkSync(tmp);throw error}
@@ -92,7 +93,7 @@ export function installSiteHandlers(root:string,p:Project,versions:{version:stri
   if(!/^[a-z0-9][a-z0-9-]{0,62}\.local$/.test(a.domain))continue;
   const conf=plainPath(path.join(root,'apache','conf',a.domain+'.conf'));
   if(!existsSync(conf))continue;
-  const src=readFileSync(conf,'utf8');
+  const src=readCheckedFile(conf,16*1024*1024).toString('utf8');
   if(src.includes(include)||digest(src)!==a.configHash)continue;
   const block=/^[ \t]*ScriptAlias \/__localdeck_php__\/ "[^"\n]+"\s*<Directory "[^"\n]+">\s*Options ExecCGI\s*Require (?:ip 127\.0\.0\.1 ::1|all granted)\s*<\/Directory>\s*AddHandler ([\w-]+) \.php[ \t]*\r?$/gm;
   const matches=[...src.matchAll(block)];
@@ -102,7 +103,7 @@ export function installSiteHandlers(root:string,p:Project,versions:{version:stri
   if(updated===after)continue;
   const saved=path.join(site,a.domain+'.before-php.conf');
   if(!existsSync(saved))atomicText(saved,src);
-  if(readFileSync(conf,'utf8')!==src)throw Error('Apache-configuratie gewijzigd.');
+  if(readCheckedFile(conf,16*1024*1024).toString('utf8')!==src)throw Error('Apache-configuratie gewijzigd.');
   atomicText(conf,updated);
   a.configHash=digest(updated);
  }

@@ -1,7 +1,8 @@
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {existsSync,lstatSync,realpathSync} from 'node:fs';
-import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
+import {mkdir,readdir,writeFile} from 'node:fs/promises';
+import {readCheckedFile} from './safe-fs.js';
 import {crc32,inflateRawSync} from 'node:zlib';
 import {plainPath} from './removal-safety.js';
 
@@ -102,12 +103,13 @@ export async function fetchArchive(kind:ArchiveKind|'wordpress-nl',cache:string,
  if(version!==undefined&&version!==def.version)bad();
  await mkdir(plainPath(cache),{recursive:true});
  const file=plainPath(path.join(cache,name));
- if(existsSync(file)){
-  const s=lstatSync(file);
-  if(!s.isFile()||s.nlink!==1||s.size!==def.size)bad();
-  const data=await readFile(file);
-  if(digest(data)!==def.sha)bad();
-  return data;
+ try{
+  const cached=readCheckedFile(file,def.size);
+  if(cached.length!==def.size||digest(cached)!==def.sha)bad();
+  return cached;
+ }catch(error){
+  // Only an absent cache entry permits downloading. Reject damaged or linked archives.
+  if((error as NodeJS.ErrnoException).code!=='ENOENT')bad();
  }
  let response:Response;
  try{
@@ -132,7 +134,7 @@ export async function fetchArchive(kind:ArchiveKind|'wordpress-nl',cache:string,
   }
  }finally{await stream.cancel().catch(()=>{})}
  if(pos!==def.size||digest(data)!==def.sha)bad();
- await writeFile(file,data,{flag:'wx',mode:0o600});
+ await writeFile(plainPath(file),data,{flag:'wx',mode:0o600});
  return data;
 }
 export function safeZipName(name:string){
@@ -293,9 +295,9 @@ export async function cachedPreview(base:string,id:string){
  if(!Object.hasOwn(images,id))return;
  const pkg=id==='wordpress'?{version:wordpressVersion,size:wordpressSize,sha:wordpressSha}:releases[id as ArchiveKind];
  const file=plainPath(path.join(base,'applications','cache',id+'-'+pkg.version+'.zip'));
- if(!existsSync(file)||lstatSync(file).size!==pkg.size)return;
- const data=await readFile(file);
- if(digest(data)!==pkg.sha)return;
+ let data:Buffer;
+ try{data=readCheckedFile(file,pkg.size)}catch{return}
+ if(data.length!==pkg.size||digest(data)!==pkg.sha)return;
  for(const {name,body} of files(data,'')){
   if(name===images[id])return 'data:image/'+(name.endsWith('.png')?'png':'jpeg')+';base64,'+body.toString('base64');
  }

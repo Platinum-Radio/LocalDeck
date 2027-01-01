@@ -1,6 +1,7 @@
 import type {Setup} from './application-setup.js';
 import {execFile} from 'node:child_process';
-import {lstatSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {lstatSync,writeFileSync,existsSync} from 'node:fs';
+import {updateCheckedFile} from './safe-fs.js';
 import {plainPath} from './removal-safety.js';
 import path from 'node:path';
 
@@ -63,15 +64,16 @@ export async function setupJoomla(input:Setup):Promise<void>{
     existsSync(config)||!lstatSync(plainPath(path.join(root,'installation','joomla.php')),{throwIfNoEntry:false})?.isFile())
    throw Error('Joomla vereist een schoon installatiepakket en een eigen databasegebruiker.');
  await run(input,install);
- if(!lstatSync(config,{throwIfNoEntry:false})?.isFile()||existsSync(plainPath(path.join(root,'installation'))))
+ if(existsSync(plainPath(path.join(root,'installation'))))
   throw Error('Joomla heeft de installatie niet afgerond.');
  // Joomla records absolute paths in configuration.php. Resolve relative to the
  // final directory even if the LocalDeck project is subsequently relocated.
- const before=readFileSync(config,'utf8');
- const next=before.replace(/^([ \t]*public\s+\$(log_path|tmp_path)\s*=\s*)[^\r\n]*;[ \t]*$/gm,
-  (_,prefix,field)=>prefix+"__DIR__ . '/"+(field==='log_path'?'administrator/logs':'tmp')+"';");
- if(!next.includes("__DIR__ . '/administrator/logs'")||!next.includes("__DIR__ . '/tmp'"))throw Error('Controleer de Joomla-mappen.');
- writeFileSync(config,next,'utf8');
+ updateCheckedFile(config,1024*1024,before=>{
+  const next=before.replace(/^([ \t]*public\s+\$(log_path|tmp_path)\s*=\s*)[^\r\n]*;[ \t]*$/gm,
+   (_,prefix,field)=>prefix+"__DIR__ . '/"+(field==='log_path'?'administrator/logs':'tmp')+"';");
+  if(!next.includes("__DIR__ . '/administrator/logs'")||!next.includes("__DIR__ . '/tmp'"))throw Error('Controleer de Joomla-mappen.');
+  return next;
+ });
  await run(input,verify);
  writeFileSync(plainPath(path.join(root,'.gitignore')),'/configuration.php\n/administrator/logs/\n/tmp/\n',{flag:'wx'});
 }
