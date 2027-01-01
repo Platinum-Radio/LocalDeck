@@ -49,7 +49,7 @@ function Service-Definition([string]$Id){
   switch($Id){
     'apache' {@{Name='Apache';Exe=Join-Path $RuntimeDir 'apache\bin\httpd.exe';Args="-f `"$(Join-Path $RuntimeDir 'apache\conf\httpd-localdeck.conf')`" -DFOREGROUND"}}
     'php' {@{Name='PHP FastCGI';Exe=Join-Path $php 'php-cgi.exe';Args=Php-PoolArgs $php (Port php 9000);Env='<env name="PHP_FCGI_CHILDREN" value="2" />'}}
-    'mysql' {@{Name='MySQL';Exe=Join-Path $RuntimeDir 'mysql\bin\mysqld.exe';Args="--defaults-file=`"$(Join-Path $RuntimeDir 'my.ini')`" --port=$(Port mysql 3306) --console"}}
+    'mysql' {@{Name='MySQL';Exe=Join-Path $RuntimeDir 'mysql\bin\mysqld.exe';Args="--defaults-file=`"$(Join-Path $RuntimeDir 'my.ini')`" --port=$(Port mysql 3306) --bind-address=127.0.0.1 --mysqlx-bind-address=127.0.0.1 --console"}}
     'phpmyadmin' {$password=MySql-Password;@{Name='phpMyAdmin';Exe=Join-Path $php 'php.exe';Args="-d opcache.cache_id=$(Php-CacheId $php)-pma -S 127.0.0.1:$(Port phpmyadmin 8080) -t `"$(Join-Path $RuntimeDir 'phpmyadmin')`"";Env="<env name=`"LOCALDECK_MYSQL_PASSWORD`" value=`"$(Escape-Xml $password)`" />"}}
     'mail' {$maxAge=Mail-MaxAge;@{Name='Mailpit';Exe=Join-Path $RuntimeDir 'mailpit\mailpit.exe';Args="--listen 127.0.0.1:$(Port mail 8025) --smtp 127.0.0.1:$(Smtp-Port) --database `"$(Join-Path $RuntimeDir 'mailpit.db')`" --disable-version-check --max $(Mail-Max)$(if($maxAge){" --max-age $maxAge"})"}}
     'redis' {@{Name='Redis';Exe=Join-Path $RuntimeDir 'redis\redis-server.exe';Args="--bind 127.0.0.1 --port $(Port redis 6379)"}}

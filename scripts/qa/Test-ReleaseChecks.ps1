@@ -11,11 +11,26 @@ function Expect-Rejection([scriptblock]$Test,[string]$Reason){
 Assert-TrustCandidateVersion '2.1.0'
 Expect-Rejection { Assert-TrustCandidateVersion '2.0.1' } 'Trust vereist'
 Expect-Rejection { Assert-ReleaseMode 'stable' $true '2.1.0' } 'Een stabiele release'
-Expect-Rejection { Assert-ReleaseMode 'stable' $true '2.2.0' } 'Een stabiele release'
 Assert-ReleaseMode 'stable' $false
 Assert-ReleaseMode 'beta' $true
 Assert-ReleaseMode 'stable' $true '2.0.1'
 Assert-ReleaseMode 'stable' $false '2.0.2'
+$manualInfo=[pscustomobject]@{localOnly=$false;manualOnly=$true;release=@{version='2.4.0';channel='stable';notes='NL';notesEn='EN';changes=@('NL');changesEn=@('EN')}}
+Assert-Manual240Source '2.4.0' $manualInfo
+Expect-Rejection {Assert-FeedAllowed $manualInfo} 'Uitsluitend handmatige downloads'
+$manualInfo.manualOnly=$false
+Assert-FeedAllowed $manualInfo
+Expect-Rejection {Assert-Manual240Source '2.4.0' $manualInfo} 'Handmatige downloads'
+$manualInfo.manualOnly=$true
+Expect-Rejection {Assert-ReleaseMode 'stable' $true '2.4.0'} 'Een stabiele release'
+foreach($invalid in '2.2.1','2.4.0-test','2.4.0.0','2.4.0 ','2.4.1'){
+  Expect-Rejection {Assert-Manual240Source $invalid $manualInfo} 'Handmatige downloads'
+}
+$manualInfo.localOnly=$true
+Expect-Rejection {Assert-Manual240Source '2.4.0' $manualInfo} 'Handmatige downloads'
+$manualInfo.localOnly=$false
+$manualInfo.release.channel='preview'
+Expect-Rejection {Assert-Manual240Source '2.4.0' $manualInfo} 'Handmatige downloads'
 foreach($invalid in '2.0.0','2.0.2','2.0.1-test','2.0.1.0','2.0.1 ','2.0.1+other'){
   Expect-Rejection {Assert-ReleaseMode 'stable' $true $invalid} 'Een stabiele release'
 }

@@ -36,12 +36,32 @@ declare global{
  type UpdateState=LocalDeckUpdateState;
 
  interface Window{localdeck:{
+  onShutdown?(callback:(stage:string)=>void):()=>void;
+  nextcloudAvailable():Promise<boolean>;
+  catalog():Promise<import('../electron/catalog-options').CatalogView>;
+  refreshCatalog():Promise<import('../electron/catalog-options').CatalogView>;
+  onCatalog(callback:(message:string)=>void):()=>void;
+  catalogPreview(kind:string):Promise<string|undefined>;
+  catalogTask(req:Record<string,string>):Promise<{next?:AppState;message:string}>;
+  applicationHttps():Promise<number|null>;
+  installApplication(input:import('../electron/types').ApplicationRequest):Promise<{next:AppState;access?:import('../electron/types').PackageAccess;restart?:boolean}>;
+  openApplication(projectId:string,slug:string,admin:boolean):Promise<void>;
+  onApplicationPhase(callback:(phase:import('../electron/types').ApplicationPhase)=>void):()=>void;
+  renameProject(request:{action:'preview';id:string;name:string}):Promise<{name:string;changes:{label:string;from:string;to:string}[];warnings:string[];blockers:string[];token:string}>;
+  renameProject(request:{action:'apply';id:string;name:string;token:string}):Promise<AppState>;
+  data230(request:unknown):Promise<any>;
+  hosting230(request:unknown):Promise<any>;
+  smart230(request:unknown):Promise<any>;
+  pins240(ids:string[]):Promise<void>;
+  transfer240(request:Record<string,unknown>):Promise<import('../electron/transfer240').TransferResult>;
   connectSetting?:(enable?:boolean)=>Promise<boolean|null>;
   listenConnect?:(open:(kind:import('../electron/connect').ConnectTemplate)=>void)=>()=>void;
-  studio(scope:'projects'|'workbench'|'overview'|'delivery'|'maintenance'|'capsules'|'trash'|'database'|'hub',request:Record<string,unknown>):Promise<any>;
+  studio(scope:'projects'|'workbench'|'overview'|'delivery'|'maintenance'|'capsules'|'trash'|'hub',request:Record<string,unknown>):Promise<any>;
   getState():Promise<AppState>;toggleService(id:ServiceId,start?:boolean):Promise<AppState>;toggleAll(start:boolean):Promise<AppState>;updateServicePort(id:ServiceId,port:number):Promise<AppState>;autoPort(id:ServiceId):Promise<AppState>;inspectPort(id:ServiceId):Promise<import('../electron/types').PortConflictInfo>;portAutopilot(id:ServiceId):Promise<AppState>;inspectAllPorts():Promise<AppState>;saveStartProfile(profile:{id?:string;name:string;description?:string;services:ServiceId[];projectIds?:string[]}):Promise<AppState>;deleteStartProfile(id:string):Promise<AppState>;applyStartProfile(id:string):Promise<AppState>;cancelOperation(id:string):Promise<AppState>;retryOperation(id:string):Promise<AppState>;dismissOperation(id:string):Promise<AppState>;clearCompletedOperations():Promise<AppState>;rollbackSafeChange(id:string):Promise<AppState>;
   runDiagnostics():Promise<AppState>;repairRuntime():Promise<AppState>;repairAll():Promise<AppState>;installRuntime():Promise<AppState>;setRuntimeMode(mode:RuntimeMode):Promise<AppState>;syncDomains():Promise<AppState>;enableLocalHttps():Promise<AppState>;exportDiagnostics():Promise<AppState>;exportSupportBundle():Promise<AppState>;
-  addProject(project:Omit<Project,'id'|'createdAt'>):Promise<AppState>;scaffoldProject(project:{name:string;parentDir:string;domain:string;phpVersion:string;template:'php'|'wordpress'|'laravel'|'symfony'|'drupal'}):Promise<AppState>;cloneProject(repositoryUrl:string,parentDirectory:string,name?:string):Promise<AppState>;bootstrapProject(id:string):Promise<AppState>;createBranchEnvironment(id:string,branch:string):Promise<AppState>;removeBranchEnvironment(id:string):Promise<AppState>;refreshBlueprints():Promise<AppState>;runProjectDoctor(id?:string):Promise<AppState>;repairProject(id:string):Promise<AppState>;runProductionParity(id:string):Promise<AppState>;runPreflight(id:string):Promise<AppState>;runTestLab(id:string):Promise<AppState>;writeIdeIntegration(id:string):Promise<AppState>;setProjectXdebug(id:string,mode:ProjectProfile['xdebugMode']):Promise<AppState>;runDependencyGuard(id:string):Promise<AppState>;generateSbom(id:string):Promise<AppState>;runDriftDetector(id:string):Promise<AppState>;runMigrationLab(id:string):Promise<AppState>;runRehearsal(id:string):Promise<AppState>;runReleaseGate(id:string):Promise<AppState>;runPerformanceBaseline(id:string):Promise<AppState>;runBrowserMatrix(id:string):Promise<AppState>;runMailQuality():Promise<AppState>;
+  cron(request:import('../electron/cron-types').CronRequest):Promise<import('../electron/cron-types').CronResult>;
+  phpManager(request:import('../electron/php-manager-types').PhpRequest):Promise<import('../electron/php-manager-types').PhpResult>;
+  addProject(project:Omit<Project,'id'|'createdAt'>):Promise<AppState>;scaffoldProject(project:{name:string;parentDir:string;domain:string;phpVersion:string;phpFollow?:boolean;template:'static'|'api'|'php'|'wordpress'|'laravel'|'symfony'|'drupal'}):Promise<AppState>;cloneProject(repositoryUrl:string,parentDirectory:string,name?:string):Promise<AppState>;bootstrapProject(id:string):Promise<AppState>;createBranchEnvironment(id:string,branch:string):Promise<AppState>;removeBranchEnvironment(id:string):Promise<AppState>;refreshBlueprints():Promise<AppState>;runProjectDoctor(id?:string):Promise<AppState>;repairProject(id:string):Promise<AppState>;runProductionParity(id:string):Promise<AppState>;runPreflight(id:string):Promise<AppState>;runTestLab(id:string):Promise<AppState>;writeIdeIntegration(id:string):Promise<AppState>;setProjectXdebug(id:string,mode:ProjectProfile['xdebugMode']):Promise<AppState>;runDependencyGuard(id:string):Promise<AppState>;generateSbom(id:string):Promise<AppState>;runDriftDetector(id:string):Promise<AppState>;runMigrationLab(id:string):Promise<AppState>;runRehearsal(id:string):Promise<AppState>;runReleaseGate(id:string):Promise<AppState>;runPerformanceBaseline(id:string):Promise<AppState>;runBrowserMatrix(id:string):Promise<AppState>;runMailQuality():Promise<AppState>;
   importXampp():Promise<AppState>;importLegacy(kind:'xampp'|'wamp'|'laragon'):Promise<AppState>;importProjectManifest():Promise<AppState>;writeProjectManifest(id:string):Promise<AppState>;updateProjectProfile(id:string,patch:Partial<ProjectProfile>):Promise<AppState>;setProjectPhpVersion(id:string,version:string):Promise<AppState>;exportProject(id:string):Promise<AppState>;scanWebsites():Promise<import('../electron/types').WebsiteIssue[]>;
   projectRemovalPreview(id:string,startDatabase?:boolean):Promise<import('../electron/types').WebsiteRemoval>;
   forgetMissingProject(id:string,signature:string):Promise<AppState>;

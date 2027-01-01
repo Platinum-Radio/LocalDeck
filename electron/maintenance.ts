@@ -19,7 +19,7 @@ export async function maintenance(runtime:RuntimeManager,req:Record<string,unkno
   if(existsSync(reports))await shell.openPath(reports);
   return;
  }
- if(req.action!=='check'&&req.action!=='export')throw Error('No publication actions are available in the test build.');
+ if(req.action!=='check'&&req.action!=='export')throw Error('Unknown maintenance action.');
  await runtime.refreshServiceStates();
  await runtime.runDiagnostics();
  runtime.refreshRuntimePackages(true);
@@ -47,7 +47,7 @@ export async function maintenance(runtime:RuntimeManager,req:Record<string,unkno
 // Start this helper only after a normal, confirmed shutdown. It waits for the parent to release app.asar.
 export async function prepareFolderUpdate(runtime:RuntimeManager,root:string,zip:string,sha256:string,version:string,delta:boolean,mode:'update'|'repair'|'rollback'='update'){
  const {settings,services}=runtime.snapshot();
- const localOnly=!!releaseInfo.localOnly||existsSync(path.join(root,'localdeck-test.json'));
+ const localOnly=releaseInfo.manualOnly||releaseInfo.localOnly||existsSync(path.join(root,'localdeck-test.json'));
  if(localOnly||settings.runtimeMode!=='application'||settings.requireSignedUpdates||!settings.atomicUpdates){shell.showItemInFolder(zip);return undefined}
  const integrity=mode==='repair'?[]:await inspectFolder(root);
  if(mode!=='repair'&&(!integrity.length||integrity.some(i=>!i.ok))){

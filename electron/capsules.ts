@@ -23,10 +23,17 @@ function targets(state:AppState,project:Project){
 export async function capture(runtime:RuntimeManager,state:AppState,id:string){
   const project=state.projects.find(p=>p.id===id);
   if(!project)throw new Error('Kies een website / Select a site');
+  // Only the file-only built-ins travel with the site. An installed app's
+  // dedicated credentials or Docker endpoint must not point back to the source.
+  // Standard, unmanaged WordPress sites still use the config rewrite below.
+  if(project.installedApps?.some(a=>a.database||a.nextcloud||!['portfolio','knowledge','board'].includes(a.kind)))
+    throw Error('Projectkopieën ondersteunen nog geen geïnstalleerde toepassingen met een eigen database of Docker-opslag. / Project copies cannot include installed apps with their own database or Docker storage.');
   const {paths:[site],dataPaths:[privateRoot]}=targets(state,project);
   if(project.siteDataDirectory&&!privateRoot)throw new Error('Privémap ontbreekt / Private folder is missing');
   const profile=project.profile,env=profile?.env||{};
-  const database=projectDatabases(state,[project],new Set([id])).databaseNames[0];
+  const {databaseNames}=projectDatabases(state,[project],new Set([id]));
+  if(databaseNames.length>1)throw Error('Een projectkopie ondersteunt maar één database. / Project copies can only contain one database.');
+  const [database]=databaseNames;
   if(!database&&(profile?.databaseName||env.DB_DATABASE||env.DATABASE_URL))throw dbConfigError();
   const result=database?await dump(runtime,state,database):undefined;
   const root=path.relative(site,plainPath(project.documentRoot||site)).split(path.sep).join('/');
@@ -57,8 +64,8 @@ function wordpress(source:string,withSettings:boolean,login:Login|undefined,doma
   ].join('\n');
 }
 
-function configure(copy:Archive,slug:string,port:number,login:Login|undefined,smtpPort:number){
-  const {files,info}=copy,domain=slug+'.localhost';
+function configure(copy:Archive,slug:string,domain:string,port:number,login:Login|undefined,smtpPort:number){
+  const {files,info}=copy;
   const base='site/'+(info.root?info.root+'/':'');
   if(files.get(base+'wp-config.php')){
     const name=base+'wp-config.php',source=files.get(name)!.toString('utf8');
@@ -122,23 +129,26 @@ async function materialize(copy:Archive,stage:string,offline:boolean){
   }
 }
 
-function expected(state:AppState,copy:Archive,slug:string){
+type CapsuleKind='test'|'acceptance'|'import';
+function expected(state:AppState,copy:Archive,slug:string,kind:CapsuleKind){
   if(typeof slug!=='string'||!/^[a-z][a-z0-9-]{0,60}[a-z0-9]$/.test(slug)||!component(slug))
     throw new Error('Kies 2–62 letters, cijfers of streepjes / Use 2–62 lowercase letters, digits or hyphens');
   if(!state.phpVersions.some(v=>v.version===copy.info.php&&v.installed))throw new Error('PHP ontbreekt / Missing PHP '+copy.info.php);
-  const domain=slug+'.localhost';
+  // Test and acceptance copies stay isolated from the local DNS namespace.
+  const domain=slug+(kind==='import'&&state.settings.localDomainSuffix==='local'?'.local':'.localhost');
   const dest=plainPath(path.join(state.settings.projectsDirectory,slug));
   const privateDir=copy.info.privateName||copy.info.database?plainPath(path.join(privateSitesRoot(state.settings.dataDirectory,state.settings.projectsDirectory,state.settings.folderMode),slug)):undefined;
   const candidate:Project={id:randomUUID(),name:slug,createdAt:new Date().toISOString(),path:dest,domain,secure:true,
     documentRoot:path.join(dest,copy.info.root),phpVersion:copy.info.php,template:copy.info.template,siteDataDirectory:privateDir?slug:undefined};
-  if(existsSync(dest)||privateDir&&existsSync(privateDir)||state.projects.some(p=>p.domain.toLowerCase()===domain))throw conflict();
+  if(existsSync(dest)||privateDir&&existsSync(privateDir)||state.projects.some(p=>
+    p.domain.toLowerCase()===domain||p.localAliases?.some(a=>a.domain.toLowerCase()===domain)))throw conflict();
   targets({...state,projects:[...state.projects,candidate]},candidate);
   return {dest,privateDir,domain,candidate};
 }
 
-export async function install(runtime:RuntimeManager,copy:Archive,slug:string,kind:'test'|'acceptance'|'import'){
+export async function install(runtime:RuntimeManager,copy:Archive,slug:string,kind:CapsuleKind){
   const state=runtime.snapshot(),data=state.settings.dataDirectory;
-  const {dest,privateDir,domain,candidate}=expected(state,copy,slug);
+  const {dest,privateDir,domain,candidate}=expected(state,copy,slug,kind);
   const used=new Set([state.settings.smtpPort,state.settings.webControlPort,...state.portBindings.map(b=>b.port),
     ...state.services.map(s=>s.port),...state.projects.flatMap(p=>[p.profile?.httpPort,p.profile?.httpsPort])]);
   let port=10080;while(used.has(port)||used.has(port+1))port+=2;
@@ -147,11 +157,13 @@ export async function install(runtime:RuntimeManager,copy:Archive,slug:string,ki
   let login:Login|undefined,siteMoved=false,dataMoved=false,complete=false;
   try{
     if(copy.info.database)login=await freshDatabase(runtime,state,copy);
-    configure(copy,slug,port,login,state.settings.smtpPort||1025);
+    configure(copy,slug,domain,port,login,state.settings.smtpPort||1025);
     await materialize(copy,temp,false);
     if(privateDir)await mkdir(path.dirname(privateDir),{recursive:true});
     // This commit contains no await: discovery cannot race registration.
-    expected(runtime.snapshot(),copy,slug);
+    const latest=expected(runtime.snapshot(),copy,slug,kind);
+    if(latest.domain!==domain||latest.dest!==dest||latest.privateDir!==privateDir)
+      throw new Error('Controleer de gewijzigde projectinstellingen / Check the changed project settings');
     if(privateDir){renameSync(path.join(temp,'data'),privateDir);dataMoved=true}
     renameSync(path.join(temp,'site'),dest);siteMoved=true;
     const saved=runtime.addProject({...candidate,profile:{webServer:'apache',phpExtensions:copy.info.extensions,environment:'testing',

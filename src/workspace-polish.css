@@ -1,0 +1,32 @@
+.workspace240>aside nav button.navigationGroup{display:flex;align-items:center;justify-content:space-between;width:100%;border:0;background:transparent;cursor:pointer}
+.workspace240>aside nav button.navigationGroup:hover{color:var(--ink240)}
+.workspace240>aside nav button.navigationGroup svg{height:13px;width:13px;transition:transform .16s}
+.workspace240>aside nav button.navigationGroup[aria-expanded=true] svg{transform:rotate(90deg)}
+.workspace240.rail240>aside nav button.navigationGroup{display:none}
+.shut240{color:var(--ink240);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:32px;text-align:center;min-width:320px}
+.shut240::backdrop{background:#030719ba;backdrop-filter:blur(5px)}
+.shut240 svg,.recoveryHeading small{color:var(--hi240)}
+.recovery240{display:grid;min-width:0;gap:15px;grid-template-columns:minmax(0,1fr)}
+.recoveryHeading,.recTabs,.recLine,.setupOpts240{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.recoveryHeading,.recLine{justify-content:space-between}
+.recoveryHeading h2{margin:4px 0}
+.recTabs .ghost[aria-pressed=true],.setupOpts240 .ghost[aria-pressed=true]{color:var(--ink240);background:color-mix(in srgb,var(--tone240) 20%,var(--panel));border-color:var(--tone240)}
+.recTabs b{color:var(--hi240);font-variant-numeric:tabular-nums}
+.recPanel{padding:20px;display:grid;gap:8px;align-content:start}
+.recPanel p,.recLine span,.recLine time{font-size:13px;color:var(--muted)}
+.recLine{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.recLine meter{flex:1;min-width:95px;height:12px;accent-color:var(--tone240)}
+.recLine span{min-width:min(100%,190px)}
+.recLine strong{min-width:95px;text-align:right;font-size:13px}
+.recPanel>.ghost{justify-self:start}
+.setupOpts240{justify-content:center;margin:15px 0}
+.setupOpts240 .ghost{padding:7px 12px}
+.workspace240 .firstRunBackdrop{overflow:auto;align-items:safe center}
+.workspace240 .firstRun{max-height:calc(100dvh - 40px);overflow-y:auto}
+@media(prefers-reduced-motion:no-preference){
+ .recovery240,.workspace240 .group240 .navigationEntry,.workspace240 main>section:not(.modal),.setupOpts240{animation:intro240 .17s ease-out}
+}
+@keyframes intro240{from{opacity:.35;translate:0 3px}to{opacity:1;translate:0 0}}
+@media(max-height:650px){.workspace240>aside{padding-block:6px;gap:3px}.workspace240>aside .sidebarWebsite{padding-block:4px}}
+@media(max-width:1050px){.workspace240 .recTabs{gap:6px}.recTabs button{padding-inline:7px}}
+@media(prefers-reduced-motion:reduce){.workspace240 *{animation-duration:.001ms!important;transition-duration:.001ms!important}}

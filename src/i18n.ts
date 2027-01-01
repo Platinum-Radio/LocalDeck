@@ -1,6 +1,36 @@
-export type UiLanguage='nl'|'en';
+import {english230, localize, type ExtraLanguage} from './lang230';
+import {dynamic240,lang240} from './lang240';
+import {dynamicMore240,langMore240} from './langMore240';
+import {shutdownMessage} from '../electron/shutdown-language';
+export type UiLanguage='nl'|'en'|ExtraLanguage;
+export const interfaceLanguages = ['nl','en','de','fr','es'] as const;
+const preferenceKey='localdeck.desktopLanguage.v1';
+const languageEvent='localdeck:desktop-language';
+let temporaryLanguage:UiLanguage|undefined;
+
+// Keep the runtime and web panels on their supported NL/EN contract.
+export function effectiveLanguage(base:UiLanguage):UiLanguage {
+ if(base!=='en') return base;
+ let saved:string|null|undefined=temporaryLanguage;
+ try { saved??=globalThis.localStorage?.getItem(preferenceKey) } catch { /* local storage unavailable */ }
+ return saved==='de'||saved==='fr'||saved==='es'?saved:'en';
+}
+export function rememberLanguage(value:UiLanguage){
+ if(!interfaceLanguages.includes(value))return;
+ temporaryLanguage=value;
+ try { globalThis.localStorage?.setItem(preferenceKey,value) } catch { /* in-memory preference */ }
+ window.dispatchEvent(new CustomEvent(languageEvent,{detail:value}));
+}
 
 let activeLanguage:UiLanguage='nl';
+
+// Keep both controls in sync. Only change the rendered language after the
+// desktop process has persisted it and updated the local landing page.
+export async function saveUiLanguage(selected:UiLanguage){
+ const result=await window.localdeck.updateSettings({language:selected==='nl'?'nl':'en'});
+ rememberLanguage(selected);
+ return result;
+}
 
 const english:Record<string,string>={
  'Open, bewerk en beheer je lokale websites.':'Open, edit and manage your local websites.',
@@ -73,7 +103,10 @@ Object.assign(english,{
  'Project voorbereiden':'Preparing project','Services, domein en HTTPS worden gecontroleerd.':'Services, domain and HTTPS are being checked.','Werkplek voorbereiden':'Preparing workspace','Alles staat klaar':'Everything is ready','Project wordt ingericht':'Configuring project','Project is klaar':'Project is ready','De volledige lokale ontwikkelomgeving is aangemaakt en gecontroleerd.':'The complete local development environment has been created and checked.'
 });
 
+Object.assign(english,english230,langMore240,lang240);
 const patterns:Array<[RegExp,(match:RegExpMatchArray)=>string]>=[
+ [/^Controleer de tijdelijke database (wp[a-z0-9]{16,32})\.$/,match=>'Check temporary database '+match[1]+'.'],
+ [/^De WordPress-cache is beschadigd\. Verplaats (wordpress-[\d.]+\.zip) uit (.+) en probeer opnieuw\.$/,match=>'The WordPress cache is damaged. Move '+match[1]+' out of '+match[2]+' and try again.'],
  [/^(\d+) services actief$/,match=>`${match[1]} services running`],
  [/^(\d+) lokale projecten$/,match=>`${match[1]} local ${match[1]==='1'?'project':'projects'}`],
  [/^(\d+) projecten · (\d+) services actief$/,match=>`${match[1]} projects · ${match[2]} services running`],
@@ -104,15 +137,21 @@ const wordPatterns:Array<[RegExp,string]>=[
 export function translateText(value:string,language:UiLanguage=activeLanguage){
  if(language==='nl'||!value)return value;
  const leading=value.match(/^\s*/)?.[0]??'',trailing=value.match(/\s*$/)?.[0]??'',source=value.trim();
- if(!source)return value;
- let translated=english[source];
+ if(!source||/^(?:[a-z]:[\\/]|\\\\|https?:\/\/)/i.test(source))return value;
+ let translated=Object.hasOwn(english,source)?english[source]:'';
+ if(!translated&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(source))return value;
+ if(language!=='en'){
+  const exact=localize(translated||source,language);
+  if(exact)return leading+exact+trailing;
+ }
  if(!translated)for(const[pattern,format]of patterns){const match=source.match(pattern);if(match){translated=format(match);break}}
+ if(!translated)translated=shutdownMessage(source)??dynamic240(source)??dynamicMore240(source)??'';
  if(!translated){translated=source;for(const[pattern,replacement]of wordPatterns)translated=translated.replace(pattern,replacement)}
- return `${leading}${translated}${trailing}`;
+ return leading+(language==='en'?translated:localize(translated,language)??translated)+trailing;
 }
 
-export const localeFor=(language:UiLanguage=activeLanguage)=>language==='nl'?'nl-NL':'en-US';
-export const languageName=(language:UiLanguage)=>language==='nl'?'Nederlands':'English';
+export const localeFor=(language:UiLanguage=activeLanguage)=>({nl:'nl-NL',en:'en-US',de:'de-DE',fr:'fr-FR',es:'es-ES'})[language];
+export const languageName=(language:UiLanguage)=>({nl:'Nederlands',en:'English',de:'Deutsch',fr:'Français',es:'Español'})[language];
 
 interface TextMemory{source:string;rendered:string}
 const textMemory=new WeakMap<CharacterData,TextMemory>(),attributeMemory=new WeakMap<Element,Map<string,TextMemory>>();
@@ -140,9 +179,21 @@ function renderTree(root:Node,language:UiLanguage){
 let dialogsPatched=false,nativeConfirm:typeof window.confirm,nativePrompt:typeof window.prompt,nativeAlert:typeof window.alert;
 function patchDialogs(){if(dialogsPatched)return;dialogsPatched=true;nativeConfirm=window.confirm.bind(window);nativePrompt=window.prompt.bind(window);nativeAlert=window.alert.bind(window);window.confirm=(message?:string)=>nativeConfirm(translateText(String(message??'')));window.prompt=(message?:string,defaultValue?:string)=>nativePrompt(translateText(String(message??'')),defaultValue);window.alert=(message?:unknown)=>nativeAlert(translateText(String(message??'')))}
 
-export function installDocumentTranslations(language:UiLanguage){
- activeLanguage=language;document.documentElement.lang=language;document.title=language==='nl'?'LocalDeck — Windows-ontwikkeling':'LocalDeck — Windows development';patchDialogs();renderTree(document.body,language);
+export function installDocumentTranslations(base:UiLanguage){
+ let language=effectiveLanguage(base);
+ const apply=()=>{
+  activeLanguage=language;
+  document.documentElement.lang=language;
+  document.title='LocalDeck — '+(language==='nl'?'Windows-ontwikkeling':translateText('Windows development',language));
+  renderTree(document.body,language);
+ };
+ const change=(e:Event)=>{
+  const next=(e as CustomEvent<UiLanguage>).detail;
+  if(interfaceLanguages.includes(next)&&language!==next){language=next;apply()}
+ };
+ patchDialogs();apply();
+ window.addEventListener(languageEvent,change);
  const observer=new MutationObserver(records=>{for(const record of records){if(record.type==='characterData')renderTextNode(record.target as CharacterData,language);else{for(const node of record.addedNodes)renderTree(node,language);if(record.type==='attributes')renderAttributes(record.target as Element,language)}}});
  observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['title','aria-label','placeholder']});
- return()=>observer.disconnect();
+ return()=>{observer.disconnect();window.removeEventListener(languageEvent,change)};
 }

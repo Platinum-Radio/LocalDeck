@@ -11,6 +11,12 @@ This policy describes how LocalDeck release artifacts are built, reviewed, signe
 - Privacy policy: [PRIVACY.md](PRIVACY.md)
 - Third-party software: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 
+## Manual Windows downloads: 2.4.0
+
+Only the Windows x64 installer and extract-only ZIP for **v2.4.0** may use the unsigned manual route. Neither the installer nor LocalDeck.exe has an Authenticode signature. Windows may block them. SHA-256 checks file integrity, not the publisher's identity. No Trust receipt, automatic installation, stable/beta feed change, rollback change or GitHub Latest promotion is authorized.
+
+Follow the [manual checklist](docs/RELEASE-CHECKLIST.md). The maintainer must review a clean source commit with successful source checks and the exact names, sizes, SHA-256 values and test evidence for both binaries and `SHA256SUMS.txt`. Explicitly record and disclose untested Windows scenarios. Do not equate headless checks with a clean Windows matrix. Approval binds this exact file set only; a rebuild requires fresh verification and approval. This exception does not change signing requirements for other releases.
+
 ## Manual Windows downloads: 2.2.1
 
 This is a separate, manual-only Windows x64 release route. It does not extend an earlier exception or authorize an automatic update. Before publishing, the maintainer must review the source commit, successful source checks, exact filenames, byte counts, SHA-256 digests and evidence for the actual files. Record any untested Windows scenarios explicitly. A rebuild requires fresh verification and approval. See the [release checklist](docs/RELEASE-CHECKLIST.md).
@@ -18,14 +24,6 @@ This is a separate, manual-only Windows x64 release route. It does not extend an
 Publish only the installer, extract-only ZIP and `SHA256SUMS.txt` under **v2.2.1** on the approved source commit. The installer and LocalDeck executable are not Authenticode-signed. No LocalDeck Trust update receipt is issued. State this clearly: Windows may block unsigned software, and a matching hash does not identify the publisher.
 
 Do not mark this release as GitHub Latest. Keep the existing stable and beta feeds and the older clients' signed release, revocation and recovery paths intact. LocalDeck 2.2.1 only compares a version number on request. The [version endpoint](https://localdeck.nl/api/version.php) is not an update manifest, a package source or a trust decision.
-
-## Manual Windows downloads: 2.2.0 only
-
-The maintainer may release **only** the [recorded Windows x64 pair](docs/manual-220.json) from [reviewed source #23](https://github.com/Platinum-Radio/LocalDeck/pull/23) for manual download, without an Authenticode signature or a LocalDeck Trust receipt. This is separate from signed updates. It requires explicit maintainer review and merge of this policy, the exact hashes, sizes and source commit, successful source checks and the [manual release checklist](docs/RELEASE-CHECKLIST.md). It does not cover rebuilds, a different tag or later versions.
-
-The evidence is 243 local automated tests, offline runtime and service tests, an extracted installer payload check, a folder-mode startup and two migration plans. This is **not** a completed clean Windows matrix, installation test on all supported builds or proof of SmartScreen reputation. Disclose the test limits and that Windows can block the files.
-
-Do not mark this release as GitHub Latest, add it to an automatic feed or the verified download catalogue, create a Trust receipt, or present the checksums as publisher authentication. No change to signed-update verification, recovery, revocations, client preferences or Authenticode release requirements is authorized by this exception.
 
 ## LocalDeck Trust (signed update channel for earlier clients)
 

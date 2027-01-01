@@ -1,5 +1,16 @@
 # LocalDeck Windows-releasechecklist
 
+## Handmatige downloads 2.4.0 voor Windows x64
+
+Alleen voor 2.4.0 geldt de afzonderlijke [handmatige route](../CODE_SIGNING_POLICY.md). Geen Authenticode, Trust-bewijs, automatische installatie of wijziging van GitHub Latest, stabiele/bètafeeds, intrekkingen of herstelgegevens. De reguliere regels hieronder blijven gelden voor reguliere releases.
+
+1. Gebruik PowerShell 7.5+, Visual C++ x64 en de 14 gecontroleerde offline pakketten. Controleer de tweetalige notities, `localOnly: false`, `manualOnly: true` en kanaal `stable`. Volg de interne voorbereiding hieronder. Gebruik voor vrijgave een schone, beoordeelde broncommit met geslaagde GitHub-controles.
+2. Bouw met `.\Publish-LocalDeck.ps1 -PrepareCandidate -Manual240`. De bouw vereist de gepubliceerde catalogus, bronvalidatie, offline installatie, zes services, de ZIP-inventaris en een vensterloze CLI-proef in mapmodus. De uitvoer is privé. Een proef met een gewijzigde werkmap kan alleen worden gecontroleerd met `.\scripts\qa\Test-Manual240.ps1 -Directory $kandidaat -InternalTest`. Bouw daarna opnieuw vanaf de schone commit.
+3. Controleer de schone kandidaat met `.\scripts\qa\Test-Manual240.ps1 -Directory $kandidaat -SourceCommit $commit`. Leg de [Windows-resultaten](WINDOWS-TEST-MATRIX.md) vast voor deze hashes. Laat de beheerder de volledige commit-ID, drie bestandsnamen, bytegroottes, SHA-256-waarden, testresultaten en niet-geteste scenario’s beoordelen. Gebruik uitsluitend de expliciet goedgekeurde SHA-256 van het controlebestand, niet een ter plekke berekende vervanging.
+4. Pas na toestemming: `.\Publish-LocalDeck.ps1 -Manual240 -Finalize -Directory $kandidaat -SourceCommit $commit -ApprovedChecksumsSha256 $goedgekeurdeHash -Approval 'RELEASE 2.4.0'`. Dit controleert en kopieert lokaal zonder herbouw of upload. Controleer opnieuw met `.\scripts\qa\Test-Manual240.ps1 -Directory downloads\2.4.0 -SourceCommit $commit -FinalCopy -ApprovedChecksumsSha256 $goedgekeurdeHash`. Publiceer nooit uit een werkmap of met het privébestand `manual-build.json`.
+5. Gebruik een nieuwe GitHub-conceptrelease **v2.4.0** op de beoordeelde commit, **niet** als Latest. Voeg alleen `LocalDeck-2.4.0-Windows-Setup-x64.exe`, `LocalDeck-2.4.0-Windows-x64.zip` en `SHA256SUMS.txt` uit `downloads\2.4.0` toe. Vergelijk naam, grootte en SHA-256 vóór en na publicatie. Meld dat Windows de ongetekende bestanden kan blokkeren en welke tests ontbreken. Overschrijf geen tag of bestaande uitgave.
+6. Toon de versie op LocalDeck.nl pas na verificatie van de openbare bestanden. Controleer startpagina, downloads en updates in vijf talen en de handmatige versiecheck. Controleer dat oudere updatekanalen ongewijzigd zijn. Stop bij afwijkingen en laat elke nieuwe bestandsset opnieuw beoordelen.
+
 ## Handmatige downloads 2.2.1 voor Windows x64
 
 Deze route levert uitsluitend bestanden voor handmatige installatie. De versiecheck is geen updatecertificering. Volg het [publicatiebeleid](../CODE_SIGNING_POLICY.md) en leg de resultaten per bestand vast in de [Windows-testmatrix](WINDOWS-TEST-MATRIX.md).
@@ -11,17 +22,7 @@ Deze route levert uitsluitend bestanden voor handmatige installatie. De versiech
 5. Controleer `https://localdeck.nl/api/version.php`: uitsluitend `schemaVersion` (getal 1) en `version` (versietekst), bijvoorbeeld `{"schemaVersion":1,"version":"2.2.1"}`. Geen pakketlinks of installatieopdrachten. Test de knop en de afzonderlijke keuze om de officiële downloadpagina te openen. Controleer dat GitHub Latest, stabiele en bètafeeds en de ondertekende updategegevens voor oudere clients ongewijzigd zijn.
 6. Bij een afwijking: stop de publicatie, verberg het foutieve aanbod en controleer opnieuw welke versie werkelijk beschikbaar is. Laat een gewijzigde bestandsset opnieuw beoordelen.
 
-## Handmatige downloads 2.2.0 voor Windows x64
-
-Deze eenmalige route geldt uitsluitend na expliciete beoordeling en samenvoeging van het [publicatiebeleid](../CODE_SIGNING_POLICY.md) en de [exacte bestanden](manual-220.json). De normale publicatiescripts en handtekeningcontroles blijven ongewijzigd.
-
-1. Controleer de groene GitHub-controles voor zowel de broncommit als de samengevoegde beleidswijziging. Vergelijk de resultaten van de 243 lokale tests met het interne verslag. Noteer dat de volledige schone Windows-matrix ontbreekt. Keur geen herbouw of vervangende bestanden goed.
-2. Controleer de afzonderlijke testkopie met `scripts/qa/Test-Manual220.ps1 -Directory <testkopie>`. Archiveer uitsluitend de ongewijzigde EXE, ZIP en SHA256SUMS.txt in een nieuwe definitieve map. Hercontroleer daar dezelfde drie bestanden. Deel geen privérapporten, testmappen of bouwgegevens.
-3. Maak een GitHub-concept voor v2.2.0 op de exacte **broncommit** in het record. Gebruik niet het label Latest. Controleer vóór publicatie alle drie geüploade bestanden op naam, bytegrootte en SHA-256. Beschrijf de handmatige installatie, de ontbrekende ondertekening en de beperkingen van de tests. Overschrijf geen bestaande tag of release.
-4. Controleer beide openbare assets, hun hashes en de versiegebonden links. Toon op LocalDeck.nl alleen de gecontroleerde GitHub-links in de afzonderlijke sectie voor handmatige downloads. Controleer na synchronisatie de startpagina, downloads en updates in vijf talen.
-5. Controleer dat de stabiele en bètafeeds, GitHub Latest en de bestaande terugzetmogelijkheden niet veranderd zijn. Publiceer geen updatebewijs of unsigned updatefeed. Bij een afwijking: stop en trek het betrokken handmatige aanbod terug.
-
-## Verplicht vóór een reguliere publieke uitgave
+## Verplicht vóór reguliere publieke uitgave
 
 1. Een officiële stabiele uitgave (behalve de hieronder beschreven uitzondering voor 2.0.1) moet een geldige Authenticode-handtekening hebben. Gebruik na toelating de vertrouwde GitHub/SignPath-route uit `CODE_SIGNING_POLICY.md`, of gebruik een eigen publiek vertrouwd RSA-codecertificaat via `CSC_LINK` en waar nodig `CSC_KEY_PASSWORD`.
 2. Test dezelfde definitieve NSIS-installer en uitpak-ZIP op schone Windows 11 24H2-, 25H2- en 26H2-installaties voor x64. Houd Windows op ARM64 (waaronder 26H1) en Windows 10 22H2 met ESU apart als compatibiliteitsproeven. Zie de [Windows-testmatrix](WINDOWS-TEST-MATRIX.md).

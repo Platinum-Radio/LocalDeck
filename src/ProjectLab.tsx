@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {domainInUse} from './projectDomains';
 import {Archive, ArrowRight, Check, ChevronRight, Clock3, Copy, ExternalLink, FileClock, FileCode2, FolderOpen, Gauge, Globe2, Info, LoaderCircle, RefreshCw, ShieldCheck} from 'lucide-react';
 import './project-lab.css';
 
@@ -72,11 +73,13 @@ function Session({state,projectId,tool}:Props){
   function ask(title:string,description:string,run:()=>Promise<void>){setNote('');setError('');setConfirm({title,description,run})}
   const filtered=preview?.changes.filter(row=>row.file.toLowerCase().includes(filter.toLowerCase()))||[];
   const lock=!!busy||!!confirm;
+  const slug=newName.trim().toLowerCase().replace(/\.(?:local|localhost|test)$/,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,50).replace(/-$/,'');
+  const newDomain=slug+'.'+state.settings.localDomainSuffix;
+  const taken=domainInUse(state.projects,newDomain);
   const startWordPress=()=>{
-    const slug=newName.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,50).replace(/-$/,'');
-    if(!slug)return;
+    if(!slug||taken)return;
     ask(t('WordPress downloaden','Download WordPress'),t('Download de laatste WordPress-kern vanaf wordpress.org naar een nieuwe projectmap. Rond de database- en accountconfiguratie af in de lokale WordPress-installatiewizard.','Download the WordPress core from wordpress.org into a new project folder. Finish the database and account setup in the local WordPress installer.'),async()=>{
-      await window.localdeck.scaffoldProject({name:slug,template:'wordpress',parentDir:state.settings.projectsDirectory,domain:slug+'.localhost',phpVersion:state.settings.defaultPhpVersion});
+      await window.localdeck.scaffoldProject({name:slug,template:'wordpress',parentDir:state.settings.projectsDirectory,domain:newDomain,phpVersion:state.settings.defaultPhpVersion});
       setNote(t('Project toegevoegd. Kies het nieuwe project om de WordPress-installatie af te ronden.','Project added. Select the new project to finish the WordPress installation.'));setNewName('');
     });
   };
@@ -86,12 +89,13 @@ function Session({state,projectId,tool}:Props){
   const maintenanceOn=maintenance?.status==='active'&&Number(maintenance.until)>Date.now();
   const wordpressNew=<div className="lab130-row">
     <input aria-label={t('Projectnaam','Project name')} value={newName} maxLength={50} placeholder={t('Nieuwe WordPress-site','New WordPress site')} onChange={e=>setNewName(e.target.value)}/>
-    <button className="ghost" onClick={startWordPress} disabled={lock||!/[a-z0-9]/i.test(newName)}><Globe2/>{t('Nieuw project','New project')}</button>
+    {slug&&<small>{taken?'Dit domein is al in gebruik.':<span translate="no">{newDomain}</span>}</small>}
+    <button className="ghost" onClick={startWordPress} disabled={lock||!slug||taken}><Globe2/>{t('Nieuw project','New project')}</button>
   </div>;
   return <section className="lab130">
     <div className="lab130-head"><div className="lab130-mark">{tool==='time'?<Clock3/>:tool==='php'?<FileCode2/>:<Globe2/>}</div>
       <div><h3>{tool==='time'?'Time Machine':tool==='php'?t('PHP-compatibiliteit','PHP compatibility'):'WordPress Manager'}</h3>
-      <small>{project?.name||'WordPress'}{project?'  /  '+project.domain:''}</small></div>
+      <small>{project?.name||'WordPress'}{project?' · '+(project.siteUrl ?? project.domain):''}</small></div>
       {tool==='time'?<button className="primary" disabled={lock} onClick={()=>void run(t('Herstelpunt maken','Creating snapshot'),async()=>{await inspect(await snapshot('Time Machine'))})}><Archive/>{t('Herstelpunt maken','Create snapshot')}</button>:
       tool==='php'?<button className="primary" disabled={lock} onClick={()=>void run(t('PHP controleren','Checking PHP'),scan)}><Gauge/>{t('Alle versies testen','Test all versions')}</button>:
       project?<button className="ghost" disabled={lock} onClick={()=>void run(t('Vernieuwen','Refreshing'),async()=>setWp(await call('wp-info')))}><RefreshCw/>{t('Vernieuwen','Refresh')}</button>:null}

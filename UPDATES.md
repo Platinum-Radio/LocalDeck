@@ -2,6 +2,16 @@
 
 This page highlights the most important user-facing changes. For the complete technical history, see the [changelog](CHANGELOG.md).
 
+## 2.4.0 — Workspace Edition
+
+Find sites quickly in a compact workspace, pin favorites and switch between English and Dutch. PHP Manager 2.0 lets you check compatibility, try a configuration and choose a different PHP version for each site. This release includes PHP 8.2.37, 8.3.38, 8.4.29, 8.5.14 and 8.6.1.
+
+Schedule PHP scripts while LocalDeck is running. Minimizing to the tray keeps the scheduler active; quitting the application stops it. Install catalog applications into an existing site or create a new project. Optional catalog synchronization does not update LocalDeck.
+
+**Upgrading from 2.2.1:** back up sites and databases, stop services and fully quit LocalDeck. Choose the [Windows installer or extract-only ZIP](https://localdeck.nl/downloads.php?lang=en) for x64. Verify the SHA-256 for the file you choose. Extract the ZIP to a new folder. Keep the old workspace until your sites and databases have been checked.
+
+Downloads are manual and unsigned. Windows may block them. Use the version number, not GitHub’s Latest badge, which older clients use for their original update channel.
+
 ## 2.2.1 — Check for updates when you choose
 
 - Select **Check for updates** to compare your installed version with the number on LocalDeck.nl. LocalDeck does not check at startup or in the background.
@@ -10,23 +20,11 @@ This page highlights the most important user-facing changes. For the complete te
 
 Look for **v2.2.1** in [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases), not the Latest label used by older clients. Back up your sites and databases, stop services and quit LocalDeck from the notification area. Run the EXE installer or extract the ZIP into a new writable folder.
 
-## 2.2.0 — Manual Windows x64 downloads
-
-Look for **v2.2.0** in [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) or on the [download page](https://localdeck.nl/downloads.php?lang=en#manual-220). Only use published files. Choose the EXE installer or extract the ZIP into a new writable folder. Back up your sites and databases first. Do not extract over an existing workspace.
+## 2.2.0 — LocalDeck Trust 2.0 · release candidate
 
 - Service controls show progress and coordinate duplicate requests, including dependencies.
 - First setup uses HTTP without installing a root certificate. Choose **Websites → Local HTTPS** to opt in later. Existing certificates are preserved.
-- The database list tracks MySQL. Open a database directly in phpMyAdmin.
-- LocalDeck checks installed application files locally. The manual downloads have no signed Trust receipt and are not an automatic update.
-
-**Test coverage:** 243 automated tests passed locally. The clean Windows 11 24H2/25H2/26H2 x64 matrix, SmartScreen and Smart App Control remain unverified for this pair. Windows may block unsigned applications. A checksum identifies the bytes, not the publisher.
-
-| Windows x64 | Bytes | SHA-256 |
-| --- | ---: | --- |
-| `LocalDeck-2.2.0-Windows-Setup-x64.exe` | 433806308 | `a90703f8f83f5c5058bb37a05e3152291e5ff4fc78a60b529e6d116d6a560d8f` |
-| `LocalDeck-2.2.0-Windows-x64.zip` | 472364120 | `b9bf6ac2fccbc6844a5357205eb5e47f432b173f9f30578ee558ced31ece3485` |
-
-[Source commit](https://github.com/Platinum-Radio/LocalDeck/commit/aaf9cccd5d4f9634bc45450432026ad03e685abb) · [Manual release record](docs/manual-220.json)
+- LocalDeck Trust checks application files, supports verified repairs and uses a signed revocation list. The EXE and ZIP do not require Authenticode for this release path. Windows may still block unsigned files.
 
 ## 2.1.0 — LocalDeck Trust · 2026-12-27
 

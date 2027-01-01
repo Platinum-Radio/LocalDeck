@@ -27,7 +27,7 @@ function Protect-SupportText([string]$Value){
   $result=[regex]::Replace($result,'(?i)\b(password|passwd|pwd|token|secret|api[_-]?key|authorization)\b\s*[:=]\s*[^\s,;"'']+','$1=[verwijderd]')
   $result=[regex]::Replace($result,'(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b','[e-mail]')
   $result=[regex]::Replace($result,'\b(?:\d{1,3}\.){3}\d{1,3}\b','[ip-adres]')
-  $result=[regex]::Replace($result,'(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:test|localhost)\b','[lokaal-domein]')
+  $result=[regex]::Replace($result,'(?i)\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:test|localhost|local)\b','[lokaal-domein]')
   $result=[regex]::Replace($result,'(?i)\b[A-Z]:\\[^\r\n"<>|]+','[lokaal-pad]')
   return $result
 }

@@ -1,3 +1,12 @@
+import {PhpManager} from './php-manager.js';
+import {installExtraPhp} from './php-packages.js';
+import {CronManager} from './cron-manager.js';
+import {technicalSiteUrl} from './site-address.js';
+import {registerData230,finishData230} from './data230.js';
+import {registerHosting230,checkHostingIdle} from './hosting230.js';
+import {localDomain} from './check230.js';
+import {checkLocalZip,smartAction,stopPreviews} from './smart230.js';
+import {transfer240} from './transfer240.js';
 import {connectPreference,connectRequest} from './connect';
 import {windowBounds} from './window-bounds';
 import{app,BrowserWindow,clipboard,dialog,ipcMain,safeStorage,shell,Tray,Menu,nativeImage,net,screen}from'electron';
@@ -20,19 +29,41 @@ import {projectLab} from './project-lab.js';
 import {workbench, stopWorkbench} from './workbench.js';
 import {stopServer} from './workbench-servers.js';
 import {capsules} from './capsules.js';
+import {projectDomainConfigured as routeConfigured} from './alias-route.js';
+import {syncSiteHosts} from './site-hosts.js';
+import {ensureSiteLeaves,siteLeafReady} from './site-leaf.js';
+import {requiresHostsEntry,validProjectDomain} from './project-domain.js';
+import {newProjectFolder} from './project-folder.js';
 import {trash} from './trash.js';
-import {databaseStudio} from './database-studio.js';
+import {registerRename,waitForRename} from './rename-ipc.js';
+import {appTarget,applicationInput,installApplication,applicationAdmin,usesDatabase,newTarget} from './applications.js';
+import {routed,phpFor} from './catalog-options.js';
+import {cachedPreview} from './application-archives.js';
+import {catalogView,verifySelection,catalogAnnouncements,includedIds,applicationVersion} from './catalog-store.js';
+import {catalogSyncAllowed,fetchChannel,useChannel,channelFailed} from './catalog-channel.js';
+import {assertCatalogConsent,cacheApplication,handleApplicationTask,importArchive,type CatalogTask} from './catalog-tasks.js';
+import {startProjectCompanions,stopProjectCompanions} from './project-companions.js';
+import {nextcloudAvailable,openNextcloud,checkNextcloudRemoval,removeNextcloud} from './application-nextcloud.js';
+import {prepareApplicationPhp} from './application-php.js';
+import type {ApplicationRequest,ApplicationPhase} from './types.js';
+let installingApp:Promise<unknown>|undefined;
 import {hub20} from './hub20.js';
 import {approvedRemovalName,WebsiteMonitor,siteFolderStatus} from './website-monitor.js';
 import type {WebsiteRemoval} from './types.js';
 import {overview} from './overview.js';
+import {webStarter} from './starter240.js';
+import {drainPreviews} from './preview-sessions.js';
 import {delivery} from './delivery.js';
 import {maintenance, inspectFolder} from './maintenance.js';
 import releaseInfo from './release-info.json';
 
 let win:BrowserWindow|null=null;
+import {shutdownMessage} from './shutdown-language.js';
 let runtime:RuntimeManager;
+let phpManager:PhpManager,cron:CronManager;
+function nativeText(nl:string,en:string){return runtime.interfaceLanguage==='en'?en:nl}
 let tray:Tray|null=null;
+let pinnedProjects=new Set<string>();
 let webServer:Server|null=null;
 let dnsServer:DgramSocket|null=null;
 const lanShares=new Map<string,{server:Server;timer:ReturnType<typeof setTimeout>}>();
@@ -57,11 +88,22 @@ const runtimeOptions=()=>({allowSimulation:!app.isPackaged,bundledPackagesDirect
 
 function prepareFolderWorkspace(){if(!folderModeRoot)return;const websites=projectsDirectory(),startpage=packagedPath('installer','startpage');mkdirSync(websites,{recursive:true});for(const name of['index.html','style.css','favicon.svg']){const source=path.join(startpage,name),destination=path.join(websites,name);if(existsSync(source)&&!existsSync(destination))copyFileSync(source,destination)}}
 
-function runPowerShell(script:string,args:string[]=[]){
+function runPowerShell(script:string,args:string[]=[],systemPolicy=false){
  return new Promise<string>((resolve,reject)=>{
-  const child=spawn('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-WindowStyle','Hidden','-ExecutionPolicy','Bypass','-File',script,...args],{windowsHide:true,shell:false,stdio:['ignore','pipe','pipe']});
+  const routing=['configure-hosts.ps1','rename-domain.ps1'].includes(path.basename(script).toLowerCase());
+  const programs=process.env.ProgramFiles||'C:\\Program Files';
+  const pwsh=routing&&[path.join(programs,'PowerShell','7'),...(process.env.PATH||'').split(';')]
+    .filter(dir=>path.isAbsolute(dir)&&path.resolve(dir).toLowerCase().startsWith(programs.toLowerCase()+'\\'))
+    .map(dir=>path.join(dir,'pwsh.exe')).find(file=>existsSync(file));
+  const child=spawn(pwsh||'powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-WindowStyle','Hidden',...(systemPolicy||routing?[]:['-ExecutionPolicy','Bypass']),'-File',script,...args],{windowsHide:true,shell:false,stdio:['ignore','pipe','pipe']});
   let output='',error='';child.stdout.on('data',data=>output+=String(data));child.stderr.on('data',data=>error+=String(data));
-  child.on('error',reject);child.on('exit',code=>code===0?resolve(output.trim()):reject(new Error(error.trim()||output.trim()||`Windows-opdracht stopte met code ${code}.`)));
+  child.on('error',reject);child.on('close',code=>{
+   if(code===0)return resolve(output.trim());
+   const detail=error.trim()||output.trim()||`Windows-opdracht stopte met code ${code}.`;
+   if(routing&&/PSSecurityException|running scripts is disabled|UnauthorizedAccess|Execution_Policies/i.test(detail))
+    return reject(Error(nativeText('Windows staat de domeinwijziging niet toe. Controleer of PowerShell 7 beschikbaar is of laat de lokale naam door de beheerder koppelen aan 127.0.0.1. Je website is bewaard.','Windows did not allow the domain change. Check whether PowerShell 7 is available or ask your administrator to map the local name to 127.0.0.1. Your website is saved.')));
+   reject(new Error(detail));
+  });
  });
 }
 
@@ -133,13 +175,56 @@ async function changeServicePort(id:ServiceId,port:number,track=true){
  const health=await runtime.inspectPort(id);await runtime.runDiagnostics();const healthy=!wasRunning||health.status==='localdeck'||simulation;if(!healthy){const apacheWasRunning=id==='php'&&before.services.find(item=>item.id==='apache')?.status==='running';try{const currentService=runtime.snapshot().services.find(item=>item.id===id);if(currentService?.status==='running')await toggleService(id);runtime.updateServicePort(id,service.port,true);if(windowsService)await serviceCommand('Refresh',id);if(wasRunning)await toggleService(id);if(apacheWasRunning&&runtime.snapshot().services.find(item=>item.id==='apache')?.status!=='running')await toggleService('apache')}catch{}if(safe)runtime.finishSafeChange(safe.id,false,`${service.name} reageerde niet gezond; poort ${service.port} is hersteld.`);throw new Error(`${service.name} reageerde niet gezond op poort ${port}; de vorige poort is hersteld.`)}if(safe){runtime.updateOperation(safe.operationId,94,'Gezondheidscontrole geslaagd.',{index:3,status:'ok',detail:wasRunning?`${service.name} is opnieuw bereikbaar.`:'Configuratie is geldig; service blijft gestopt.'});runtime.finishSafeChange(safe.id,true,`${service.name} gebruikt veilig poort ${port}.`)}return runtime.snapshot();
 }
 
-async function ensureService(id:ServiceId){const service=runtime.snapshot().services.find(item=>item.id===id);if(!service)throw new Error('Service niet gevonden.');if(service.status!=='running')await toggleService(id)}
-function projectUrl(project:ReturnType<RuntimeManager['snapshot']>['projects'][number],developer=false){const isolated=project.profile?.isolated,certificateDirectory=path.join(runtime.snapshot().settings.dataDirectory,'certs','projects',project.id),hasCertificate=existsSync(path.join(certificateDirectory,'certificate.pem'))&&existsSync(path.join(certificateDirectory,'private-key.pem')),secure=project.secure&&hasCertificate,port=isolated?(secure?project.profile?.httpsPort:project.profile?.httpPort):(secure?runtime.sharedHttpsPort:runtime.snapshot().services.find(s=>s.id==='apache')?.port),base=`${secure?'https':'http'}://${project.domain}${port&&port!==(secure?443:80)?`:${port}`:''}`;return developer?`${base}/__localdeck`:base}
-function projectDomainConfigured(domain:string){if(runtime.snapshot().settings.dnsMode!=='hosts'||!domain.toLowerCase().endsWith('.test'))return true;try{const hosts=path.join(process.env.SystemRoot||'C:\\Windows','System32','drivers','etc','hosts'),pattern=new RegExp(`^(?:127\\.0\\.0\\.1|::1)\\s+${domain.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}(?:\\s|$)`,'im');return pattern.test(readFileSync(hosts,'utf8'))}catch{return false}}
+async function ensureService(id:ServiceId){runtime.noteWorkspaceActivity();const service=runtime.snapshot().services.find(item=>item.id===id);if(!service)throw new Error('Service niet gevonden.');if(service.status!=='running')await toggleService(id,true)}
+function projectUrl(project:ReturnType<RuntimeManager['snapshot']>['projects'][number],developer=false){
+ const state=runtime.snapshot();
+ const current=state.projects.find(p=>p.id===project.id);
+ if(!current)throw Error('Project niet gevonden.');
+ const route=technicalSiteUrl(current,state.services.find(s=>s.id==='apache')?.port,runtime.sharedHttpsPort);
+ return developer?route+'__localdeck':current.siteUrl||route;
+}
+function projectDomainConfigured(domain:string){return routeConfigured(domain,runtime.snapshot().settings.dnsMode)}
 function localHttpsEnabled(){return runtime.localHttpsConfigured}
-function projectCertificateConfigured(id:string){const directory=path.join(runtime.snapshot().settings.dataDirectory,'certs','projects',id);return existsSync(path.join(directory,'certificate.pem'))&&existsSync(path.join(directory,'private-key.pem'))}
-async function configureProjectRouting(force=false,trustLocalHttps=false){const before=runtime.snapshot();if(before.settings.simulationMode)return runtime.refreshProjectConfiguration();const needsConfiguration=force||before.projects.some(project=>!projectDomainConfigured(project.domain)||project.secure&&localHttpsEnabled()&&!projectCertificateConfigured(project.id));if(!needsConfiguration&&!refreshRoutesOnOpen)return before;const apache=before.services.find(service=>service.id==='apache'),wasRunning=apache?.status==='running';if(needsConfiguration)await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',before.settings.dataDirectory,...(force?['-ForceCertificates']:[]),...(trustLocalHttps?['-TrustLocalHttps']:[])]);runtime.refreshProjectConfiguration();refreshRoutesOnOpen=false;if(wasRunning){if(before.settings.runtimeMode==='windows-service')await serviceCommand('Refresh','apache');else{await runtime.toggleService('apache');await runtime.toggleService('apache')}}return runtime.snapshot()}
-async function ensureProjectDomain(domain:string){const project=runtime.snapshot().projects.find(item=>item.domain===domain);if(!project)return runtime.snapshot();return !refreshRoutesOnOpen&&projectDomainConfigured(domain)&&(!project.secure||!localHttpsEnabled()||projectCertificateConfigured(project.id))?runtime.snapshot():configureProjectRouting()}
+function projectCertificateConfigured(id:string,domain:string,root:string){
+ return siteLeafReady(root,id,domain);
+}
+type RoutingState=ReturnType<RuntimeManager['snapshot']>;
+const syncHostNames=(state:RoutingState)=>syncSiteHosts(state,()=>runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-HostsOnly']));
+let pendingRoutes:Promise<void>=Promise.resolve();
+function configureProjectRouting(force=false,trustLocalHttps=false,restart=true){
+ const task=pendingRoutes.then(()=>refreshProjectRouting(force,trustLocalHttps,restart));
+ pendingRoutes=task.then(()=>{},()=>{});
+ return task;
+}
+async function refreshProjectRouting(force:boolean,trustLocalHttps:boolean,restart:boolean){
+ const before=runtime.snapshot();
+ if(before.settings.simulationMode)return runtime.refreshProjectConfiguration();
+ const root=before.settings.dataDirectory,https=localHttpsEnabled();
+ const needsHosts=before.projects.some(p=>!routeConfigured(p.domain,before.settings.dnsMode));
+ const needsLeaves=https&&before.projects.some(p=>p.secure&&!projectCertificateConfigured(p.id,p.domain,root));
+ if(!force&&!needsHosts&&!needsLeaves&&!refreshRoutesOnOpen)return before;
+ const wasRunning=before.services.some(s=>s.id==='apache'&&s.status==='running');
+ refreshRoutesOnOpen=true;
+ if(trustLocalHttps){
+  await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',root,...(force?['-ForceCertificates']:[]),...(trustLocalHttps?['-TrustLocalHttps']:[])]);
+ }else{
+  if(needsLeaves)await ensureSiteLeaves(root,before.projects,force);
+  if(force||needsHosts)await syncHostNames(before);
+ }
+ runtime.refreshProjectConfiguration();
+ if(wasRunning&&restart){
+  if(before.settings.runtimeMode==='windows-service')await serviceCommand('Refresh','apache');
+  else{await runtime.toggleService('apache');await runtime.toggleService('apache')}
+ }
+ refreshRoutesOnOpen=false;
+ return runtime.snapshot();
+}
+async function ensureProjectDomain(domain:string){
+ const state=runtime.snapshot(),project=state.projects.find(item=>item.domain===domain);
+ if(!project)return state;
+ if(!refreshRoutesOnOpen&&projectDomainConfigured(domain)&&(!project.secure||!localHttpsEnabled()||projectCertificateConfigured(project.id,domain,state.settings.dataDirectory)))return state;
+ return configureProjectRouting();
+}
 
 function assertLocalUrl(value:string){let parsed:URL;try{parsed=new URL(value)}catch{throw new Error('Gebruik een geldige lokale URL.')}const host=parsed.hostname.toLowerCase(),allowed=host==='localhost'||host==='127.0.0.1'||host==='::1'||host.endsWith('.localhost')||host.endsWith('.test')||runtime.snapshot().projects.some(project=>project.domain.toLowerCase()===host);if(!allowed||!['http:','https:'].includes(parsed.protocol))throw new Error('LocalDeck verstuurt API- en replayverzoeken alleen naar lokale http(s)-adressen.');return parsed}
 async function runPerformanceBaseline(projectId:string){const project=runtime.snapshot().projects.find(item=>item.id===projectId);if(!project)throw new Error('Project niet gevonden.');const operationId=runtime.beginOperation('performance',`Performancebaseline · ${project.name}`,{projectId,steps:['Services gereedmaken','Vijf requests meten','Baseline vergelijken','Rapport opslaan']});try{runtime.updateOperation(operationId,15,'Apache en PHP gereedmaken…',{index:0,status:'running',detail:'Lokale services worden volgens hun afhankelijkheden gestart.'});await ensureService('php');await ensureService('apache');await ensureProjectDomain(project.domain);runtime.updateOperation(operationId,28,'Services zijn gereed.',{index:0,status:'ok',detail:projectUrl(project)});const url=projectUrl(project),samples:number[]=[],sizes:number[]=[],statuses:number[]=[];runtime.updateOperation(operationId,36,'Vijf lokale requests meten…',{index:1,status:'running',detail:'Warm-up plus vijf tijdmetingen.'});await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(12_000)}).catch(()=>undefined);for(let index=0;index<5;index++){const started=performance.now(),response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(12_000)}),bytes=Buffer.from(await response.arrayBuffer()).length;samples.push(Math.round(performance.now()-started));sizes.push(bytes);statuses.push(response.status);runtime.updateOperation(operationId,40+(index+1)*8,`Meting ${index+1}/5: ${samples.at(-1)} ms.`,{index:1,status:'running',detail:`HTTP ${response.status} · ${bytes} bytes`})}runtime.updateOperation(operationId,82,'Metingen afgerond.',{index:1,status:statuses.every(status=>status<400)?'ok':'error',detail:samples.map(value=>`${value} ms`).join(' · ')});const avg=Math.round(samples.reduce((sum,value)=>sum+value,0)/samples.length),p95=[...samples].sort((a,b)=>a-b)[Math.ceil(samples.length*.95)-1],bytes=Math.round(sizes.reduce((sum,value)=>sum+value,0)/sizes.length),previous=runtime.snapshot().engineeringReports.find(item=>item.kind==='performance'&&item.projectId===projectId),previousAvg=Number(previous?.metrics?.averageMs||0),delta=previousAvg?Math.round(((avg-previousAvg)/previousAvg)*100):0,checks:EngineeringCheck[]=[{id:'http',label:'HTTP-status',status:statuses.every(status=>status<400)?'ok':'error',detail:statuses.join(', ')},{id:'response-time',label:'Gemiddelde responstijd',status:avg<=500?'ok':avg<=1500?'warning':'error',detail:`${avg} ms gemiddeld · p95 ${p95} ms.`},{id:'regression',label:'Regressiecontrole',status:previousAvg&&delta>25?'error':previousAvg&&delta>10?'warning':'ok',detail:previousAvg?`${delta>=0?'+':''}${delta}% ten opzichte van ${previousAvg} ms.`:'Eerste baseline; toekomstige metingen worden hiermee vergeleken.'}];runtime.updateOperation(operationId,90,'Met vorige baseline vergelijken…',{index:2,status:checks[2].status,detail:checks[2].detail});return runtime.recordExternalReport('performance',{projectId,title:`Performance · ${project.name}`,summary:`${avg} ms gemiddeld, p95 ${p95} ms en ${bytes} bytes.`,checks,metrics:{averageMs:avg,p95Ms:p95,bytes,deltaPercent:delta,samples:samples.join(',')}},operationId)}catch(error){const message=error instanceof Error?error.message:String(error);runtime.completeOperation(operationId,message,'failed');throw error}}
@@ -151,8 +236,8 @@ async function replayCapture(id:string){const capture=runtime.snapshot().replayC
 
 function createWindow(){
  const screenshotArgument=process.argv.find(argument=>argument.startsWith('--localdeck-screenshot=')),widthArgument=Number(process.argv.find(argument=>argument.startsWith('--localdeck-width='))?.split('=')[1]),heightArgument=Number(process.argv.find(argument=>argument.startsWith('--localdeck-height='))?.split('=')[1]),
-  bounds=windowBounds(screen.getPrimaryDisplay().workAreaSize,widthArgument,heightArgument,Boolean(screenshotArgument)),
-  browserPreview=process.argv.includes('--localdeck-browser-preview');win=new BrowserWindow({...bounds,center:true,show:false,backgroundColor:'#0b0d12',titleBarStyle:'hidden',titleBarOverlay:{color:'#0b0d12',symbolColor:'#aab1c0',height:44},webPreferences:{preload:browserPreview?undefined:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  bounds=windowBounds(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workAreaSize,widthArgument,heightArgument,Boolean(screenshotArgument)),
+  browserPreview=process.argv.includes('--localdeck-browser-preview');win=new BrowserWindow({...bounds,...openOnDisplay(bounds),show:false,backgroundColor:'#0b0d12',frame:true,titleBarStyle:'default',movable:true,autoHideMenuBar:true,webPreferences:{preload:browserPreview?undefined:path.join(__dirname,'preload.js'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
  if(screenshotArgument){const destination=screenshotArgument.slice('--localdeck-screenshot='.length),delayArgument=process.argv.find(argument=>argument.startsWith('--localdeck-screenshot-delay=')),delay=Math.max(500,Number(delayArgument?.split('=')[1])||1600);win.webContents.once('did-finish-load',()=>setTimeout(async()=>{if(win)writeFileSync(destination,(await win.webContents.capturePage()).toPNG());quitting=true;app.quit()},delay))}else win.once('ready-to-show',()=>win?.show());
  const dev=process.env.VITE_DEV_SERVER_URL,pageArgument=process.argv.find(argument=>argument.startsWith('--localdeck-page='))?.slice('--localdeck-page='.length);if(dev)void win.loadURL(`${dev}${pageArgument?`?page=${encodeURIComponent(pageArgument)}`:''}`);else void win.loadFile(path.join(__dirname,'../dist/index.html'),pageArgument?{query:{page:pageArgument}}:undefined);
  win.webContents.on('will-navigate',event=>event.preventDefault());
@@ -163,10 +248,58 @@ function createWindow(){
  dashboard.once('closed',()=>{if(win===dashboard)win=null});
 }
 
+function openOnDisplay(bounds:{width:number;height:number}){
+ const {x,y,width,height}=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+ return {x:x+Math.max(0,Math.floor((width-bounds.width)/2)),y:y+Math.max(0,Math.floor((height-bounds.height)/2))}
+}
 function createTray(){
  const iconPath=app.isPackaged?path.join(process.resourcesPath,'icon.ico'):path.join(__dirname,'../build/icon.ico');
  tray=new Tray(nativeImage.createFromPath(iconPath));tray.setToolTip(releaseInfo.localOnly?'LocalDeck '+app.getVersion()+' Preview':'LocalDeck');
- tray.setContextMenu(Menu.buildFromTemplate([{label:releaseInfo.localOnly?'LocalDeck '+app.getVersion()+' Preview openen':'LocalDeck openen',click:()=>{win?.show();win?.focus()}},{label:'Webbeheer openen',click:()=>void openWebControl()},{type:'separator'},{label:'Alles starten',click:()=>void toggleAll(true)},{label:'Alles stoppen',click:()=>void toggleAll(false)},{type:'separator'},{label:'Afsluiten',click:()=>{quitting=true;app.quit()}}]));
+ const menu=()=>{
+  const state=runtime.snapshot(),en=state.settings.language==='en',used=Math.round(process.memoryUsage().rss/1048576);
+  const run=(task:()=>Promise<unknown>)=>void task().catch(e=>dialog.showErrorBox('LocalDeck',String(e)));
+  const items:Electron.MenuItemConstructorOptions[]=[
+   {label:'LocalDeck '+app.getVersion()+' · '+state.services.filter(s=>s.status==='running').length+'/'+state.services.length+' · '+used+' MB ('+(en?'main':'hoofdproces')+')',enabled:false},
+   {label:en?'Dashboard':'Overzicht',click:()=>{win?.show();win?.focus()}},
+   {label:en?'Web management':'Webbeheer',click:()=>run(()=>openWebControl())},
+   {type:'separator'},
+   ...state.services.map(s=>({label:s.name+'  :'+s.port,type:'checkbox' as const,checked:s.status==='running',enabled:!s.pending,click:()=>run(()=>toggleService(s.id,s.status!=='running'))})),
+   {type:'separator'},
+   {label:en?'Start all':'Alles starten',click:()=>run(()=>toggleAll(true))},
+   {label:en?'Stop all':'Alles stoppen',click:()=>run(()=>toggleAll(false))},
+   {type:'separator'},
+   {label:en?'Quit LocalDeck':'Volledig afsluiten',click:()=>{quitting=true;app.quit()}}
+  ];
+  const projectItems=state.projects.map(p=>({label:p.name.replace(/&/g,'&&'),click:()=>run(async()=>{
+    for(const id of runtime.servicesForProject(p.id))await ensureService(id);
+    await ensureProjectDomain(p.domain);
+    await startProjectCompanions(runtime,p,()=>quitting);
+    runtime.touchProject(p.id);
+    await shell.openExternal(projectUrl(p))
+  })}));
+  items.splice(3,0,{label:'phpMyAdmin',click:()=>run(async()=>{
+    await ensureService('mysql');await ensureService('phpmyadmin');
+    const admin=await runtime.inspectPort('phpmyadmin');
+    if(admin.status!=='localdeck')throw Error('phpMyAdmin is niet bereikbaar.');
+    await shell.openExternal(phpMyAdminUrl(admin.port,runtime.snapshot().databases))
+  })});
+  items.splice(4,0,{label:'Mailpit',click:()=>run(async()=>{
+    await ensureService('mail');
+    if(runtime.snapshot().settings.webControlEnabled)return openWebControl('/mail');
+    const mail=await runtime.inspectPort('mail');
+    if(mail.status!=='localdeck')throw Error('Mailpit offline');
+    await shell.openExternal('http://127.0.0.1:'+mail.port);
+  })});
+  if(!state.settings.privacyMode&&projectItems.length){
+   const favorites=projectItems.filter((_,i)=>pinnedProjects.has(state.projects[i].id));
+   const recent=state.projects.map((p,i)=>({i,at:p.lastOpenedAt})).filter(p=>!!p.at).sort((a,b)=>b.at!.localeCompare(a.at!)).slice(0,5).map(p=>projectItems[p.i]);
+   items.splice(2,0,...favorites.slice(0,4).map(p=>({...p,label:'★ '+p.label})),{label:'Websites',submenu:projectItems});
+   if(recent.length)items.splice(2,0,{label:en?'Recently opened':'Recent geopend',submenu:recent});
+  }
+  tray?.popUpContextMenu(Menu.buildFromTemplate(items))
+ };
+ tray.on('right-click',menu);
+ tray.on('click',menu);
  tray.on('double-click',()=>win?.show());
 }
 
@@ -179,7 +312,7 @@ async function startEmbeddedWebControl(){
 function stopEmbeddedWebControl(){if(webServer){webServer.close();webServer=null}}
 async function startEmbeddedDns(){if(dnsServer||runtime.snapshot().settings.dnsMode!=='local-dns'||runtime.snapshot().settings.runtimeMode!=='application')return;dnsServer=await startLocalDns(runtime.snapshot().settings.dataDirectory)}
 function stopEmbeddedDns(){dnsServer?.close();dnsServer=null}
-async function openWebControl(page='/'){const settings=runtime.snapshot().settings,token=getWebControlToken(settings.dataDirectory),safePage=page==='/mail'?'/mail':'/';await shell.openExternal(`http://127.0.0.1:${settings.webControlPort}${safePage}?token=${encodeURIComponent(token)}`);return runtime.snapshot()}
+async function openWebControl(page='/'){const settings=runtime.snapshot().settings,token=getWebControlToken(settings.dataDirectory),safePage=page==='/mail'||page==='/catalog'?page:'/';await shell.openExternal(`http://127.0.0.1:${settings.webControlPort}${safePage}?token=${encodeURIComponent(token)}`);return runtime.snapshot()}
 
 async function setRuntimeMode(mode:RuntimeMode){
  if(releaseInfo.localOnly&&mode==='windows-service')throw Error('Gebruik app-modus in de testversie. De Windows-services van je gewone installatie blijven zo intact.');
@@ -258,6 +391,34 @@ function connectSetting(enable?:boolean) {
   if(enable!==undefined&&enable!==active)throw Error('Windows kon de LocalDeck-koppeling niet wijzigen.');
   return active;
 }
+const checkpointJobs=new Set<string>();
+async function beforeProjectChange(id:string,reason:string,dbName?:string){
+ const state=runtime.snapshot();
+ if(state.settings.simulationMode)return;
+ const p=state.projects.find(item=>item.id===id);
+ if(!p||checkpointJobs.has(id))throw Error('Project niet beschikbaar of herstelpunt wordt nog gemaakt.');
+ checkpointJobs.add(id);
+ try{
+  const db=dbName||p.profile?.databaseName||'';
+  if(db){
+   await ensureService('mysql');
+   await runtime.syncDatabases();
+   if(!runtime.snapshot().databases.some(d=>d.name===db))throw Error('De gekoppelde database ontbreekt.');
+  }
+  const key=randomUUID();
+  await runPowerShell(installerScript('snapshot-project.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-ProjectDir',p.path,
+   '-ProjectId',id,'-ProjectName',p.name,'-SnapshotId',key,'-DatabaseName',db,'-Description','Automatisch · '+reason,'-SkipMail']);
+  runtime.registerSnapshot(path.join(state.settings.dataDirectory,'snapshots',key+'.snapshot.json'));
+  const latest=runtime.snapshot().projects.find(item=>item.id===id);
+  if(latest?.path!==p.path||latest.phpVersion!==p.phpVersion||latest.domain!==p.domain)throw Error('Het project is intussen gewijzigd.');
+ }catch(error){throw Error('Wijziging gestopt bij herstelpunt: '+(error instanceof Error?error.message:String(error)))}
+ finally{checkpointJobs.delete(id)}
+}
+async function beforeDatabaseChange(id:string){
+ if(runtime.snapshot().settings.simulationMode)return;
+ await runtime.syncDatabases();
+ runtime.backupDatabase(id);
+}
 function registerIpc(){
  ipcMain.handle('connect:setting',(event,enable?:boolean)=>{
    trusted(event);
@@ -274,6 +435,227 @@ function registerIpc(){
  const trusted=(event:Electron.IpcMainInvokeEvent)=>{
   if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||closing||removing)throw Error('Websitebeheer is niet beschikbaar. Probeer het opnieuw.');
  };
+ registerData230(runtime,trusted);
+ ipcMain.handle('workspace:pins240',(event,ids:unknown)=>{
+  trusted(event);
+  if(!Array.isArray(ids)||ids.length>10000||!ids.every(id=>typeof id==='string'))throw Error('Ongeldige favorieten.');
+  pinnedProjects=new Set(runtime.snapshot().projects.filter(p=>ids.includes(p.id)).map(p=>p.id));
+ });
+ registerHosting230(runtime,trusted);
+ registerRename(runtime,trusted,{
+  lock:busy=>{removing=busy},
+  stop:async id=>{
+   checkHostingIdle();
+   if(domainBusy)throw Error('Wacht tot de domeinwijziging is afgerond.');
+   phpManager.finish();await cron.cancelProject(id);
+   await finishData230();stopPreviews(id);await stopProjectCompanions(runtime,id);await stopServer(id);
+   await runtime.setRenameApache(false);
+  },
+  start:()=>runtime.setRenameApache(true),
+  hosts:args=>runPowerShell(installerScript('rename-domain.ps1'),args,true)
+ });
+ let domainBusy=false;
+ let catalogChecking:Promise<void>|undefined;
+ const permitted=(manual=false)=>!installingApp&&!domainBusy&&!closing&&catalogSyncAllowed(runtime.snapshot().settings,manual);
+ let lastCatalog=0;
+ const refreshCatalog=(manual=false)=>{
+  if(catalogChecking)return catalogChecking;
+  if(!permitted(manual)||Date.now()-lastCatalog<(manual?15000:4*3600000))return;
+  catalogChecking=(async()=>{
+   let message='';
+   try {
+    const channel=await fetchChannel();
+    if(!permitted(manual))return;
+    const state=runtime.snapshot(),before=catalogView(state);
+    useChannel(channel,includedIds());lastCatalog=Date.now();
+    message=catalogAnnouncements(state,before,catalogView(state));
+   }catch{channelFailed()}
+   if(win&&!win.isDestroyed()&&!closing)win.webContents.send('catalog:changed',message);
+  })().finally(()=>{catalogChecking=undefined});
+  return catalogChecking;
+ };
+ if(!process.argv.some(x=>x.startsWith('--localdeck-trial=')||x.startsWith('--localdeck-screenshot='))){
+  setTimeout(()=>void refreshCatalog(),10000).unref();
+  setInterval(()=>void refreshCatalog(),15*60000).unref();
+ }
+ ipcMain.handle('catalog:view',event=>{trusted(event);return catalogView(runtime.snapshot(),true)});
+ ipcMain.handle('catalog:refresh',async event=>{
+  trusted(event);
+  if(!permitted(true))throw Error('Toepassingen zijn tijdelijk niet beschikbaar.');
+  await refreshCatalog(true);
+  return catalogView(runtime.snapshot());
+ });
+ ipcMain.handle('catalog:preview',(event,id:string)=>{trusted(event);return cachedPreview(runtime.snapshot().settings.dataDirectory,id)});
+ ipcMain.handle('application:nextcloud-ready',async event=>{trusted(event);return nextcloudAvailable()});
+ ipcMain.handle('application:https',event=>{trusted(event);return runtime.localHttpsConfigured?runtime.sharedHttpsPort:null});
+ const reloadForApps=async(php:boolean)=>{
+  const wasRunning=(id:ServiceId)=>runtime.snapshot().services.some(s=>s.id===id&&s.status==='running');
+  const serviceMode=runtime.snapshot().settings.runtimeMode==='windows-service';
+  const restart=async(id:ServiceId)=>{
+   if(!wasRunning(id))return;
+   if(serviceMode){await serviceCommand('Stop',id);await serviceCommand('Start',id)}
+   else{await runtime.toggleService(id);await runtime.toggleService(id)}
+  };
+  if(php)await restart('php');
+  await restart('apache');
+ };
+ cron=new CronManager(runtime,async detail=>{
+  if(closing||removing)return false;
+  const approval=await dialog.showMessageBox({type:'question',title:'LocalDeck · Cronjobs',
+   message:nativeText('Deze taak uitvoeren of wijzigen?','Run or modify this job?'),detail,
+   buttons:[nativeText('Bevestigen','Confirm'),nativeText('Annuleren','Cancel')],cancelId:1,defaultId:1});
+  return approval.response===0&&!closing&&!removing;
+ });
+ phpManager=new PhpManager(runtime,beforeProjectChange,async hash=>{
+  if(!/^[a-f0-9]{64}$/i.test(hash))throw Error('SHA-256?');
+  const result=await dialog.showOpenDialog({title:'PHP · Windows x64 NTS',properties:['openFile'],filters:[{name:'PHP ZIP',extensions:['zip']}]});
+  if(result.canceled||!result.filePaths.length)return;
+  const file=result.filePaths[0];
+  const approval=await dialog.showMessageBox({type:'question',title:'PHP Manager 2.0',
+   message:nativeText('PHP-pakket aan LocalDeck toevoegen?','Add this PHP package to LocalDeck?'),
+   detail:path.basename(file)+'\nSHA-256: '+hash+'\n\n'+nativeText(
+    'Ga alleen door als je de hash bij php.net hebt gecontroleerd. Apache wordt indien actief kort herstart. Je websites behouden hun versie.',
+    'Proceed only if you verified this hash at php.net. Running Apache will restart briefly. Websites keep their current versions.'),
+   buttons:[nativeText('Toevoegen','Add'),nativeText('Annuleren','Cancel')],defaultId:1,cancelId:1});
+  if(approval.response||closing||removing)return;
+  const version=await installExtraPhp(runtime.snapshot().settings.dataDirectory,file,hash);
+  runtime.refreshPhpPackages();runtime.refreshProjectConfiguration();
+  await reloadForApps(false);
+  return version;
+ });
+ ipcMain.handle('php:manager',(event,req)=>{trusted(event);return phpManager.handle(req)});
+ ipcMain.handle('cron:manage',(event,req)=>{trusted(event);return cron.handle(req)});
+ ipcMain.handle('project:transfer240',async(event,req)=>{
+  trusted(event);
+  const settings=runtime.snapshot().settings;
+  if(domainBusy||installingApp||settings.privacyMode||settings.simulationMode)throw Error('Projectoverdracht is tijdelijk niet beschikbaar.');
+  checkHostingIdle();
+  removing=true;
+  try{
+   installingApp=transfer240(runtime,req,{
+    ensureMysql:()=>ensureService('mysql'),
+    route:async domain=>{await ensureProjectDomain(domain);await configureProjectRouting(false,false,false);await reloadForApps(true)}
+   });
+   return await installingApp;
+  }finally{removing=false;installingApp=undefined}
+ });
+ ipcMain.handle('catalog:task',async(event,req:CatalogTask)=>{
+  trusted(event);
+  const state=runtime.snapshot();
+  if(domainBusy||installingApp||state.settings.privacyMode||state.settings.simulationMode)throw Error('Toepassingen zijn tijdelijk niet beschikbaar.');
+  const base=state.settings.dataDirectory;
+  const run=async()=>{
+   if(req.op==='import'){
+    const pick=await dialog.showOpenDialog({title:nativeText('Officieel installatiepakket uit de catalogus','Official package from the catalog'),filters:[{name:'ZIP',extensions:['zip']}],properties:['openFile']});
+    return {message:pick.canceled?'':importArchive(state,pick.filePaths[0])};
+   }
+   if(req.op==='cache'&&req.kind)return {message:await cacheApplication(base,req.kind,state,req.id)};
+   const app=state.projects.find(p=>p.id===req.id)?.installedApps?.find(a=>a.slug===req.slug);
+   if(!app)throw Error('Toepassing niet gevonden.');
+   assertCatalogConsent(state,req);
+   if(app.database)await ensureService('mysql');
+   if(req.op==='update'){
+    await ensureService('php');await ensureService('apache');
+    await beforeProjectChange(req.id!,'Toepassing bijwerken',app.database?.name);
+   }
+   const result=await handleApplicationTask(runtime,req);
+   if(result.admin)await shell.openExternal(result.admin);
+   if(req.op==='clone')await configureProjectRouting(false,false,false);
+   if(req.op==='clone'||req.op==='remove'&&routed(app.kind))await reloadForApps(false);
+   return {message:result.message,next:runtime.snapshot()};
+  };
+  removing=true;
+  try{installingApp=run();return await installingApp}finally{removing=false;installingApp=undefined}
+ });
+ ipcMain.handle('application:install',async(event,request:ApplicationRequest)=>{
+  trusted(event);applicationInput(request);
+  // With sync enabled, an immediate install may predate the startup check.
+  // Always verify the selection against the active catalog below.
+  await refreshCatalog();
+  if(closing)throw Error('LocalDeck wordt afgesloten.');
+  if(domainBusy||installingApp)throw Error('Er loopt al een installatie of domeinwijziging.');
+  const phase=(value:ApplicationPhase)=>{if(!event.sender.isDestroyed())event.sender.send('application:phase',value)};
+  async function run(){
+   const fresh=request.newProject!==undefined;
+   const before=runtime.snapshot();
+   const card=verifySelection(before,request);
+   const target=fresh?newTarget(before,request,'preview',runtime.localHttpsConfigured,runtime.sharedHttpsPort)
+      :appTarget(before,request.projectId,request.slug,runtime.sharedHttpsPort);
+   phase('services');
+   const {project}=target;
+   const chosen=request.version||applicationVersion(request.kind);
+   const preferred=phpFor(request.kind,project.phpVersion,before.phpVersions.filter(v=>v.installed).map(v=>v.version),chosen);
+   if(preferred&&preferred!==project.phpVersion)throw Error('Kies voor deze toepassing PHP '+preferred+' of maak een nieuw project.');
+   if(request.kind==='drupal'&&Buffer.byteLength(target.dest)>(chosen.startsWith('12.')?95:99))
+    throw Error('Drupal vereist een korter Windows-pad. Kies een kortere mapnaam.');
+   if(usesDatabase(request.kind,card.package?.mode))await ensureService('mysql');
+   if(request.kind!=='nextcloud'||fresh){
+    await ensureService('php');await ensureService('apache');
+    if(!project.domain.endsWith('.localhost'))await ensureProjectDomain(project.domain);
+   }
+   if(!fresh)await beforeProjectChange(project.id,'Toepassing installeren');
+   const restore=prepareApplicationPhp(runtime.applicationPhp(project.phpVersion),request.kind);
+   let access:import('./types.js').PackageAccess|undefined;
+   try{await installApplication(runtime,request,phase,undefined,info=>{access=info})}
+   catch(error){restore?.();throw error}
+   if(fresh||restore||routed(request.kind)){
+    if(fresh)await configureProjectRouting(false,false,false);
+    try{await reloadForApps(!!restore)}
+    catch{if(!access)throw Error('Installatie opgeslagen. Start PHP en Apache opnieuw via Services.');return {next:runtime.snapshot(),access,restart:true}}
+   }
+   return {next:runtime.snapshot(),access};
+  }
+  removing=true;
+  try{
+   installingApp=run();return await installingApp;
+  }finally{removing=false;installingApp=undefined}
+ });
+ ipcMain.handle('application:open',async(event,id:string,slug:string,admin:boolean)=>{
+  trusted(event);
+  const current=()=>appTarget(runtime.snapshot(),id,slug,runtime.sharedHttpsPort,true);
+  const {record,project}=current();
+  if(!record)throw Error('Toepassing ontbreekt.');
+  if(record.kind==='nextcloud'&&record.nextcloud){
+   const url=await openNextcloud(id,record.nextcloud);
+   return shell.openExternal(new URL(admin?'login':'/',url).href);
+  }
+  if(usesDatabase(record.kind,record.packageMode))await ensureService('mysql');
+  await ensureService('php');await ensureService('apache');
+  if(!project.domain.endsWith('.localhost'))await ensureProjectDomain(project.domain);
+  await shell.openExternal(current().url+(admin?applicationAdmin(record):''));
+ });
+ ipcMain.handle('smart230:run',async(event,req)=>{
+  trusted(event);
+  if(req?.kind==='quit'){setImmediate(()=>{quitting=true;app.quit()});return}
+  if(req?.kind==='zip')return checkLocalZip(runtime,folderModeRoot,String(req.hash||'').trim(),()=>{quitting=true;app.quit()});
+  const project=runtime.snapshot().projects.find(p=>p.id===req?.id);
+  if(!project||siteFolderStatus(project.path)==='missing')throw Error('Projectmap ontbreekt.');
+  if(req.kind==='rename'){
+   const next=localDomain(String(req.domain)),before=project.domain;
+   if(domainBusy||next===before)throw Error('Kies een nieuw domein.');
+   const approval=await dialog.showMessageBox({type:'question',title:'LocalDeck',message:before+' → '+next,detail:nativeText('Apache, lokale domeinen en HTTPS worden opnieuw ingesteld. De map en database blijven staan.','Apache, local domains and HTTPS will be reconfigured. The folder and database will be kept.'),buttons:[nativeText('Domein wijzigen','Change domain'),nativeText('Annuleren','Cancel')],defaultId:1,cancelId:1});
+   if(approval.response!==0)return false;
+   trusted(event);
+   if(domainBusy||runtime.snapshot().projects.find(p=>p.id===project.id)?.domain!==before)throw Error('Project gewijzigd.');
+   domainBusy=true;
+   const running=runtime.snapshot().services.some(s=>s.id==='apache'&&s.status==='running');
+   try{
+    runtime.setLocalDomain(project.id,next);
+    try{await configureProjectRouting(true);return true}
+    catch(e){
+     runtime.setLocalDomain(project.id,before);
+     await configureProjectRouting(true);
+     if(running)await ensureService('apache');
+     throw e
+    }
+   }finally{domainBusy=false}
+  }
+  if(req.kind==='preview'||req.kind==='probe'){
+   for(const dep of runtime.servicesForProject(project.id))await ensureService(dep);
+   await ensureProjectDomain(project.domain);
+  }
+  return smartAction(runtime,req,project,projectUrl(project),()=>closing||removing);
+ });
  ipcMain.handle('project:scan',event=>{trusted(event);return webFolders.scan()});
  ipcMain.handle('project:preview-removal',async(event,id:string,startDatabase=false)=>{
   trusted(event);
@@ -287,7 +669,6 @@ function registerIpc(){
   if(!win || event.sender!==win.webContents || event.senderFrame!==win.webContents.mainFrame || !request || typeof request!=='object' || Array.isArray(request))throw new Error('Ongeldige opdracht.');
   switch(scope){
    case 'hub':return hub20(runtime,request,folderModeRoot);
-   case 'database':return databaseStudio(runtime,request);
    case 'capsules':{
     const source=runtime.snapshot().projects.find(p=>p.id===request.projectId);
     if(request.confirmed===true&&(request.action==='import'||(source?.profile?.databaseName&&['clone','export'].includes(request.action))))await ensureService('mysql');
@@ -307,13 +688,20 @@ function registerIpc(){
     try{
      if(request.action==='move'){
       const current=await webFolders.preview(request.id);
+      if(before.projects.some(p=>current.projectIds.includes(p.id)&&p.installedApps?.some(a=>a.nextcloud)))throw Error('Nextcloud gebruikt aparte Docker-opslag. Kies definitief verwijderen na een afzonderlijke back-up.');
       if(!request.signature||current.signature!==request.signature)throw Error('Controleer opnieuw welke gegevens worden verplaatst.');
       if(current.projectIds.some(id=>before.shares.some(s=>s.projectId===id&&s.status==='active')))throw Error('Stop eerst de gedeelde links van deze website.');
-      for(const id of current.projectIds)await stopServer(id);
+      for(const id of current.projectIds){phpManager.finish();await cron.cancelProject(id);await stopProjectCompanions(runtime,id);await stopServer(id)}
       previews.delete(request.id);
      }
      if(start&&!before.settings.simulationMode&&(request.action==='restore'||runtime.projectRemovalPlan(request.id).databaseNames.length))await ensureService('mysql');
-     return await trash(runtime,request);
+     const result=await trash(runtime,request);
+     const after=runtime.snapshot();
+     const mapped=(s:typeof before)=>s.projects.filter(p=>requiresHostsEntry(p.domain,s.settings.dnsMode==='hosts')).map(p=>p.domain).sort().join(',');
+     if(!before.settings.simulationMode&&mapped(before)!==mapped(after)){
+      await syncHostNames(after);
+     }
+     return result;
     }finally{
      try{if(start&&runtime.snapshot().services.find(s=>s.id==='mysql')?.status==='running')await toggleService('mysql')}finally{removing=false}
     }
@@ -321,7 +709,7 @@ function registerIpc(){
    case 'projects':return projectLab(runtime,request);
    case 'workbench':return workbench(runtime,request);
    case 'delivery':return delivery(runtime,request);
-   case 'overview':if(request.action==='rendered'){rendered=true;return true}return overview(runtime,request);
+   case 'overview':if(request.action==='rendered'){rendered=true;return true}return overview(runtime,request,()=>closing);
    case 'maintenance':return maintenance(runtime,request,folderModeRoot);
    default:throw new Error('Onbekend onderdeel.');
   }
@@ -341,13 +729,13 @@ function registerIpc(){
   ipcMain.handle('action:retry',(_,id:string)=>runtime.retryOperation(id));
   ipcMain.handle('action:dismiss',(_,id:string)=>runtime.dismissOperation(id));
   ipcMain.handle('action:clear',()=>runtime.clearCompletedOperations());
-  ipcMain.handle('safe-change:rollback',async(_,id:string)=>{const change=runtime.getSafeChange(id);if(!change)throw new Error('Veilige wijziging niet gevonden.');const answer=await dialog.showMessageBox(win!,{type:'warning',title:'Wijziging terugdraaien',message:`${change.label} terugdraaien?`,detail:'LocalDeck stopt zo nodig afhankelijke services, herstelt de vorige configuratie en voert daarna een gezondheidscontrole uit.',buttons:['Annuleren','Veilig terugdraaien'],defaultId:0,cancelId:0});return answer.response===1?rollbackSafeChange(id):runtime.snapshot()});
+  ipcMain.handle('safe-change:rollback',async(_,id:string)=>{const change=runtime.getSafeChange(id);if(!change)throw new Error('Veilige wijziging niet gevonden.');const answer=await dialog.showMessageBox(win!,{type:'warning',title:nativeText('Wijziging terugdraaien','Revert change'),message:nativeText(`${change.label} terugdraaien?`,`Revert ${change.label}?`),detail:nativeText('LocalDeck stopt zo nodig afhankelijke services, herstelt de vorige configuratie en voert daarna een gezondheidscontrole uit.','LocalDeck will stop dependent services if needed, restore the previous configuration and run a health check.'),buttons:[nativeText('Annuleren','Cancel'),nativeText('Veilig terugdraaien','Revert safely')],defaultId:0,cancelId:0});return answer.response===1?rollbackSafeChange(id):runtime.snapshot()});
  ipcMain.handle('runtime:mode',(_,mode:RuntimeMode)=>setRuntimeMode(mode));
  ipcMain.handle('runtime:repair',async()=>{await runtime.repairRuntime();return configureProjectRouting()});
  ipcMain.handle('runtime:install',async()=>{const state=await runtime.installRuntime(installerScript('install-runtime.ps1'),bundledPackagesPath());if(state.settings.backupSchedule!=='off')await runPowerShell(installerScript('configure-backups.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-Schedule',state.settings.backupSchedule]);await configureProjectRouting();if(state.settings.runtimeMode==='windows-service'){stopEmbeddedWebControl();await serviceCommand('Install');return runtime.refreshServiceStates()}return runtime.snapshot()});
  ipcMain.handle('diagnostics:run',()=>runtime.runDiagnostics());
- ipcMain.handle('diagnostics:export',async()=>{const result=await dialog.showSaveDialog({defaultPath:`LocalDeck-diagnose-${new Date().toISOString().slice(0,10)}.json`,filters:[{name:'JSON rapport',extensions:['json']}]});return result.canceled?runtime.snapshot():runtime.exportDiagnostics(result.filePath!)});
- ipcMain.handle('diagnostics:bundle',async()=>{const result=await dialog.showSaveDialog({defaultPath:`LocalDeck-support-${new Date().toISOString().slice(0,10)}.zip`,filters:[{name:'LocalDeck supportbundel',extensions:['zip']}]});if(result.canceled)return runtime.snapshot();await runPowerShell(installerScript('export-support-bundle.ps1'),['-RuntimeDir',runtime.snapshot().settings.dataDirectory,'-OutputFile',result.filePath!]);shell.showItemInFolder(result.filePath!);return runtime.snapshot()});
+ ipcMain.handle('diagnostics:export',async()=>{const result=await dialog.showSaveDialog({defaultPath:`LocalDeck-diagnose-${new Date().toISOString().slice(0,10)}.json`,filters:[{name:nativeText('JSON rapport','JSON report'),extensions:['json']}]});return result.canceled?runtime.snapshot():runtime.exportDiagnostics(result.filePath!)});
+ ipcMain.handle('diagnostics:bundle',async()=>{const result=await dialog.showSaveDialog({defaultPath:`LocalDeck-support-${new Date().toISOString().slice(0,10)}.zip`,filters:[{name:nativeText('LocalDeck supportbundel','LocalDeck support bundle'),extensions:['zip']}]});if(result.canceled)return runtime.snapshot();await runPowerShell(installerScript('export-support-bundle.ps1'),['-RuntimeDir',runtime.snapshot().settings.dataDirectory,'-OutputFile',result.filePath!]);shell.showItemInFolder(result.filePath!);return runtime.snapshot()});
  ipcMain.handle('network:sync',()=>configureProjectRouting(true));
  ipcMain.handle('network:enable-https',async()=>{
   const state=runtime.snapshot();
@@ -362,13 +750,13 @@ function registerIpc(){
   return response===1?configureProjectRouting(true,true):runtime.snapshot();
  });
  ipcMain.handle('workspace:open',()=>shell.openPath(runtime.snapshot().settings.projectsDirectory));
- ipcMain.handle('workspace:export',async()=>{const state=runtime.snapshot();if(state.databases.length&&!state.settings.simulationMode)await ensureService('mysql');for(const database of state.databases)runtime.backupDatabase(database.id);const result=await dialog.showSaveDialog({defaultPath:`LocalDeck-Werkruimte-${new Date().toISOString().slice(0,10)}.zip`,filters:[{name:'LocalDeck werkruimte',extensions:['zip']}]});if(result.canceled)return runtime.snapshot();await runPowerShell(installerScript('export-workspace.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-ProjectsDir',state.settings.projectsDirectory,'-OutputFile',result.filePath!]);shell.showItemInFolder(result.filePath!);return runtime.snapshot()});
- ipcMain.handle('workspace:import',async()=>{const archive=await dialog.showOpenDialog({title:'Selecteer een LocalDeck-werkruimte',filters:[{name:'LocalDeck werkruimte',extensions:['zip']}],properties:['openFile']});if(archive.canceled)return runtime.snapshot();const target=await dialog.showOpenDialog({title:'Kies een lege map voor veilig herstel',properties:['openDirectory','createDirectory']});if(target.canceled)return runtime.snapshot();await runPowerShell(installerScript('import-workspace.ps1'),['-Archive',archive.filePaths[0],'-Destination',target.filePaths[0]]);await shell.openPath(target.filePaths[0]);return runtime.snapshot()});
+ ipcMain.handle('workspace:export',async()=>{const state=runtime.snapshot();if(state.databases.length&&!state.settings.simulationMode)await ensureService('mysql');for(const database of state.databases)runtime.backupDatabase(database.id);const result=await dialog.showSaveDialog({defaultPath:`LocalDeck-Werkruimte-${new Date().toISOString().slice(0,10)}.zip`,filters:[{name:nativeText('LocalDeck werkruimte','LocalDeck workspace'),extensions:['zip']}]});if(result.canceled)return runtime.snapshot();await runPowerShell(installerScript('export-workspace.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-ProjectsDir',state.settings.projectsDirectory,'-OutputFile',result.filePath!]);shell.showItemInFolder(result.filePath!);return runtime.snapshot()});
+ ipcMain.handle('workspace:import',async()=>{const archive=await dialog.showOpenDialog({title:nativeText('Selecteer een LocalDeck-werkruimte','Select a LocalDeck workspace'),filters:[{name:nativeText('LocalDeck werkruimte','LocalDeck workspace'),extensions:['zip']}],properties:['openFile']});if(archive.canceled)return runtime.snapshot();const target=await dialog.showOpenDialog({title:nativeText('Kies een lege map voor veilig herstel','Choose an empty folder for a safe restore'),properties:['openDirectory','createDirectory']});if(target.canceled)return runtime.snapshot();await runPowerShell(installerScript('import-workspace.ps1'),['-Archive',archive.filePaths[0],'-Destination',target.filePaths[0]]);await shell.openPath(target.filePaths[0]);return runtime.snapshot()});
  ipcMain.handle('project:add',async(_,project)=>{const state=runtime.addProject(project),created=state.projects.at(-1);if(created)await ensureProjectDomain(created.domain);return runtime.snapshot()});
  ipcMain.handle('project:clone',async(_,repositoryUrl:string,parentDirectory:string,name?:string)=>{const state=await runtime.cloneProject(repositoryUrl,parentDirectory,name),created=state.projects.at(-1);if(created)await ensureProjectDomain(created.domain);return runtime.snapshot()});
  ipcMain.handle('project:bootstrap',async(_,id:string)=>{if(!runtime.snapshot().settings.simulationMode)await ensureService('mysql');return runtime.bootstrapProject(id)});
  ipcMain.handle('project:branch:create',async(_,id:string,branch:string)=>{const state=runtime.createBranchEnvironment(id,branch),created=state.projects.find(project=>project.parentProjectId===id&&project.branch===branch);if(created)await ensureProjectDomain(created.domain);return runtime.snapshot()});
- ipcMain.handle('project:branch:remove',async(_,id:string)=>{const environment=runtime.snapshot().branchEnvironments.find(item=>item.id===id);if(!environment)throw new Error('Branchomgeving niet gevonden.');const answer=await dialog.showMessageBox(win!,{type:'warning',title:'Branchomgeving verwijderen',message:`Omgeving ${environment.branch} verwijderen?`,detail:'De geïsoleerde werkmap wordt verwijderd. Je kunt de database bewaren of eveneens verwijderen.',buttons:['Annuleren','Verwijder, bewaar database','Verwijder inclusief database'],defaultId:0,cancelId:0});return answer.response===0?runtime.snapshot():runtime.removeBranchEnvironment(id,answer.response===1)});
+ ipcMain.handle('project:branch:remove',async(_,id:string)=>{const environment=runtime.snapshot().branchEnvironments.find(item=>item.id===id);if(!environment)throw new Error('Branchomgeving niet gevonden.');const answer=await dialog.showMessageBox(win!,{type:'warning',title:nativeText('Branchomgeving verwijderen','Remove branch environment'),message:nativeText(`Omgeving ${environment.branch} verwijderen?`,`Remove the ${environment.branch} environment?`),detail:nativeText('De geïsoleerde werkmap wordt verwijderd. Je kunt de database bewaren of eveneens verwijderen.','The isolated working folder will be deleted. You can keep or delete its database.'),buttons:[nativeText('Annuleren','Cancel'),nativeText('Verwijder, bewaar database','Delete, keep database'),nativeText('Verwijder inclusief database','Delete including database')],defaultId:0,cancelId:0});return answer.response===0?runtime.snapshot():runtime.removeBranchEnvironment(id,answer.response===1)});
  ipcMain.handle('project:blueprints',()=>runtime.refreshBlueprints());
  ipcMain.handle('project:doctor',(_,id?:string)=>runtime.runProjectDoctor(id));
  ipcMain.handle('project:repair',async(_,id:string)=>{runtime.repairProject(id);return configureProjectRouting()});
@@ -385,8 +773,27 @@ function registerIpc(){
   ipcMain.handle('engineering:mail-quality',()=>runMailQuality());
  ipcMain.handle('project:ide',(_,id:string)=>runtime.writeIdeIntegration(id));
  ipcMain.handle('testlab:run',async(_,id:string)=>{await ensureService('php');await ensureService('apache');const project=runtime.snapshot().projects.find(item=>item.id===id);if(!project)throw new Error('Project niet gevonden.');await ensureProjectDomain(project.domain);await runtime.runTestLab(id);const directory=path.join(runtime.snapshot().settings.dataDirectory,'testlab');mkdirSync(directory,{recursive:true});const destination=path.join(directory,`${project.id}-${Date.now()}.png`),preview=new BrowserWindow({show:false,width:1440,height:1000,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});try{await preview.loadURL(projectUrl(project));await new Promise(resolve=>setTimeout(resolve,900));writeFileSync(destination,(await preview.webContents.capturePage()).toPNG());runtime.setTestLabScreenshot(id,destination)}catch(error){console.warn('Testlab-screenshot kon niet worden gemaakt:',error)}finally{preview.destroy()}return runtime.snapshot()});
- ipcMain.handle('project:scaffold',async(_,project:{name:string;parentDir:string;domain:string;phpVersion:string;template:'php'|'wordpress'|'laravel'|'symfony'|'drupal'})=>{const slug=project.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');if(!slug)throw new Error('Kies een geldige projectnaam.');await runPowerShell(installerScript('scaffold-project.ps1'),['-RuntimeDir',runtime.snapshot().settings.dataDirectory,'-Template',project.template,'-ParentDir',project.parentDir,'-Slug',slug]);const projectPath=path.join(project.parentDir,slug),state=runtime.addProject({name:project.name,path:projectPath,documentRoot:['laravel','symfony','drupal'].includes(project.template)?path.join(projectPath,'public'):projectPath,domain:project.domain,phpVersion:project.phpVersion,secure:true,template:project.template==='php'?'custom':project.template}),created=state.projects.at(-1);if(created)await ensureProjectDomain(created.domain);return runtime.snapshot()});
- ipcMain.handle('project:xampp',async()=>{const result=await dialog.showOpenDialog({title:'Selecteer de XAMPP-map',properties:['openDirectory']});if(result.canceled)return runtime.snapshot();runtime.importXampp(result.filePaths[0]);await configureProjectRouting();return runtime.snapshot()});
+ ipcMain.handle('project:scaffold',async(event,project:{name:string;parentDir:string;domain:string;phpVersion:string;phpFollow?:boolean;template:'static'|'api'|'php'|'wordpress'|'laravel'|'symfony'|'drupal'})=>{
+  trusted(event);
+  const state=runtime.snapshot(),name=project.name.trim(),parent=project.parentDir.trim(),domain=project.domain.trim().toLowerCase();
+  if(!path.isAbsolute(parent))throw Error('Kies een bestaande bovenliggende map.');
+  const parentDir=path.resolve(parent);
+  const {slug,valid,taken}=newProjectFolder(name,parentDir,state.projects);
+  if(!valid)throw Error('Kies een geldige projectnaam voor de Windows-map.');
+  if(taken)throw Error('Deze map is al in gebruik. Kies een andere map; er wordt niets overschreven.');
+  if(!validProjectDomain(domain))throw Error('Ongeldig project of domein.');
+  if(state.projects.some(p=>p.domain===domain||p.localAliases?.some(a=>a.domain===domain)))throw Error('Dit domein is al in gebruik.');
+  if(project.template==='static'||project.template==='api')webStarter(parentDir,slug,project.template,state.settings.language==='en');
+  else await runPowerShell(installerScript('scaffold-project.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-Template',project.template,'-ParentDir',parentDir,'-Slug',slug]);
+  const projectPath=path.join(parentDir,slug);
+  const created=runtime.addProject({name,path:projectPath,
+   documentRoot:['laravel','symfony','drupal'].includes(project.template)?path.join(projectPath,'public'):projectPath,
+   domain,phpFollow:project.phpFollow===true,phpVersion:project.phpVersion,secure:true,template:(project.template==='php'||project.template==='static'||project.template==='api')?'custom':project.template
+  }).projects.at(-1);
+  if(created)await ensureProjectDomain(created.domain);
+  return runtime.snapshot();
+ });
+ ipcMain.handle('project:xampp',async()=>{const result=await dialog.showOpenDialog({title:nativeText('Selecteer de XAMPP-map','Select the XAMPP folder'),properties:['openDirectory']});if(result.canceled)return runtime.snapshot();runtime.importXampp(result.filePaths[0]);await configureProjectRouting();return runtime.snapshot()});
  ipcMain.handle('project:export',async(_,id:string)=>{const project=runtime.snapshot().projects.find(item=>item.id===id);if(!project)throw new Error('Project niet gevonden.');const result=await dialog.showSaveDialog({defaultPath:`${project.name.replace(/[^a-z0-9-_]+/gi,'-')}.localdeck.zip`,filters:[{name:'LocalDeck project',extensions:['zip']}]});if(result.canceled)return runtime.snapshot();await runPowerShell(installerScript('export-project.ps1'),['-ProjectDir',project.path,'-OutputFile',result.filePath!,'-Metadata',JSON.stringify({name:project.name,domain:project.domain,phpVersion:project.phpVersion,documentRoot:project.documentRoot,template:project.template,exportedAt:new Date().toISOString()})]);runtime.setUpdate({});return runtime.snapshot()});
  async function changeWebsite(event:Electron.IpcMainInvokeEvent,id:string,signature:string,confirmation?:string){
   trusted(event);
@@ -396,21 +803,28 @@ function registerIpc(){
   if(!forget&&approved.sharedDatabases.length)throw Error('Deze database wordt gedeeld met een andere website.');
   if(!forget&&approved.missing&&approved.present===null)throw Error('Controleer eerst de database.');
   const initialPlan=runtime.projectRemovalPlan(id);
+  const clouds=initialPlan.projects.flatMap(p=>(p.installedApps||[]).flatMap(a=>a.kind==='nextcloud'&&a.nextcloud?[{id:p.id,binding:a.nextcloud}]:[]));
+  if(clouds.length&&forget)throw Error('Herstel de projectmap of kies definitief verwijderen voor de gekoppelde Nextcloud-installatie.');
   previews.delete(id);removing=true;
   const initialState=runtime.snapshot(),mysqlWasRunning=initialState.services.find(item=>item.id==='mysql')?.status==='running';let mysqlStartedForRemoval=false;
   try{
    if(!forget&&initialPlan.databaseNames.length&&!initialState.settings.simulationMode){await ensureService('mysql');mysqlStartedForRemoval=!mysqlWasRunning&&runtime.snapshot().services.find(item=>item.id==='mysql')?.status==='running'}
    const current=await webFolders.preview(id);
    if(current.signature!==signature||current.missing!==approved.missing||(!forget&&(current.present===null||approved.present!==null&&JSON.stringify(current.present)!==JSON.stringify(approved.present))))throw Error('De map of database is gewijzigd. Controleer het overzicht opnieuw.');
-   for(const projectId of current.projectIds)await stopServer(projectId);
+   for(const projectId of current.projectIds){phpManager.finish();await cron.cancelProject(projectId);await stopProjectCompanions(runtime,projectId);await stopServer(projectId)}
    const plan=runtime.projectRemovalPlan(id);for(const share of runtime.snapshot().shares.filter(item=>plan.projectIds.has(item.projectId))){const active=lanShares.get(share.id);if(active){clearTimeout(active.timer);active.server.close();lanShares.delete(share.id)}}
    const before=runtime.snapshot(),apacheWasRunning=before.services.find(item=>item.id==='apache')?.status==='running',windowsService=before.settings.runtimeMode==='windows-service'&&!before.settings.simulationMode;
    if(apacheWasRunning){if(windowsService)await serviceCommand('Stop','apache');else await runtime.toggleService('apache')}
    try{
     if(forget)runtime.forgetMissingProject(id,signature);
-    else runtime.removeProject(id,confirmation,signature);
-    if(!forget&&!before.settings.simulationMode&&!releaseInfo.localOnly){
-     await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',before.settings.dataDirectory]);
+    else {
+     for(const cloud of clouds)await checkNextcloudRemoval(cloud.id,cloud.binding);
+     runtime.removeProject(id,confirmation,signature);
+     for(const cloud of clouds)await removeNextcloud(cloud.id,cloud.binding);
+    }
+    await cron.prune();
+    if(!before.settings.simulationMode&&(!forget&&!releaseInfo.localOnly||before.projects.some(p=>plan.projectIds.has(p.id)&&requiresHostsEntry(p.domain,before.settings.dnsMode==='hosts')))){
+     await syncHostNames(runtime.snapshot());
      runtime.refreshProjectConfiguration();
     }
    }
@@ -426,25 +840,42 @@ function registerIpc(){
  });
  ipcMain.handle('project:forget-missing',(event,id:string,signature:string)=>changeWebsite(event,id,signature));
  ipcMain.handle('project:composer',(_,id:string,command:'install'|'update'|'audit')=>runtime.runComposer(id,command));
- ipcMain.handle('project:open',async(_,id:string,kind:'site'|'folder'|'terminal'|'code'|'developer')=>{const project=runtime.snapshot().projects.find(item=>item.id===id);if(!project)throw new Error('Project niet gevonden.');if(siteFolderStatus(project.path)==='missing')throw Error('De websitemap ontbreekt. Ga naar Websites om de koppelingen te controleren.');runtime.touchProject(id);if(kind==='folder')return shell.openPath(project.path);if(kind==='site'||kind==='developer'){for(const dependency of runtime.servicesForProject(project.id))await ensureService(dependency);await ensureProjectDomain(project.domain);return shell.openExternal(projectUrl(project,kind==='developer'))}if(kind==='code')return shell.openExternal(`vscode://file/${project.path.replace(/\\/g,'/')}`);spawn('wt.exe',['-d',project.path],{cwd:project.path,windowsHide:true,shell:false,detached:true,stdio:'ignore'}).unref()});
-  ipcMain.handle('project:profile',(_,id:string,patch:Partial<ProjectProfile>)=>changeProjectProfile(id,patch));
- ipcMain.handle('project:php-version',async(_,id:string,version:string)=>{const state=runtime.setProjectPhpVersion(id,version);if(state.settings.runtimeMode==='windows-service'&&!state.settings.simulationMode)await serviceCommand('Refresh','php');return runtime.snapshot()});
+ ipcMain.handle('project:open',async(_,id:string,kind:'site'|'folder'|'terminal'|'code'|'developer')=>{const project=runtime.snapshot().projects.find(item=>item.id===id);if(!project)throw new Error('Project niet gevonden.');if(siteFolderStatus(project.path)==='missing')throw Error('De websitemap ontbreekt. Ga naar Websites om de koppelingen te controleren.');runtime.touchProject(id);if(kind==='folder')return shell.openPath(project.path);if(kind==='site'||kind==='developer'){for(const dependency of runtime.servicesForProject(project.id))await ensureService(dependency);await ensureProjectDomain(project.domain);await startProjectCompanions(runtime,project,()=>closing||removing);return shell.openExternal(projectUrl(project,kind==='developer'))}if(kind==='code')return shell.openExternal(`vscode://file/${project.path.replace(/\\/g,'/')}`);spawn('wt.exe',['-d',project.path],{cwd:project.path,windowsHide:true,shell:false,detached:true,stdio:'ignore'}).unref()});
+ ipcMain.handle('project:profile',async(event,id:string,patch:Partial<ProjectProfile>)=>{
+  trusted(event);await beforeProjectChange(id,'Projectprofiel wijzigen');return changeProjectProfile(id,patch)
+ });
+ ipcMain.handle('project:php-version',async(event,id:string,version:string)=>{
+  trusted(event);
+  if(runtime.snapshot().projects.find(p=>p.id===id)?.phpVersion===version)return runtime.snapshot();
+  const {current}=await phpManager.handle({op:'info',id});
+  await phpManager.handle({op:'apply',id,config:{...current,version,follow:false}});
+  return runtime.snapshot()
+ });
  ipcMain.handle('project:manifest:write',(_,id:string)=>runtime.writeProjectManifest(id));
- ipcMain.handle('project:manifest:import',async()=>{const result=await dialog.showOpenDialog({title:'Selecteer een LocalDeck-blueprint',filters:[{name:'LocalDeck projectprofiel',extensions:['json','yml','yaml']}],properties:['openFile']});if(result.canceled)return runtime.snapshot();runtime.importProjectManifest(result.filePaths[0]);await configureProjectRouting();return runtime.snapshot()});
- ipcMain.handle('project:legacy',async(_,kind:'xampp'|'wamp'|'laragon')=>{const result=await dialog.showOpenDialog({title:`Selecteer de ${kind.toUpperCase()}-map`,properties:['openDirectory']});if(result.canceled)return runtime.snapshot();runtime.importLegacy(result.filePaths[0],kind);await configureProjectRouting();return runtime.snapshot()});
+ ipcMain.handle('project:manifest:import',async()=>{const result=await dialog.showOpenDialog({title:nativeText('Selecteer een LocalDeck-blueprint','Select a LocalDeck blueprint'),filters:[{name:nativeText('LocalDeck projectprofiel','LocalDeck project profile'),extensions:['json','yml','yaml']}],properties:['openFile']});if(result.canceled)return runtime.snapshot();runtime.importProjectManifest(result.filePaths[0]);await configureProjectRouting();return runtime.snapshot()});
+ ipcMain.handle('project:legacy',async(_,kind:'xampp'|'wamp'|'laragon')=>{const result=await dialog.showOpenDialog({title:nativeText(`Selecteer de ${kind.toUpperCase()}-map`,`Select the ${kind.toUpperCase()} folder`),properties:['openDirectory']});if(result.canceled)return runtime.snapshot();runtime.importLegacy(result.filePaths[0],kind);await configureProjectRouting();return runtime.snapshot()});
  ipcMain.handle('snapshot:create',async(_,projectId:string,description='')=>{const project=runtime.snapshot().projects.find(item=>item.id===projectId);if(!project)throw new Error('Project niet gevonden.');const mailWasRunning=runtime.snapshot().services.find(item=>item.id==='mail')?.status==='running';if(mailWasRunning)await toggleService('mail');try{const id=randomUUID(),metadata=path.join(runtime.snapshot().settings.dataDirectory,'snapshots',`${id}.snapshot.json`);await runPowerShell(installerScript('snapshot-project.ps1'),['-RuntimeDir',runtime.snapshot().settings.dataDirectory,'-ProjectDir',project.path,'-ProjectId',project.id,'-ProjectName',project.name,'-SnapshotId',id,'-DatabaseName',project.profile?.databaseName||'','-Description',description]);return runtime.registerSnapshot(metadata)}finally{if(mailWasRunning)await toggleService('mail')}});
- ipcMain.handle('snapshot:restore',async(_,id:string)=>{const snapshot=runtime.snapshot().snapshots.find(item=>item.id===id);if(!snapshot)throw new Error('Snapshot niet gevonden.');const project=runtime.snapshot().projects.find(item=>item.id===snapshot.projectId);if(!project)throw new Error('Het bijbehorende project bestaat niet meer.');const answer=await dialog.showMessageBox(win!,{type:'warning',title:'Time Machine herstellen',message:`${project.name} terugzetten?`,detail:'Projectbestanden en de projectdatabase worden hersteld. Als de snapshot lokale mail bevat, wordt ook de Mailpit-inbox teruggezet. Maak zo nodig eerst een nieuwe snapshot.',buttons:['Annuleren','Herstellen'],defaultId:0,cancelId:0});if(answer.response!==1)return runtime.snapshot();const mailWasRunning=runtime.snapshot().services.find(item=>item.id==='mail')?.status==='running';if(mailWasRunning)await toggleService('mail');try{await runPowerShell(installerScript('restore-snapshot.ps1'),['-RuntimeDir',runtime.snapshot().settings.dataDirectory,'-SnapshotFile',snapshot.file,'-ProjectDir',project.path,'-DatabaseName',project.profile?.databaseName||'']);runtime.runProjectDoctor(project.id);return runtime.snapshot()}finally{if(mailWasRunning)await toggleService('mail')}});
+ ipcMain.handle('snapshot:restore',async(_,id:string)=>{const snapshot=runtime.snapshot().snapshots.find(item=>item.id===id);if(!snapshot)throw new Error('Snapshot niet gevonden.');const project=runtime.snapshot().projects.find(item=>item.id===snapshot.projectId);if(!project)throw new Error('Het bijbehorende project bestaat niet meer.');const answer=await dialog.showMessageBox(win!,{type:'warning',title:nativeText('Time Machine herstellen','Restore from Time Machine'),message:nativeText(`${project.name} terugzetten?`,`Restore ${project.name}?`),detail:nativeText('Projectbestanden en de projectdatabase worden hersteld. Als de snapshot lokale mail bevat, wordt ook de Mailpit-inbox teruggezet. Maak zo nodig eerst een nieuwe snapshot.','Project files and the database will be restored. If the snapshot includes local mail, it will also replace the Mailpit inbox. Create a new snapshot first if needed.'),buttons:[nativeText('Annuleren','Cancel'),nativeText('Herstellen','Restore')],defaultId:0,cancelId:0});if(answer.response!==1)return runtime.snapshot();const mailWasRunning=runtime.snapshot().services.find(item=>item.id==='mail')?.status==='running';if(mailWasRunning)await toggleService('mail');try{await runPowerShell(installerScript('restore-snapshot.ps1'),['-RuntimeDir',runtime.snapshot().settings.dataDirectory,'-SnapshotFile',snapshot.file,'-ProjectDir',project.path,'-DatabaseName',project.profile?.databaseName||'']);runtime.runProjectDoctor(project.id);return runtime.snapshot()}finally{if(mailWasRunning)await toggleService('mail')}});
  ipcMain.handle('snapshot:delete',(_,id:string)=>runtime.deleteSnapshot(id));ipcMain.handle('snapshot:refresh',()=>runtime.refreshSnapshots());
   ipcMain.handle('task:add',(_,task)=>runtime.addTask(task));ipcMain.handle('task:delete',(_,id:string)=>runtime.deleteTask(id));ipcMain.handle('task:run',(_,projectId:string,taskId:string)=>runtime.runTask(projectId,taskId));
   ipcMain.handle('worker:save',(_,worker)=>runtime.saveWorker(worker));ipcMain.handle('worker:start',(_,id:string)=>runtime.startWorker(id));ipcMain.handle('worker:stop',(_,id:string)=>runtime.stopWorker(id));ipcMain.handle('worker:delete',(_,id:string)=>runtime.deleteWorker(id));
  ipcMain.handle('settings:update',async(_,patch)=>{
   if(releaseInfo.localOnly&&['startWithWindows','dnsMode','backupSchedule','runtimeMode'].some(k=>k in patch))throw Error('Systeemwijzigingen zijn uitgeschakeld in deze lokale test.');
-  const old=runtime.snapshot().settings,state=runtime.updateSettings(patch);
+  const old=runtime.snapshot().settings;
+  if(patch.defaultPhpVersion&&patch.defaultPhpVersion!==old.defaultPhpVersion){
+   for(const p of runtime.snapshot().projects.filter(p=>p.phpFollow)){
+    const info=await phpManager.handle({id:p.id,op:'info'});
+    const checked=await phpManager.handle({id:p.id,op:'scan',config:{...info.current,version:patch.defaultPhpVersion,follow:false}});
+    if(checked.scan?.blocked.length)throw Error(p.name+': '+checked.scan.blocked.join('\n'));
+   }
+  }
+  const state=runtime.updateSettings(patch);
+  if(patch.autoCatalogSync===true&&!old.autoCatalogSync)void refreshCatalog();
   if('startWithWindows'in patch)app.setLoginItemSettings({openAtLogin:Boolean(patch.startWithWindows),path:process.execPath});
   if((patch.webControlPort!==undefined||patch.webControlEnabled!==undefined)&&state.settings.runtimeMode==='application'){stopEmbeddedWebControl();await startEmbeddedWebControl()}
   if(patch.dnsMode!==undefined&&state.installation.status==='installed'){
    if(patch.dnsMode==='local-dns'){await runPowerShell(installerScript('configure-dns.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-Action','Enable']);if(state.settings.runtimeMode==='windows-service')await serviceCommand('Install','dns');else await startEmbeddedDns()}
-   else{await runPowerShell(installerScript('configure-dns.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-Action','Disable']);if(state.settings.runtimeMode==='windows-service')await serviceCommand('Uninstall','dns');else stopEmbeddedDns();await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',state.settings.dataDirectory])}
+   else{await runPowerShell(installerScript('configure-dns.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-Action','Disable']);if(state.settings.runtimeMode==='windows-service')await serviceCommand('Uninstall','dns');else stopEmbeddedDns();await syncHostNames(runtime.snapshot())}
    await configureProjectRouting();runtime.refreshProjectConfiguration();
   }
   const mailChanged=old.mailMaxMessages!==state.settings.mailMaxMessages||old.mailMaxAgeDays!==state.settings.mailMaxAgeDays,mailWasRunning=state.services.find(service=>service.id==='mail')?.status==='running';
@@ -460,18 +891,22 @@ function registerIpc(){
  ipcMain.handle('database:create',(_,name,charset,collation)=>runtime.createDatabase(name,charset,collation));
  ipcMain.handle('database:tables',(_,id:string)=>runtime.getDatabaseTables(id));ipcMain.handle('database:query',(_,id:string,query:string)=>runtime.queryDatabase(id,query));
  ipcMain.handle('database:credentials',()=>{clipboard.writeText(runtime.getDatabasePassword());runtime.setUpdate({});return runtime.snapshot()});
- ipcMain.handle('database:delete',(_,id)=>runtime.deleteDatabase(id));
+ ipcMain.handle('database:delete',async(event,id)=>{trusted(event);await beforeDatabaseChange(id);return runtime.deleteDatabase(id,false)});
  ipcMain.handle('database:refresh',()=>runtime.syncDatabases());
- ipcMain.handle('database:import',async(_,id)=>{const result=await dialog.showOpenDialog({filters:[{name:'SQL database',extensions:['sql']}],properties:['openFile']});return result.canceled?runtime.snapshot():runtime.importDatabase(id,result.filePaths[0])});
- ipcMain.handle('database:import:safe',async(_,id:string)=>{const database=runtime.snapshot().databases.find(item=>item.id===id);if(!database)throw new Error('Database niet gevonden.');const result=await dialog.showOpenDialog({title:'Selecteer een productie-SQL-dump',filters:[{name:'SQL database',extensions:['sql']}],properties:['openFile']});if(result.canceled)return runtime.snapshot();const answer=await dialog.showMessageBox(win!,{type:'warning',title:'Veilige productie-import',message:`Importeren in ${database.name} en direct anonimiseren?`,detail:'LocalDeck maakt eerst een back-up van de huidige database. Daarna wordt de dump geïmporteerd en worden herkenbare persoonsgegevens en tokens onomkeerbaar vervangen.',buttons:['Annuleren','Back-up, import en anonimiseer'],defaultId:0,cancelId:0});return answer.response===1?runtime.importDatabaseSanitized(id,result.filePaths[0]):runtime.snapshot()});
+ ipcMain.handle('database:import',async(event,id)=>{
+  trusted(event);const result=await dialog.showOpenDialog({filters:[{name:'SQL database',extensions:['sql']}],properties:['openFile']});
+  if(result.canceled)return runtime.snapshot();
+  trusted(event);await beforeDatabaseChange(id);return runtime.importDatabase(id,result.filePaths[0])
+ });
+ ipcMain.handle('database:import:safe',async(_,id:string)=>{const database=runtime.snapshot().databases.find(item=>item.id===id);if(!database)throw new Error('Database niet gevonden.');const result=await dialog.showOpenDialog({title:nativeText('Selecteer een productie-SQL-dump','Select a production SQL dump'),filters:[{name:'SQL database',extensions:['sql']}],properties:['openFile']});if(result.canceled)return runtime.snapshot();const answer=await dialog.showMessageBox(win!,{type:'warning',title:nativeText('Veilige productie-import','Safe production import'),message:nativeText(`Importeren in ${database.name} en direct anonimiseren?`,`Import into ${database.name} and anonymize immediately?`),detail:nativeText('LocalDeck maakt eerst een back-up van de huidige database. Daarna wordt de dump geïmporteerd en worden herkenbare persoonsgegevens en tokens onomkeerbaar vervangen.','LocalDeck backs up the current database first, then imports the dump and irreversibly replaces identifiable personal data and tokens.'),buttons:[nativeText('Annuleren','Cancel'),nativeText('Back-up, import en anonimiseer','Back up, import and anonymize')],defaultId:0,cancelId:0});return answer.response===1?runtime.importDatabaseSanitized(id,result.filePaths[0]):runtime.snapshot()});
  ipcMain.handle('database:export',async(_,id)=>{const db=runtime.snapshot().databases.find(item=>item.id===id),result=await dialog.showSaveDialog({defaultPath:`${db?.name??'database'}.sql`,filters:[{name:'SQL database',extensions:['sql']}]});return result.canceled?runtime.snapshot():runtime.exportDatabase(id,result.filePath!)});
  ipcMain.handle('database:backup',(_,id)=>runtime.backupDatabase(id));ipcMain.handle('database:restore',(_,id)=>runtime.restoreBackup(id));ipcMain.handle('database:backups',()=>runtime.refreshBackups());
  ipcMain.handle('database:schema:compare',(_,leftId:string,rightId:string)=>runtime.compareDatabaseSchemas(leftId,rightId));
  ipcMain.handle('database:users',()=>runtime.getDatabaseUsers());
  ipcMain.handle('database:user:create',(_,databaseId:string,username:string,password:string)=>runtime.createDatabaseUser(databaseId,username,password));
- ipcMain.handle('database:user:delete',async(_,username:string,host:string)=>{const answer=await dialog.showMessageBox(win!,{type:'warning',title:'Databasegebruiker verwijderen',message:`${username}@${host} verwijderen?`,detail:'Alle rechten voor deze lokale gebruiker vervallen onmiddellijk.',buttons:['Annuleren','Verwijderen'],defaultId:0,cancelId:0});return answer.response===1?runtime.deleteDatabaseUser(username,host):runtime.snapshot()});
- ipcMain.handle('database:testdata',(_,id:string,table:string,count:number)=>runtime.generateTestData(id,table,count));
- ipcMain.handle('database:anonymize',async(_,id:string)=>{const database=runtime.snapshot().databases.find(item=>item.id===id);if(!database)throw new Error('Database niet gevonden.');const answer=await dialog.showMessageBox(win!,{type:'warning',title:'Database anonimiseren',message:`Persoonsgegevens in ${database.name} anonimiseren?`,detail:'LocalDeck maakt eerst automatisch een volledige SQL-back-up. Daarna worden herkenbare naam-, adres-, telefoon- en e-mailkolommen onomkeerbaar vervangen.',buttons:['Annuleren','Back-up maken en anonimiseren'],defaultId:0,cancelId:0});return answer.response===1?runtime.anonymizeDatabase(id):runtime.snapshot()});
+ ipcMain.handle('database:user:delete',async(_,username:string,host:string)=>{const answer=await dialog.showMessageBox(win!,{type:'warning',title:nativeText('Databasegebruiker verwijderen','Delete database user'),message:nativeText(`${username}@${host} verwijderen?`,`Delete ${username}@${host}?`),detail:nativeText('Alle rechten voor deze lokale gebruiker vervallen onmiddellijk.','This local user will lose all privileges immediately.'),buttons:[nativeText('Annuleren','Cancel'),nativeText('Verwijderen','Delete')],defaultId:0,cancelId:0});return answer.response===1?runtime.deleteDatabaseUser(username,host):runtime.snapshot()});
+ ipcMain.handle('database:testdata',async(event,id:string,table:string,count:number)=>{trusted(event);await beforeDatabaseChange(id);return runtime.generateTestData(id,table,count)});
+ ipcMain.handle('database:anonymize',async(_,id:string)=>{const database=runtime.snapshot().databases.find(item=>item.id===id);if(!database)throw new Error('Database niet gevonden.');const answer=await dialog.showMessageBox(win!,{type:'warning',title:nativeText('Database anonimiseren','Anonymize database'),message:nativeText(`Persoonsgegevens in ${database.name} anonimiseren?`,`Anonymize personal data in ${database.name}?`),detail:nativeText('LocalDeck maakt eerst automatisch een volledige SQL-back-up. Daarna worden herkenbare naam-, adres-, telefoon- en e-mailkolommen onomkeerbaar vervangen.','LocalDeck creates a full SQL backup first. Detected name, address, phone and email values are then irreversibly replaced.'),buttons:[nativeText('Annuleren','Cancel'),nativeText('Back-up maken en anonimiseren','Back up and anonymize')],defaultId:0,cancelId:0});return answer.response===1?runtime.anonymizeDatabase(id):runtime.snapshot()});
  ipcMain.handle('mail:add',(_,address,description,projectId)=>runtime.addMailAddress(address,description,projectId));ipcMain.handle('mail:delete',(_,id)=>runtime.deleteMailAddress(id));
  ipcMain.handle('mail:test',async()=>{if(runtime.snapshot().settings.mailMode==='capture'){const mail=runtime.snapshot().services.find(service=>service.id==='mail');if(mail?.status==='running')await toggleService('mail');await ensureService('mail')}return runtime.testMailConfiguration()});
  ipcMain.handle('php:extension',(_,id)=>runtime.togglePhpExtension(id));
@@ -482,7 +917,7 @@ function registerIpc(){
  ipcMain.handle('inspector:refresh',()=>{runtime.collectServiceLogs();runtime.collectInspector();runtime.refreshResources();return runtime.snapshot()});
  ipcMain.handle('resources:refresh',()=>runtime.refreshResources());
  ipcMain.handle('framework:actions',(_,projectId:string)=>runtime.getFrameworkActions(projectId));
- ipcMain.handle('framework:run',async(_,projectId:string,actionId:string)=>{const action=runtime.getFrameworkActions(projectId).find(item=>item.id===actionId);if(!action)throw new Error('Frameworkactie niet gevonden.');if(action.destructive){const answer=await dialog.showMessageBox(win!,{type:'warning',title:'Frameworkactie bevestigen',message:`${action.name} uitvoeren?`,detail:`${action.description} Maak zo nodig eerst een snapshot.`,buttons:['Annuleren','Uitvoeren'],defaultId:0,cancelId:0});if(answer.response!==1)return runtime.snapshot()}return runtime.runFrameworkAction(projectId,actionId)});
+ ipcMain.handle('framework:run',async(_,projectId:string,actionId:string)=>{const action=runtime.getFrameworkActions(projectId).find(item=>item.id===actionId);if(!action)throw new Error('Frameworkactie niet gevonden.');if(action.destructive){const answer=await dialog.showMessageBox(win!,{type:'warning',title:nativeText('Frameworkactie bevestigen','Confirm framework action'),message:nativeText(`${action.name} uitvoeren?`,`Run ${action.name}?`),detail:nativeText(`${action.description} Maak zo nodig eerst een snapshot.`,`${action.description} Create a snapshot first if needed.`),buttons:[nativeText('Annuleren','Cancel'),nativeText('Uitvoeren','Run')],defaultId:0,cancelId:0});if(answer.response!==1)return runtime.snapshot()}return runtime.runFrameworkAction(projectId,actionId)});
  ipcMain.handle('project:xdebug',(_,projectId:string,mode:ProjectProfile['xdebugMode'])=>runtime.setProjectXdebug(projectId,mode));
  ipcMain.handle('share:start',async(_,projectId:string,durationMinutes=30)=>{if(!runtime.snapshot().settings.lanSharingEnabled)throw new Error('Schakel LAN-delen eerst in bij Instellingen.');const project=runtime.snapshot().projects.find(item=>item.id===projectId);if(!project)throw new Error('Project niet gevonden.');if(runtime.snapshot().settings.simulationMode)throw new Error('Installeer eerst de native runtime om een project te delen.');await ensureService('php');await ensureService('apache');const targetPort=project.profile?.isolated&&project.profile.httpPort?project.profile.httpPort:runtime.snapshot().services.find(item=>item.id==='apache')!.port,{server,session}=await startLanShare(project,targetPort,Math.min(120,Math.max(5,Number(durationMinutes)||30)));session.qrDataUrl=await QRCode.toDataURL(session.url,{width:320,margin:1,errorCorrectionLevel:'M'});const timer=setTimeout(()=>{server.close();lanShares.delete(session.id);runtime.expireShares()},new Date(session.expiresAt).getTime()-Date.now());lanShares.set(session.id,{server,timer});clipboard.writeText(session.url);return runtime.registerShare(session)});
  ipcMain.handle('share:stop',(_,id:string)=>{const active=lanShares.get(id);if(active){clearTimeout(active.timer);active.server.close();lanShares.delete(id)}return runtime.stopShare(id)});
@@ -492,9 +927,9 @@ function registerIpc(){
  ipcMain.handle('secret:save',(_,key:string,value:string,projectId?:string)=>runtime.saveSecret(key,value,projectId));
  ipcMain.handle('secret:delete',(_,id:string)=>runtime.deleteSecret(id));
  ipcMain.handle('devdrive:detect',()=>runtime.detectDevDrive());
-  ipcMain.handle('component:import',async()=>{const settings=runtime.snapshot().settings;if(!settings.trustedPackPublisher.trim())throw new Error('Vul eerst de exacte vertrouwde componentuitgever in bij Instellingen.');const result=await dialog.showOpenDialog({title:'Ondertekend LocalDeck-componentpakket importeren',filters:[{name:'LocalDeck componentpack',extensions:['ldpack']}],properties:['openFile']});if(result.canceled)return runtime.snapshot();const output=await runPowerShell(installerScript('import-component-pack.ps1'),['-PackFile',result.filePaths[0],'-RuntimeDir',settings.dataDirectory,'-TrustedPublisher',settings.trustedPackPublisher]);let pack;try{pack=JSON.parse(output)}catch{throw new Error('Het componentpakket gaf geen geldige installatie-informatie terug.')}return runtime.registerComponentPack(pack)});
-  ipcMain.handle('component:inspect',async()=>{const result=await dialog.showOpenDialog({title:'Componentpack inspecteren zonder uitpakken',filters:[{name:'LocalDeck componentpack',extensions:['ldpack','zip']}],properties:['openFile']});return result.canceled?runtime.snapshot():runtime.inspectComponentPack(result.filePaths[0])});
-  ipcMain.handle('api:import',async()=>{const result=await dialog.showOpenDialog({title:'OpenAPI-document importeren',filters:[{name:'OpenAPI',extensions:['json','yaml','yml']}],properties:['openFile']});return result.canceled?runtime.snapshot():runtime.importApiWorkspace(result.filePaths[0])});
+  ipcMain.handle('component:import',async()=>{const settings=runtime.snapshot().settings;if(!settings.trustedPackPublisher.trim())throw new Error('Vul eerst de exacte vertrouwde componentuitgever in bij Instellingen.');const result=await dialog.showOpenDialog({title:nativeText('Ondertekend LocalDeck-componentpakket importeren','Import a signed LocalDeck component pack'),filters:[{name:nativeText('LocalDeck componentpack','LocalDeck component pack'),extensions:['ldpack']}],properties:['openFile']});if(result.canceled)return runtime.snapshot();const output=await runPowerShell(installerScript('import-component-pack.ps1'),['-PackFile',result.filePaths[0],'-RuntimeDir',settings.dataDirectory,'-TrustedPublisher',settings.trustedPackPublisher]);let pack;try{pack=JSON.parse(output)}catch{throw new Error('Het componentpakket gaf geen geldige installatie-informatie terug.')}return runtime.registerComponentPack(pack)});
+  ipcMain.handle('component:inspect',async()=>{const result=await dialog.showOpenDialog({title:nativeText('Componentpack inspecteren zonder uitpakken','Inspect component pack without extracting it'),filters:[{name:nativeText('LocalDeck componentpack','LocalDeck component pack'),extensions:['ldpack','zip']}],properties:['openFile']});return result.canceled?runtime.snapshot():runtime.inspectComponentPack(result.filePaths[0])});
+  ipcMain.handle('api:import',async()=>{const result=await dialog.showOpenDialog({title:nativeText('OpenAPI-document importeren','Import OpenAPI document'),filters:[{name:'OpenAPI',extensions:['json','yaml','yml']}],properties:['openFile']});return result.canceled?runtime.snapshot():runtime.importApiWorkspace(result.filePaths[0])});
   ipcMain.handle('api:save',(_,workspace)=>runtime.saveApiWorkspace(workspace));ipcMain.handle('api:delete',(_,id:string)=>runtime.deleteApiWorkspace(id));ipcMain.handle('api:run',(_,workspaceId:string,endpointId:string,body:string)=>runApiRequest(workspaceId,endpointId,body));ipcMain.handle('api:fixture',(_,workspaceId:string,endpointId:string)=>runtime.apiFixture(workspaceId,endpointId));
   ipcMain.handle('webhook:create',(_,name:string)=>runtime.createWebhookEndpoint(name));ipcMain.handle('webhook:delete',(_,id:string)=>runtime.deleteWebhookEndpoint(id));ipcMain.handle('webhook:replay',(_,eventId:string,targetUrl:string)=>replayWebhook(eventId,targetUrl));
   ipcMain.handle('replay:save',(_,capture)=>runtime.saveReplayCapture(capture));ipcMain.handle('replay:run',(_,id:string)=>replayCapture(id));ipcMain.handle('replay:delete',(_,id:string)=>runtime.deleteReplayCapture(id));
@@ -502,10 +937,11 @@ function registerIpc(){
  ipcMain.handle('runtime:packages:verify',()=>{runtime.refreshRuntimePackages(true);return runtime.assessReleaseReadiness(true)});
  ipcMain.handle('release:readiness',()=>runtime.assessReleaseReadiness(true));
  ipcMain.handle('release:full-check',async()=>{await runtime.refreshServiceStates();await runtime.runDiagnostics();runtime.refreshRuntimePackages(true);runtime.scanSecurity();runtime.runProjectDoctor();return runtime.assessReleaseReadiness(true)});
- ipcMain.handle('runtime:offline:import',async()=>{const result=await dialog.showOpenDialog({title:'Selecteer een LocalDeck offline-runtimemap',properties:['openDirectory']});return result.canceled?runtime.snapshot():runtime.importOfflineRuntime(result.filePaths[0])});
- ipcMain.handle('runtime:offline:export',async()=>{const result=await dialog.showOpenDialog({title:'Kies een map voor het offline-runtimepakket',properties:['openDirectory','createDirectory']});return result.canceled?runtime.snapshot():runtime.exportOfflineRuntime(result.filePaths[0])});
- ipcMain.handle('runtime:offline:prepare',async()=>{const result=await dialog.showOpenDialog({title:'Kies een map voor een kopie van de ingebouwde runtimepakketten',properties:['openDirectory','createDirectory']});return result.canceled?runtime.snapshot():runtime.exportOfflineRuntime(result.filePaths[0])});
+ ipcMain.handle('runtime:offline:import',async()=>{const result=await dialog.showOpenDialog({title:nativeText('Selecteer een LocalDeck offline-runtimemap','Select a LocalDeck offline runtime folder'),properties:['openDirectory']});return result.canceled?runtime.snapshot():runtime.importOfflineRuntime(result.filePaths[0])});
+ ipcMain.handle('runtime:offline:export',async()=>{const result=await dialog.showOpenDialog({title:nativeText('Kies een map voor het offline-runtimepakket','Choose a folder for the offline runtime package'),properties:['openDirectory','createDirectory']});return result.canceled?runtime.snapshot():runtime.exportOfflineRuntime(result.filePaths[0])});
+ ipcMain.handle('runtime:offline:prepare',async()=>{const result=await dialog.showOpenDialog({title:nativeText('Kies een map voor een kopie van de ingebouwde runtimepakketten','Choose a folder for a copy of the bundled runtime packages'),properties:['openDirectory','createDirectory']});return result.canceled?runtime.snapshot():runtime.exportOfflineRuntime(result.filePaths[0])});
  ipcMain.handle('tool:open',async(_,tool:ServiceId|'webcontrol',databaseId?:string)=>{
+  runtime.noteWorkspaceActivity();
   if(tool==='webcontrol')return openWebControl();
   if(runtime.snapshot().settings.simulationMode)throw new Error('Installeer eerst de native Windows-runtime via Installatie.');
   let url:string;
@@ -580,7 +1016,31 @@ app.whenReady().then(async()=>{
      }
     }).catch(()=>console.warn('Trust: scan unavailable.')),2500);
    }
-   runtime=new RuntimeManager(runtimeDirectory(),runtimeOptions());runtime.beginSession();registerIpc();createWindow();createTray();await startEmbeddedWebControl();try{await startEmbeddedDns()}catch(error){console.warn('Lokale DNS kon niet starten:',error)}if(runtime.snapshot().settings.runtimeMode==='windows-service'&&runtime.snapshot().installation.status==='installed'){void runtime.refreshServiceStates();setInterval(()=>{runtime.reloadPersistedState();void runtime.refreshServiceStates()},3000)}else {await runtime.recoverFromCrash();let checking=false;setInterval(async()=>{if(checking||closing||runtime.snapshot().settings.simulationMode)return;checking=true;try{await runtime.refreshServiceStates()}catch(e){console.warn('Services:',e)}finally{checking=false}},9500)}runtime.detectDevDrive();setInterval(()=>void runtime.applyResourcePolicy(),15_000);setTimeout(()=>void confirmHealthyStart().catch(err=>console.warn('Startcontrole:',err)),8000);if(runtime.snapshot().settings.securityScanOnStart)setTimeout(()=>runtime.scanSecurity(),4500);
+   runtime=new RuntimeManager(runtimeDirectory(),runtimeOptions());
+   runtime.beginSession();registerIpc();cron.start();createWindow();createTray();await startEmbeddedWebControl();
+   try{await startEmbeddedDns()}catch(error){console.warn('Lokale DNS kon niet starten:',error)}
+   const managed=()=>runtime.snapshot().settings.runtimeMode==='windows-service';
+   if(managed()&&runtime.snapshot().installation.status==='installed')void runtime.refreshServiceStates();
+   else {
+    await runtime.recoverFromCrash();
+    if(!process.argv.some(s=>s.startsWith('--localdeck-trial=')||s.startsWith('--localdeck-screenshot=')))await runtime.resumeWorkspace();
+   }
+   const visible=()=>win?.isVisible()&&!win.isMinimized();
+   const observe=async()=>{
+    try{
+     if(!closing&&!runtime.snapshot().settings.simulationMode){
+      if(managed())runtime.reloadPersistedState();
+      await runtime.refreshServiceStates();
+     }
+    }catch(e){console.warn('Services:',e)}
+    finally{if(!finished)setTimeout(observe,visible()?(managed()?3000:9500):30000)}
+   };
+   setTimeout(observe,managed()?3000:9500);
+   win?.on('show',()=>{if(!closing)void runtime.refreshServiceStates().catch(()=>{})});
+   runtime.detectDevDrive();
+   setInterval(()=>{if(!closing&&(visible()||runtime.snapshot().settings.resourceSaver))void runtime.applyResourcePolicy()},15_000);
+   setTimeout(()=>void confirmHealthyStart().catch(err=>console.warn('Startcontrole:',err)),8000);
+   if(runtime.snapshot().settings.securityScanOnStart)setTimeout(()=>{if(!closing)runtime.scanSecurity()},4500);
   });
 }
  let closing=false, finished=false;
@@ -589,17 +1049,30 @@ app.whenReady().then(async()=>{
   event.preventDefault();
   if(closing)return;
   closing=true;quitting=true;
+  const progress=(stage:string)=>{if(win&&!win.isDestroyed()&&!win.webContents.isDestroyed())win.webContents.send('workspace:shutdown',stage)};
+  progress(nativeText('Projecten en herstelpunten','Projects and restore points'));
   void (async()=>{
    try {
+    await waitForRename();
+    await cron.stop();phpManager.finish();
+    await installingApp?.catch(()=>{});
+    if(checkpointJobs.size)throw Error('Er wordt nog een automatisch herstelpunt gemaakt. Sluit straks opnieuw af.');
+    checkHostingIdle();
+    await finishData230();
+    await drainPreviews();
+    await stopProjectCompanions(runtime);
     await stopWorkbench();
-    await runtime.shutdown();
+    await runtime.shutdown(progress);
+    progress(nativeText('Lokale verbindingen','Local connections'));
     stopEmbeddedWebControl();stopEmbeddedDns();
     for(const share of lanShares.values()){clearTimeout(share.timer);share.server.close()}
     lanShares.clear();finished=true;app.quit();
    }catch(error){
-    closing=false;quitting=false;
+    closing=false;quitting=false;cron.start();
+    progress('');
     if(!win||win.isDestroyed())createWindow();else win.show();
-    dialog.showErrorBox('LocalDeck · Afsluiten onderbroken',error instanceof Error?error.message:String(error));
+    const reason=error instanceof Error?error.message:String(error);
+    dialog.showErrorBox(nativeText('LocalDeck · Afsluiten onderbroken','LocalDeck · Shutdown interrupted'),runtime.interfaceLanguage==='en'?shutdownMessage(reason)??reason:reason);
    }
   })();
  });

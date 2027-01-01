@@ -1,5 +1,11 @@
 # Windows-testmatrix
 
+### Handmatige uitgave 2.4.0
+
+Volg de [handmatige checklist](RELEASE-CHECKLIST.md). Leg voor de exacte EXE en ZIP per Windows-rij en scenario vast: geslaagd, mislukt of niet getest, met de gegevens van punt 12. Een lokale proef met de CLI controleert de mapmodus, niet de interface, installatie, SmartScreen, Smart App Control of Windows-servicemodus. Ontbrekend bewijs blijft **niet getest** en moet expliciet worden beoordeeld en vermeld. De vinkjes hieronder zijn geen resultaten.
+
+Gebruik voor punten 9 en 10 van de algemene matrix dezelfde handmatige controles als hieronder voor 2.2.1, maar uitsluitend met de bestanden, hashes en resultaten van 2.4.0. Controleer dat de handmatige versiecheck na publicatie alleen `{"schemaVersion":1,"version":"2.4.0"}` ontvangt. Laat Windows-beveiliging actief. Er is geen toestemming om andere versies ongetekend uit te brengen.
+
 ### Handmatige uitgave 2.2.1
 
 Gebruik de [handmatige checklist](RELEASE-CHECKLIST.md). Onderstaande punten zijn testinstructies, geen geslaagde resultaten. Leg per exacte EXE en ZIP vast welke Windows-omgevingen werkelijk zijn getest. Markeer ontbrekend bewijs als niet getest en vermeld de beperkingen bij de beoordeling. Voor 2.2.1 gelden bij punten 9 en 10 van de algemene checklist deze controles:
@@ -11,9 +17,7 @@ Gebruik de [handmatige checklist](RELEASE-CHECKLIST.md). Onderstaande punten zij
 
 ### Eerdere vrijgaven en reguliere matrix
 
-**Handmatige downloads 2.2.0:** de [afzonderlijke publicatieregel](../CODE_SIGNING_POLICY.md) staat uitsluitend voor [deze twee bestanden](manual-220.json) een handmatige uitgave met de beschikbare lokale testresultaten toe na expliciete beoordeling. De volledige matrix is niet uitgevoerd. Dit is geen vrijstelling voor automatische updates of voor andere bestanden.
-
-Een reguliere LocalDeck-versie mag pas worden vrijgegeven nadat alle verplichte rijen op een schone x64-installatie zijn uitgevoerd. De testresultaten horen bij het releasearchief en vermelden exact dezelfde EXE- en ZIP-hashes als de uiteindelijke downloads.
+Een publieke LocalDeck-versie mag pas worden vrijgegeven nadat alle verplichte rijen op een schone x64-installatie zijn uitgevoerd. De testresultaten horen bij het releasearchief en vermelden exact dezelfde EXE- en ZIP-hashes als de uiteindelijke downloads.
 
 **Eenmalige vrijgave 2.1.0:** uitsluitend voor het [gepubliceerde x64-bestandspaar](../UPDATES.md) is afzonderlijk toestemming gegeven om zonder de schone Windows-tests en Authenticode uit te brengen. Het ondertekende Trust-bewijs vermeldt `windowsTested: false`. Deze toestemming geldt niet voor een herbouw of volgende versie.
 

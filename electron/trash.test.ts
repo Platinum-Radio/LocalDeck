@@ -17,7 +17,7 @@ afterEach(()=>{
   rmSync(dir,{recursive:true,maxRetries:3});
  }
 });
-function fixture(installed=false){
+function fixture(installed=false,domain='shop.localhost'){
  mkdirSync(scratch,{recursive:true});
  const base=mkdtempSync(path.join(realpathSync(scratch),'trash-'));
  fixtures.push(base);
@@ -28,7 +28,7 @@ function fixture(installed=false){
  file(shop,'index.php','original');
  file(privateData,'store.txt','private');
  file(path.join(sites,'neighbor'),'index.php','neighbor');
- file(runtime,'state.json',JSON.stringify({projects:[{id:'shop',name:'Shop',path:shop,domain:'shop.localhost',documentRoot:shop,siteDataDirectory:'shop',
+ file(runtime,'state.json',JSON.stringify({projects:[{id:'shop',name:'Shop',path:shop,domain,documentRoot:shop,siteDataDirectory:'shop',
   phpVersion:'8.5',createdAt:new Date().toISOString(),secure:true,profile:{isolated:false,databaseEngine:'mysql',databaseName:'shopdb'}}]}));
  const open=()=>new RuntimeManager(runtime,{folderMode:!installed,projectsDirectory:sites,webRootDirectory:sites});
  const manager=open();
@@ -40,6 +40,14 @@ function fixture(installed=false){
 }
 
 describe('Slimme prullenbak',()=>{
+ it('behoudt het primaire .local-domein bij terugzetten naast een andere website',async()=>{
+  const {move,open,shop}=fixture(false,'shop.local');
+  const {id}=await move();
+  const restarted=open();
+  await trash(restarted,{action:'restore',id});
+  expect(restarted.snapshot().projects.find(p=>p.id==='shop')?.domain).toBe('shop.local');
+  expect(readFileSync(path.join(shop,'index.php'),'utf8')).toBe('original');
+ });
  it('herstel na installatie houdt privédata buiten de documentroot',async()=>{
   const {move,open,shop,privateData,runtime}=fixture(true);
   const {id}=await move();

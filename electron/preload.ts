@@ -1,6 +1,32 @@
 import{contextBridge,ipcRenderer}from'electron';
 
 contextBridge.exposeInMainWorld('localdeck',{
+ onShutdown:(fn:(stage:string)=>void)=>{const handler=(_:unknown,stage:string)=>fn(stage);ipcRenderer.on('workspace:shutdown',handler);return()=>ipcRenderer.removeListener('workspace:shutdown',handler)},
+// Local application catalogue.
+ nextcloudAvailable:()=>ipcRenderer.invoke('application:nextcloud-ready'),
+ catalog:()=>ipcRenderer.invoke('catalog:view'),
+ refreshCatalog:()=>ipcRenderer.invoke('catalog:refresh'),
+ onCatalog:(callback:(message:string)=>void)=>{
+  const listener=(_:unknown,message:string)=>callback(message);
+  ipcRenderer.on('catalog:changed',listener);
+  return ()=>ipcRenderer.removeListener('catalog:changed',listener);
+ },
+ catalogPreview:(id:string)=>ipcRenderer.invoke('catalog:preview',id),
+ catalogTask:(req:unknown)=>ipcRenderer.invoke('catalog:task',req),
+ applicationHttps:()=>ipcRenderer.invoke('application:https'),
+ installApplication:(input:unknown)=>ipcRenderer.invoke('application:install',input),
+ openApplication:(projectId:string,slug:string,admin:boolean)=>ipcRenderer.invoke('application:open',projectId,slug,admin),
+ onApplicationPhase:(callback:(phase:string)=>void)=>{
+  const listener=(_:unknown,phase:string)=>callback(phase);
+  ipcRenderer.on('application:phase',listener);
+  return ()=>{ipcRenderer.off('application:phase',listener)};
+ },
+ renameProject:(request:unknown)=>ipcRenderer.invoke('project:rename',request),
+ data230:(request:unknown)=>ipcRenderer.invoke('data230:run',request),
+ hosting230:(request:unknown)=>ipcRenderer.invoke('hosting230:run',request),
+ smart230:(request:unknown)=>ipcRenderer.invoke('smart230:run',request),
+ pins240:(ids:string[])=>ipcRenderer.invoke('workspace:pins240',ids),
+ transfer240:(request:unknown)=>ipcRenderer.invoke('project:transfer240',request),
  trustCenter:(action:string)=>ipcRenderer.invoke('trust:center',action),
  connectSetting:(enable?:boolean)=>ipcRenderer.invoke('connect:setting',enable),
  listenConnect:(open:(kind:string)=>void)=>{
@@ -11,6 +37,8 @@ contextBridge.exposeInMainWorld('localdeck',{
  studio:(scope:string,request:Record<string,unknown>)=>ipcRenderer.invoke('studio:run',scope,request),
  getState:()=>ipcRenderer.invoke('state:get'),toggleService:(id:string,start?:boolean)=>ipcRenderer.invoke('service:toggle',id,start),toggleAll:(start:boolean)=>ipcRenderer.invoke('service:all',start),updateServicePort:(id:string,port:number)=>ipcRenderer.invoke('service:port',id,port),autoPort:(id:string)=>ipcRenderer.invoke('service:auto-port',id),inspectPort:(id:string)=>ipcRenderer.invoke('service:port:inspect',id),portAutopilot:(id:string)=>ipcRenderer.invoke('service:port-autopilot',id),inspectAllPorts:()=>ipcRenderer.invoke('ports:inspect-all'),saveStartProfile:(profile:unknown)=>ipcRenderer.invoke('start-profile:save',profile),deleteStartProfile:(id:string)=>ipcRenderer.invoke('start-profile:delete',id),applyStartProfile:(id:string)=>ipcRenderer.invoke('start-profile:apply',id),cancelOperation:(id:string)=>ipcRenderer.invoke('action:cancel',id),retryOperation:(id:string)=>ipcRenderer.invoke('action:retry',id),dismissOperation:(id:string)=>ipcRenderer.invoke('action:dismiss',id),clearCompletedOperations:()=>ipcRenderer.invoke('action:clear'),rollbackSafeChange:(id:string)=>ipcRenderer.invoke('safe-change:rollback',id),
  runDiagnostics:()=>ipcRenderer.invoke('diagnostics:run'),exportDiagnostics:()=>ipcRenderer.invoke('diagnostics:export'),exportSupportBundle:()=>ipcRenderer.invoke('diagnostics:bundle'),repairRuntime:()=>ipcRenderer.invoke('runtime:repair'),installRuntime:()=>ipcRenderer.invoke('runtime:install'),setRuntimeMode:(mode:string)=>ipcRenderer.invoke('runtime:mode',mode),syncDomains:()=>ipcRenderer.invoke('network:sync'),enableLocalHttps:()=>ipcRenderer.invoke('network:enable-https'),
+ cron:(req:unknown)=>ipcRenderer.invoke('cron:manage',req),
+ phpManager:(req:unknown)=>ipcRenderer.invoke('php:manager',req),
  addProject:(project:unknown)=>ipcRenderer.invoke('project:add',project),scaffoldProject:(project:unknown)=>ipcRenderer.invoke('project:scaffold',project),importXampp:()=>ipcRenderer.invoke('project:xampp'),importLegacy:(kind:string)=>ipcRenderer.invoke('project:legacy',kind),importProjectManifest:()=>ipcRenderer.invoke('project:manifest:import'),writeProjectManifest:(id:string)=>ipcRenderer.invoke('project:manifest:write',id),updateProjectProfile:(id:string,patch:unknown)=>ipcRenderer.invoke('project:profile',id,patch),setProjectPhpVersion:(id:string,version:string)=>ipcRenderer.invoke('project:php-version',id,version),exportProject:(id:string)=>ipcRenderer.invoke('project:export',id),scanWebsites:()=>ipcRenderer.invoke('project:scan'),
  projectRemovalPreview:(id:string,startDatabase=false)=>ipcRenderer.invoke('project:preview-removal',id,startDatabase),
  forgetMissingProject:(id:string,signature:string)=>ipcRenderer.invoke('project:forget-missing',id,signature),

@@ -87,26 +87,7 @@
 .ws-row:last-child { border-radius: 0 0 15px 15px; }
 .ws-row:hover, .ws-row:focus-within { background: color-mix(in srgb, var(--accent) 4%, var(--dk)); }
 .ws-identity { gap: 12px; }
-.ws-mark {
-  --mark-color: var(--accent);
-  display: grid;
-  place-items: center;
-  flex: 0 0 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--mark-color) 12%, var(--dk));
-  border: 1px solid color-mix(in srgb, var(--mark-color) 22%, transparent);
-  color: var(--mark-color);
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -.03em;
-}
-.ws-mark[data-color="1"] { --mark-color: var(--jade); }
-.ws-mark[data-color="2"] { --mark-color: #80c4ff; }
-.ws-mark[data-color="3"] { --mark-color: #ffc084; }
-[data-deck-theme=light] .ws-mark[data-color="2"] { --mark-color: #2874b7; }
-[data-deck-theme=light] .ws-mark[data-color="3"] { --mark-color: #9c520a; }
-.ws-identity > div { min-width: 0; }
+ .ws-identity > div { min-width: 0; }
 .ws-identity h3, .ws-identity div span, .ws-database span {
   display: block;
   white-space: nowrap;
@@ -121,7 +102,6 @@
 .ws-environment span[data-secure="true"] { color: var(--jade); }
 .ws-row[data-missing="true"] .ws-absent,
 .ws-library .ws-actions .ws-review { color: var(--amber); }
-.ws-row[data-missing="true"] .ws-mark { --mark-color: var(--amber); }
 .ws-row[data-missing="true"] .ws-actions { justify-content: flex-end; }
 .ws-library .ws-actions .ws-review {
   border-color: color-mix(in srgb, var(--amber) 40%, transparent);
@@ -158,12 +138,11 @@
   background: color-mix(in srgb, var(--ws-danger) 10%, transparent);
 }
 
-@container websites (max-width: 950px) {
+@container websites (max-width: 1040px) {
   .ws-list { grid-template-columns: minmax(0, 1fr) 118px max-content; column-gap: 12px; }
   .ws-head span:nth-child(3) { display: none; }
   .ws-head, .ws-row { padding-inline: 12px; }
   .ws-identity { grid-row: 1 / 3; gap: 9px; }
-  .ws-identity .ws-mark { flex-basis: 34px; height: 34px; border-radius: 10px; font-size: 12px; }
   .ws-environment { grid-column: 2; display: flex; gap: 7px; }
   .ws-row[data-missing="true"] .ws-environment span:first-child { display: none; }
   .ws-environment span:last-child { margin: 0; }
@@ -171,7 +150,7 @@
   .ws-actions { grid-column: 3; grid-row: 1 / 3; gap: 4px; }
   .ws-library .ws-actions button { padding-inline: 7px; }
 }
-@container websites (max-width: 800px) {
+@container websites (max-width: 925px) {
   .ws-head { display: none; }
   .ws-list { grid-template-columns: minmax(0, 1fr) minmax(118px, 30%); }
   .ws-row { padding: 13px 15px; }
@@ -185,5 +164,48 @@
   .ws-toolbar { gap: 8px; }
   .ws-search { flex-basis: 180px; }
   .ws-row { padding-inline: 12px; }
-  .ws-identity .ws-mark { display: none; }
 }
+.ws-library{gap:12px}
+.ws-https{margin:0}
+.ws-shelf{display:grid;gap:8px;min-width:0}
+.ws-filters,.ws-scope,.ws-pages,.ws-edit-group,.ws-group,.ws-detail,.ws-library .ws-group button,.ws-library .ws-detail button{display:flex;align-items:center;gap:7px;min-width:0}
+.ws-filters,.ws-scope,.ws-edit-group,.ws-detail{flex-wrap:wrap}
+.ws-scope{gap:3px;padding:3px;border-radius:11px;background:var(--entry);border:1px solid var(--stroke);margin-right:auto}
+.ws-library .ws-scope button,.ws-library .ws-group button,.ws-library .ws-expand,.ws-library .ws-name{border:none;background:none;color:var(--soft);border-radius:8px;font-size:12px;padding:8px}
+.ws-library .ws-scope button:hover,.ws-library .ws-group button:hover,.ws-library .ws-expand:hover{color:var(--ink);background:var(--dk2)}
+.ws-library .ws-scope button[aria-pressed=true]{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--dk2))}
+.ws-pages{justify-content:center;gap:12px;line-height:28px;font-size:12px;color:var(--soft)}
+.ws-library .ws-sort select{max-width:min(165px,50cqw)}
+.ws-library .ws-sort option{background:var(--dk);color:var(--ink)}
+.ws-edit-group,.ws-group,.ws-detail{grid-column:1/-1;background:var(--entry);padding:10px 12px;border-radius:10px}
+.ws-library .ws-edit-group input{padding:9px 10px;border-radius:8px;font-size:13px;border:1px solid var(--stroke);background:var(--dk);color:var(--ink);max-width:100%;width:220px}
+.ws-group{border-radius:0;border-top:1px solid var(--stroke);padding:3px 10px}
+.ws-library .ws-group button:first-child{flex:1;justify-content:flex-start}
+.ws-group [aria-expanded=false] svg:first-child,.ws-expand[aria-expanded=false] svg{transform:rotate(-90deg)}
+.ws-group span{color:var(--soft);margin-left:4px}
+.ws-group strong{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-library .ws-grip,.ws-library .ws-expand,.ws-library .d13-pin{display:grid;place-items:center;flex-shrink:0;width:20px;min-height:26px;padding:0}
+.ws-library .ws-grip{width:14px;color:var(--soft);cursor:grab;opacity:.72}
+.ws-library .ws-expand svg,.ws-library .ws-group svg{transition:transform .15s}
+.ws-library .ws-name{display:block;color:var(--ink);font-weight:650;font-size:14px;padding:0;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+.ws-library .ws-name:hover{color:var(--accent)}
+.ws-library .ws-identity{gap:5px}
+.ws-library .ws-identity>div{flex:1}
+.ws-library [data-over=true]{box-shadow:inset 0 0 0 2px var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--dk))}
+.ws-detail{margin-top:12px;font-size:12px;color:var(--soft);max-width:100%}
+.ws-path{width:100%;overflow-wrap:anywhere;line-height:1.55}
+.ws-path[data-issue=true]{color:var(--amber)}
+.ws-library button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ws-library .ws-actions{gap:4px}
+.ws-library .ws-actions button{padding-inline:7px}
+@container websites (max-width:540px){
+ .ws-library .ws-actions,.ws-library .ws-head,.ws-library .ws-row{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+ .ws-library .ws-row>*{flex-basis:100%}
+ .ws-library .ws-head{display:none}
+ .ws-library .ws-actions{margin-top:4px}
+ .ws-library .ws-environment,.ws-library .ws-database{padding-left:70px}
+}
+@media (prefers-reduced-motion:no-preference){
+ .ws-detail,.ws-edit-group{animation:ws-appear .15s ease-out}
+}
+@keyframes ws-appear{from{opacity:.5;transform:translateY(-3px)}to{opacity:1;transform:none}}

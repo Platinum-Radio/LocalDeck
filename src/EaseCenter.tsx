@@ -1,3 +1,5 @@
+import {PhpSwitch} from './PhpSwitch';
+import {CronShortcut} from './CronShortcut';
 import {useMemo, useState} from 'react';
 import {
   Activity,
@@ -127,15 +129,16 @@ export function ProjectWorkspace({state, action, navigate, openProject,selectedI
           </div>
         </div>
         <h2>{selected.name}</h2>
-        <p>{selected.domain} · PHP {selected.phpVersion} · {selected.secure ? 'automatische HTTPS' : 'HTTP'}</p>
+        <p>{selected.siteUrl ?? selected.domain} · <PhpSwitch state={state} project={selected}/></p>
         <div className="projectPrimaryActions">
           <button className="primary big" type="button" onClick={workOnProject}><Play />Werk aan project</button>
           <button className="ghost" type="button" onClick={() => open('code')}><Code2 />Code</button>
           <button className="ghost" type="button" onClick={() => open('folder')}><FolderOpen />Map</button>
           <button className="ghost" type="button" onClick={() => open('terminal')}><Terminal />Terminal</button>
+          <CronShortcut state={state} project={selected}/>
         </div>
         <div className="projectFacts">
-          <span><Globe2 /><b>{selected.certificate?.status === 'active' ? 'HTTPS actief' : 'HTTP'}</b></span>
+          <span><Globe2 /><b>{(selected.siteUrl ? selected.siteUrl.startsWith('https://') : selected.certificate?.status === 'active') ? 'HTTPS actief' : 'HTTP'}</b></span>
           <span><Database /><b>{databaseName || 'Database nog niet gekoppeld'}</b></span>
           <span><Archive /><b>{snapshots.length} herstelpunten</b></span>
           <span><Mail /><b>{mailCount} testadressen</b></span>
@@ -143,7 +146,7 @@ export function ProjectWorkspace({state, action, navigate, openProject,selectedI
       </section>
 
       <section className="projectToolGrid" aria-label="Projectgereedschap">
-        <ProjectTool icon={Globe2} title="Website & runtime" detail={`${selected.domain} · PHP ${selected.phpVersion}`} actionLabel="Open website" onClick={() => open('site')} />
+        <ProjectTool icon={Globe2} title="Website & runtime" detail={`${selected.siteUrl ?? selected.domain} · PHP ${selected.phpVersion}`} actionLabel="Open website" onClick={() => open('site')} />
         <ProjectTool icon={Database} title="Database" detail={database ? `${database.name} · ${database.tables} tabellen · ${database.size}` : databaseName || 'Aanmaken en beheren'} actionLabel="phpMyAdmin" onClick={() => void action(() => window.localdeck.openTool('phpmyadmin'))} />
         <ProjectTool icon={Mail} title="Lokale e-mail" detail={`${mailCount} adressen · alle mail blijft lokaal`} actionLabel="Mailbeheer" onClick={() => navigate('mail')} />
         <ProjectTool icon={Archive} title="Veilig werken" detail={`${snapshots.length} snapshots voor dit project`} actionLabel="Herstelpunt maken" onClick={() => void action(() => window.localdeck.createSnapshot(selected.id, 'Snel herstelpunt vanuit projectwerkplek'), {success: {title: 'Herstelpunt gemaakt', message: `${selected.name} kan veilig worden teruggezet.`}})} />
@@ -229,10 +232,11 @@ export function LocalDeckFix({state, action}: EaseProps) {
         <div className="panelHead"><div><h3>Projectgezondheid</h3><p>Alleen concrete problemen en veilige herstelacties.</p></div><HeartPulse /></div>
         {state.projectHealth.map(report => {
           const issues = report.checks.filter(check => check.status !== 'ok');
+          const site = state.projects.find(p => p.id === report.projectId);
           return (
             <article key={report.projectId} className={report.status}>
               <span className="fixScore">{report.score}</span>
-              <div><b>{report.projectName}</b><small>{issues.length ? issues.map(item => item.label).join(' · ') : `${report.domain} is gereed`}</small></div>
+              <div><b>{site?.name ?? report.projectName}</b><small>{issues.length ? issues.map(item => item.label).join(' · ') : `${site?.siteUrl ?? site?.domain ?? report.domain} is gereed`}</small></div>
               {issues.length ? <button className="ghost" type="button" onClick={() => void action(() => window.localdeck.repairProject(report.projectId), {pending: {title: `${report.projectName} herstellen`, message: 'LocalDeck controleert iedere wijziging voordat deze wordt toegepast.', tone: 'info'}, success: {title: 'Project hersteld', message: `${report.projectName} is opnieuw ingericht en gecontroleerd.`}})}><Wrench />Veilig herstellen</button> : <span className="fixReady"><CheckCircle2 />Gereed</span>}
             </article>
           );

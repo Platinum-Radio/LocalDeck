@@ -54,7 +54,9 @@ async function main(){
   const projectPort=example.profile?.isolated?example.profile.httpPort:apachePort;
   const php86=await requestVhost(projectPort,example.domain,'/localdeck-php-version.php'),php86Body=php86.body;
   assert(php86.status>=200&&php86.status<300,`De PHP 8.6-projectpool is niet bereikbaar (${php86.status}): ${php86Body.slice(0,300)}`);
-  assert(php86Body.startsWith('8.6.0'),`Het PHP 8.6-project gebruikte niet de verwachte runtime: ${php86Body.slice(0,100)}`);
+  const php86Expected=require('../runtime-packages/runtime-sources.json').packages.find(pkg=>pkg.id==='php-8.6')?.version;
+  assert.match(php86Expected,/^8\.6\.\d+$/);
+  assert.equal(php86Body.trim(),php86Expected,`Het PHP 8.6-project gebruikte niet de verwachte runtime ${php86Expected}: ${php86Body.slice(0,100)}`);
   const phpMyAdmin=await fetch(`http://127.0.0.1:${phpMyAdminPort}/`);
   assert(phpMyAdmin.ok,'phpMyAdmin is niet bereikbaar.');
   const phpMyAdminBody=await phpMyAdmin.text();

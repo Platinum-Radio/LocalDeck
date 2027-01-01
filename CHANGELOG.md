@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.4.0 — Workspace Edition
+
+- De compacte werkruimte brengt je websites, favorieten, adressen en servicestatus bij elkaar. Kies zelf Nederlands of Engels.
+- Kies per website een PHP-versie, controleer de compatibiliteit en probeer instellingen tijdelijk met PHP Manager 2.0. Meegeleverd: PHP 8.2.37, 8.3.38, 8.4.29, 8.5.14 en 8.6.1.
+- Plan PHP-scripts per project. Cronjobs draaien alleen zolang LocalDeck actief is, ook in het systeemvak. Bij volledig afsluiten stopt de planner.
+- Installeer toepassingen in een nieuw of bestaand project. Optionele cataloguscontroles staan los van de knop **Check voor updates** voor het programma zelf.
+- Gebruik voor de overstap vanaf 2.2.1 een afzonderlijke back-up van websites en databases. Pak de ZIP uit in een nieuwe map en controleer je projecten voordat je de oude installatie opruimt.
+
+Handmatige, niet-ondertekende Windows x64-downloads. Vergelijk de SHA-256 met de gepubliceerde waarde voor het gekozen bestand. Een overeenkomende hash vervangt geen uitgevershandtekening.
+
 ## 2.2.1 — Zelf controleren op updates
 
 - Klik op **Check voor updates** om het geïnstalleerde versienummer te vergelijken met dat op LocalDeck.nl. De app controleert niet bij het opstarten of op de achtergrond.
@@ -8,18 +18,17 @@
 
 Kies **v2.2.1** op [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases), niet het label Latest dat oudere clients gebruiken. Maak eerst een back-up van websites en databases, stop de services en sluit LocalDeck af via het systeemvak. Start de EXE of pak de ZIP uit in een nieuwe, beschrijfbare map.
 
-## 2.2.0 — Handmatige downloads voor Windows x64
-
-Zoek **v2.2.0** bij [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) of op de [downloadpagina](https://localdeck.nl/downloads.php?lang=nl#manual-220). Kies de EXE voor installatie of pak de ZIP uit in een nieuwe map. Maak eerst een back-up van je websites en databases.
+## 2.2.0 — LocalDeck Trust 2.0 · releasekandidaat
 
 - Dubbele serviceopdrachten worden samengevoegd. Voortgang is zichtbaar tijdens starten en stoppen.
 - Lokaal HTTP zonder certificaatvraag tijdens installatie. Vertrouwd HTTPS is optioneel via Websites. Bestaande certificaten blijven staan.
-- MySQL-databases synchroniseren met het dashboard. Iedere database heeft een eigen knop voor phpMyAdmin.
-- De lokale controle van programmabestanden gebruikt hetzelfde geopende bestand voor het meten en lezen.
-- De downloads zijn niet ondertekend en hebben geen online Trust-bewijs. Ze worden niet als automatische update of terugzetpakket aangeboden.
+- Automatische lokale controle van alle geïnventariseerde Windows-bestanden; online vergelijking met de vrijgavehandtekening is apart zichtbaar.
+- Ondertekende intrekkingslijst voor nieuwe downloads, herstel en terugzetten. Updates vallen bij een ongeldige lijst stil; offline projecten blijven bereikbaar.
+- Herstel na bevestiging vanuit een gecontroleerd pakket. De ZIP kan losse programmabestanden herstellen. De installatieversie opent de installer.
+- Terug naar de vastgelegde vorige versie met een werkruimteback-up. Databases krijgen geen automatische schema-downgrade.
 - Verificatiecentrum in vijf talen; apart MSIX-haalbaarheidsonderzoek, nog geen Store-uitgave.
 
-243 lokale tests geslaagd. De volledige schone Windows 11-matrix (24H2, 25H2, 26H2 x64), SmartScreen en Smart App Control zijn voor deze exacte bestanden niet bevestigd. Windows kan het starten blokkeren. [SHA-256 en bestandsgroottes](UPDATES.md) · [Broncommit](https://github.com/Platinum-Radio/LocalDeck/commit/aaf9cccd5d4f9634bc45450432026ad03e685abb).
+Geen publieke goedkeuring, Windows-certificaat of hergebruik van de eenmalige uitzondering voor 2.1.0.
 
 ## 2.1.0 — LocalDeck Trust · 27 december 2026
 
