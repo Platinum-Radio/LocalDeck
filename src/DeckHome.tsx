@@ -1,7 +1,14 @@
-import {lazy,Suspense,useEffect,useState,useRef} from 'react';
-import {readCompact,readPins,readTheme,writeCompact,writePin,writeTheme} from './deckPreferences';
-import releaseInfo from '../electron/release-info.json';
-import {Archive,Boxes,Trash2,GitFork,Sparkles, Activity, Database as DatabaseIcon, Mail, Bell, Box, Camera, ChevronRight, CircleCheck, Code2, ExternalLink, FileCheck2, Gauge, History, Layers, LayoutGrid, Moon, Play, Plus, Rocket, Search, Server, Star, Sun, Terminal, X} from 'lucide-react';
+import {lazy,Suspense,useEffect,useState,useRef,useCallback} from 'react';
+import {readSiteView,saveSiteView,readTheme,writePin,writeTheme,type SiteView} from './deckPreferences';
+import {homeSections,orderedSites,matchesSite,moveSite,useSiteLibrary} from './home240Library';
+import {useSiteHealth} from './home240Health';
+import {PanelsTopLeft,Star,SlidersHorizontal,LoaderCircle,Globe} from 'lucide-react';
+import {homeCopy,readLayout,saveLayout,workspaceStatus,type LayoutEntry,type Widget} from './home240';
+import {HomeCard} from './home240Card';
+import {LayoutEditor} from './home240Layout';
+import {Archive,Boxes,Trash2,GitFork,Sparkles,Activity,Database as DatabaseIcon,Mail,Bell,Box,ChevronRight,CircleCheck,Code2,ExternalLink,FileCheck2,Gauge,History,Layers,LayoutGrid,Moon,Plus,Rocket,Search,Server,Sun,X} from 'lucide-react';
+import {importantNotifications} from '../electron/notifications';
+import {Notifications} from './Notifications';
 import type {StateAction} from './ControlCenter';
 const ProjectLab=lazy(()=>import('./ProjectLab').then(m=>({default:m.ProjectLab})));
 const Workbench=lazy(()=>import('./Workbench').then(m=>({default:m.Workbench})));
@@ -10,6 +17,7 @@ const Delivery=lazy(()=>import('./Delivery').then(m=>({default:m.Delivery})));
 import {LiveStrip} from './LiveStrip';
 import {DatabaseSync} from './DatabaseSync';
 import './deck20.css';
+import './home240.css';
 const Capsules=lazy(()=>import('./Capsules').then(m=>({default:m.Capsules})));
 const Trash=lazy(()=>import('./Trash').then(m=>({default:m.Trash})));
 const Hub20=lazy(()=>import('./Hub20').then(m=>({default:m.Hub20})));
@@ -17,7 +25,7 @@ export const tools=[
  ['editor','Website Studio','Website Studio',Code2],['time','Time Machine','Time Machine',History],['wordpress','WordPress','WordPress',Layers],
  ['php','PHP-test','PHP checks',Gauge],['servers','Extra servers','Extra servers',Server],['deploy','Uitrol voorbereiden','Prepare deployment',Rocket],
  ['release','Release Manager','Release Manager',FileCheck2],['maintenance','Offline pakketbeheer','Offline package manager',Box],
- ['capsules','Capsules','Capsules',Archive],['environments','Omgevingen','Environments',GitFork],['trash','Prullenbak','Trash',Trash2],
+ ['capsules','Project Passport','Project Passport',Archive],['environments','Omgevingen','Environments',GitFork],['trash','Prullenbak','Trash',Trash2],
  ['monitor','Monitor','Monitor',Activity],['assistant','Doctor Pro','Doctor Pro',Sparkles],['catalog','Extensies','Extensions',Boxes]
 ] as const;
 export type DeckTool=typeof tools[number][0];
@@ -64,116 +72,210 @@ export function clearWebsiteCache(ids:string[]){
  for(const id of ids)void writePin(id,false);
  void import('./Workbench').then(({discardDrafts})=>discardDrafts(ids));
 }
-export function DeckHome({state,action,select,navigate,theme,create,missing,review}:Basic&{action:StateAction;missing:ReadonlySet<string>;review:(p:Project)=>void;navigate:(p:'databases'|'projects'|'updates'|'services'|'logs'|'doctor')=>void;theme:ReturnType<typeof useDeckTheme>}){
- const en=state.settings.language==='en',t=(nl:string,eng:string)=>en?eng:nl;
- const [pins,setPins]=useState<string[]>([]),[compact,setCompact]=useState<boolean>(readCompact);
- const projectIds=JSON.stringify(state.projects.map(p=>p.id));
- useEffect(()=>{
-   let live=true;
-   void readPins(JSON.parse(projectIds)).then(ids=>{if(live)setPins(ids)});
-   return ()=>{live=false};
- },[projectIds]);
+export function DeckHome({state,action,select,navigate,theme,create,missing,review,smart,manage}:Basic&{manage:(id:string)=>void;smart:(id:string)=>void;action:StateAction;missing:ReadonlySet<string>;review:(p:Project)=>void;navigate:(p:'databases'|'projects'|'updates'|'services'|'logs'|'doctor')=>void;theme:ReturnType<typeof useDeckTheme>}){
+ const en=state.settings.language==='en',t=homeCopy(state.settings.language);
+ const [layout,arrange]=useState(readLayout),[editing,edit]=useState(false);
+ const widgets=layout.filter(w=>!w.hidden);
+ const sitesShown=widgets.some(w=>w.id==='sites');
+ const servicesShown=widgets.some(w=>w.id==='services');
+ const monitorShown=widgets.some(w=>w.id==='monitor');
+ const update=(next:LayoutEntry[])=>{arrange(next);saveLayout(next)};
+ const summary=workspaceStatus(state);
+ const names:Record<Widget,string>={
+  sites:t('Mijn websites','My sites','Meine Websites','Mes sites','Mis sitios'),
+  services:t('Services','Services','Dienste','Services','Servicios'),
+  databases:t('Databases','Databases','Datenbanken','Bases de données','Bases de datos'),
+  tools:t('Snel openen','Quick access','Schnellzugriff','Accès rapide','Acceso rápido'),
+  monitor:t('Systeemmonitor','System monitor','Systemmonitor','Moniteur système','Monitor del sistema')
+ };
+ const {initialized,pins,library,change,favorite,archive,failed}=useSiteLibrary(state.projects);
+ const [view,setView]=useState(readSiteView),[group,filterBy]=useState(''),[dragging,drag]=useState('');
+ const [visibleIds,setVisible]=useState<Set<string>>(()=>new Set());
+ const visibility=useCallback((id:string,inView:boolean)=>setVisible(prev=>{
+  if(prev.has(id)===inView)return prev;
+  const next=new Set(prev);
+  if(inView)next.add(id);else next.delete(id);
+  return next;
+ }),[]);
  const [query,search]=useState(''),[alerts,toggle]=useState(false),[busy,setBusy]=useState(''),[error,setError]=useState('');
  const [meter,setMeter]=useState<{readings:Record<number,Meter>;freeGB:number}>();
  const running=state.services.filter(s=>s.status==='running');
- const changing=state.services.some(s=>s.pending||s.status==='starting');
- const issues=state.services.filter(s=>s.error||s.status==='error');
- const logs=state.logs.filter(l=>l.level!=='info').slice(0,12);
- const projects=[...state.projects].sort((a,b)=>Number(pins.includes(b.id))-Number(pins.includes(a.id))||(b.lastOpenedAt||b.createdAt).localeCompare(a.lastOpenedAt||a.createdAt)).filter(p=>(p.name+' '+p.domain+' '+p.phpVersion).toLowerCase().includes(query.trim().toLowerCase()));
+ const changing=summary.pending;
+ const issues=state.services.filter(s=>s.error||s.status==='error'||s.health==='unreachable');
+ const notifications=importantNotifications(state);
+ const order=orderedSites(state.projects,library.order);
+ const all=initialized?order.filter(p=>!library.archived.has(p.id)):[];
+ const filter=state.settings.privacyMode?'':query.trim().toLowerCase();
+ const pool=all.filter(p=>matchesSite(p,filter));
+ const reviewing=group==='problems'&&sitesShown;
+ const health=useSiteHealth(state,pool,missing,reviewing);
+ const projects=pool.filter(p=>!group||(group==='problems'?health.needsReview(p):group==='star'?pins.includes(p.id):
+  group==='recent'?!!p.lastOpenedAt:library.assignment.get(p.id)===group));
+ if(group==='recent')projects.sort((a,b)=>b.lastOpenedAt!.localeCompare(a.lastOpenedAt!));
+ const {mode,highlighted,recent,visible,remaining}=homeSections(projects,pins,group==='recent'?'list':view,!!library.order.length);
+ const compact=mode==='list'||mode==='mixed';
+ const reset=()=>{search('');filterBy('')};
+ const drop=(id:string)=>{if(dragging&&dragging!==id)change({order:moveSite(order.map(p=>p.id),dragging,id)});drag('')};
  useEffect(()=>{
+  if(!monitorShown&&(!servicesShown||compact))return;
   let alive=true, timer=0;
   async function poll(){
    try{if(!document.hidden){const result=await window.localdeck.studio('overview',{action:'metrics'});if(alive)setMeter(result)}}
    catch{if(alive)setMeter(undefined)}
-   if(alive)timer=window.setTimeout(poll,6500)
+   if(alive)timer=window.setTimeout(poll,document.hidden?30000:9500)
   }
-  void poll();return()=>{alive=false;clearTimeout(timer)};
- },[running.map(s=>s.pid).join(',')]);
+  timer=window.setTimeout(poll,700);return()=>{alive=false;clearTimeout(timer)};
+ },[running.map(s=>s.pid).join(','),monitorShown,servicesShown,compact]);
  const attempted=useRef(new Set<string>());
- const shot=async(id:string,silent=false)=>{
-  setBusy(id);setError('');try{const data=await window.localdeck.studio('overview',{action:'preview',projectId:id});if(previews.size>=20)previews.delete(previews.keys().next().value!);previews.set(id,data)}
-  catch(e){if(!silent)setError(t('Voorbeeld niet beschikbaar. Controleer Apache, de projectpoort en eventuele redirects.','Preview unavailable. Check Apache, the project port and redirects.'))}finally{setBusy('')}
+ const shot=async(id:string,silent=false,interactive=false)=>{
+  setBusy(id);setError('');try{const data=await window.localdeck.studio('overview',{action:'preview',projectId:id,interactive});if(previews.size>=20)previews.delete(previews.keys().next().value!);previews.set(id,data)}
+  catch(e){if(!silent)setError(t('Voorbeeld niet beschikbaar. Controleer Apache, de projectpoort en eventuele redirects.','Preview unavailable. Check Apache, the project port and redirects.','Vorschau nicht verfügbar. Apache, Port und Weiterleitungen prüfen.','Aperçu indisponible. Vérifiez Apache, le port et les redirections.','Vista previa no disponible. Revisa Apache, el puerto y las redirecciones.'))}finally{setBusy('')}
  };
  const apache=running.find(s=>s.id==='apache');
- const captureId=projects.slice(0,8).find(p=>!missing.has(p.id)&&!previews.has(p.id)&&!attempted.current.has(p.id))?.id;
+ const captureId=[...highlighted,...(!compact?visible:[])].find(p=>visibleIds.has(p.id)&&!missing.has(p.id)&&!previews.has(p.id)&&!attempted.current.has(p.id))?.id;
  useEffect(()=>{
   if(!apache){attempted.current.clear();return}
-  if(!captureId||busy||compact||state.settings.privacyMode||document.hidden)return;
-  const timer=setTimeout(()=>{attempted.current.add(captureId);void shot(captureId,true)},950);
+  if(!sitesShown||!captureId||busy||state.settings.privacyMode||!health.awake)return;
+  const timer=setTimeout(()=>{attempted.current.add(captureId);void shot(captureId,true)},1700);
   return()=>clearTimeout(timer);
- },[apache?.pid,captureId,busy,compact,state.settings.privacyMode]);
- const launch=(p:Project)=>void action(async()=>{await window.localdeck.openProject(p.id,'site');return window.localdeck.getState()},{pending:{title:t('Project starten','Starting project'),message:p.name,tone:'info'}});
- return <div className={'ld13 d13-home'+(compact?' compact':'')}>
-  <div className="d13-title">
-   <div className="d13-stat"><span className="d13-tag">v{state.update.currentVersion}{releaseInfo.localOnly?' · PREVIEW':''}</span><span>{running.length}/{state.services.length} {t('actief','running')}</span>{meter&&<span>{meter.freeGB} GB {t('vrij','free')}</span>}</div>
-   <div className="d13-stat">
-    <label className="d13-theme">{theme.theme==='light'?<Sun/>:<Moon/>}<select aria-label={t('Thema','Theme')} value={theme.theme} onChange={e=>theme.set(e.target.value)}><option value="dark">{t('Donker','Dark')}</option><option value="light">{t('Licht','Light')}</option><option value="system">Windows</option></select></label>
-    <button className="ghost" aria-pressed={compact} onClick={()=>{writeCompact(!compact);setCompact(!compact)}}><LayoutGrid/>{compact?t('Tegels','Tiles'):t('Lijst','List')}</button>
-    <button className="ghost" aria-expanded={alerts} onClick={()=>toggle(!alerts)}><Bell/>{t('Meldingen','Activity')} {issues.length||''}</button>
+ },[apache?.pid,captureId,busy,health.awake,state.settings.privacyMode,sitesShown]);
+ const card=(p:Project,row:boolean)=><HomeCard key={p.id} p={p} state={state} action={action} select={select} manage={manage} smart={smart}
+   review={review} missing={missing.has(p.id)} compact={row} busy={!!busy} pin={pins.includes(p.id)}
+   favorite={()=>favorite(p.id)} image={previews.get(p.id)} capture={interactive=>void shot(p.id,false,interactive)}
+   health={health} visibility={visibility} archive={()=>archive(p.id)} dragging={dragging} onDrag={drag} drop={drop}/>;
+ const manageLabel=t('Beheer','Manage','Verwalten','Gérer','Gestionar');
+ const allSites=t('Alle websites','All sites','Alle Websites','Tous les sites','Todos los sitios');
+ const settings=t('Indeling','Layout','Layout','Disposition','Diseño');
+ const newProject=t('Nieuw project','New project','Neues Projekt','Nouveau projet','Nuevo proyecto');
+ const contents={
+  sites:<section className="h24-sites">
+   <div className="d13-title h24-sitebar">
+    <h2>{names.sites} <span>{filter||group?projects.length+' / ':''}{all.length}</span></h2>
+    <div className="d13-stat">
+     {!state.settings.privacyMode&&<label className="d13-search"><Search/><input placeholder={en?'Name, domain, PHP…':'Naam, domein, PHP…'} value={query} onChange={e=>search(e.target.value)}/>{query&&<button aria-label="Reset" onClick={()=>search('')}><X/></button>}</label>}
+     <label className="d13-theme">
+      <SlidersHorizontal/>
+      <select aria-label={en?'Filter sites':'Websites filteren'} value={group} onChange={e=>filterBy(e.target.value)}>
+       <option value="">{en?'All sites':'Alle sites'}</option>
+       <option value="star">{en?'Favorites':'Favorieten'}</option>
+       <option value="recent">{en?'Recently opened':'Laatst geopend'}</option>
+       <option value="problems">{en?'Needs review':'Aandacht nodig'}</option>
+       {!state.settings.privacyMode&&library.groups.map(g=><option translate="no" key={g.id} value={g.id}>{g.name}</option>)}
+      </select>
+     </label>
+     <label className="d13-theme">
+      <LayoutGrid/>
+      <select aria-label={en?'Site view':'Websiteweergave'} value={view} onChange={e=>{const value=e.target.value as SiteView;setView(value);saveSiteView(value)}}>
+       <option value="smart">{en?'Smart':'Slim'}</option>
+       <option value="cards">{en?'Cards':'Kaarten'}</option>
+       <option value="compact">Compact</option>
+       <option value="list">{en?'List':'Lijst'}</option>
+      </select>
+     </label>
+     <button className="ghost" onClick={()=>navigate('projects')}>{allSites}<ChevronRight/></button>
+    </div>
    </div>
-  </div>
-  {alerts&&<section className="panel d13-feed"><div className="d13-title"><h3>{t('Recente gebeurtenissen','Recent events')}</h3><button className="ghost" onClick={()=>navigate('logs')}><Terminal/>{t('Logboek','Logs')}</button></div>
-   {!logs.length&&<p>{t('Er zijn nog geen meldingen.','No notifications yet.')}</p>}{logs.map(l=><div key={l.id}><time>{new Date(l.at).toLocaleTimeString()}</time><b>{l.source}</b><span>{state.settings.privacyMode?'••••':l.message}</span></div>)}</section>}
-  <LiveStrip state={state} readings={meter?.readings} select={select} projectId={projects[0]?.id||''}/>
-  <section className="d13-pulse">
-   <div className="d13-title"><h3><Activity/> {t('Services','Services')}</h3><div className="d13-stat">
+   {error&&<p role="alert" className="d13-warning">{error}</p>}
+   {failed&&<p role="alert" className="d13-warning">{en?'Layout could not be saved.':'Indeling kon niet worden opgeslagen.'}</p>}
+   {reviewing&&health.outstanding>0&&<p className="h24-scan" role="status"><LoaderCircle className="spin"/>{en?'Checking…':'Controleren…'} {pool.length-health.outstanding} / {pool.length}</p>}
+   {reviewing&&!health.enabled&&<p>{en?'Live checks unavailable. Showing known issues.':'Live controle niet beschikbaar. Bekende problemen worden getoond.'}</p>}
+   {reviewing&&health.enabled&&!health.outstanding&&<button className="ghost" onClick={health.refresh}><Activity/>{en?'Recheck':'Opnieuw controleren'}</button>}
+   {highlighted.length>0&&<>
+    <h3 className="h24-section">{recent?<History/>:<Star/>}{recent?(library.order.length?(en?'Custom order':'Eigen volgorde'):(en?'Recent & new':'Recent & nieuw')):(en?'Favorites':'Favorieten')}</h3>
+    <div className="h24-grid h24-mini">{highlighted.map(p=>card(p,false))}</div>
+    <h3 className="h24-section"><Globe/>{en?'Other sites':'Overige websites'}</h3>
+   </>}
+   <div className={'h24-grid '+(compact?'h24-list':mode==='compact'?'h24-mini':'h24-large')}>
+    {visible.map(p=>card(p,compact))}
+    {!initialized&&<div className="d13-blank"><LoaderCircle className="spin"/></div>}
+    {initialized&&!projects.length&&(!reviewing||!health.outstanding)&&<div className="d13-blank"><Layers/>
+     <h3>{reviewing?(en?'No known issues':'Geen bekende problemen'):filter||group?(en?'No matching sites':'Geen zoekresultaten'):state.projects.length?(en?'All sites archived':'Alle websites gearchiveerd'):(en?'Create your first local site':'Maak je eerste lokale website')}</h3>
+     <button className="primary" onClick={filter||group?reset:state.projects.length?()=>navigate('projects'):create}>{filter||group?'Reset':state.projects.length?allSites:newProject}</button>
+    </div>}
+   </div>
+   {(remaining>0||library.archived.size>0)&&<div className="h24-more-sites">
+    <span>{remaining>0?'+'+remaining+(en?' more':' meer'):''} {library.archived.size>0?library.archived.size+(en?' archived':' in archief'):''}</span>
+    <button className="ghost" onClick={()=>navigate('projects')}>{en?'View all '+state.projects.length+' sites':'Alle '+state.projects.length+' websites bekijken'}<ChevronRight/></button>
+   </div>}
+  </section>,
+  services:<section className="d13-pulse h24-services">
+   <div className="d13-title"><h3><Activity/> {names.services}</h3><div className="d13-stat">
     <button className="ghost" onClick={()=>select('monitor',projects[0]?.id||'')}><Activity/>Monitor</button>
-    <button className="ghost" onClick={()=>navigate('services')}>{t('Beheer','Manage')}<ChevronRight/></button>
-    <button className="primary" disabled={changing} onClick={()=>void action(()=>window.localdeck.toggleAll(!running.length))}>{changing?t('Bezig…','Working…'):running.length?t('Alles stoppen','Stop all'):t('Alles starten','Start all')}</button>
+    <button className="ghost" onClick={()=>navigate('services')}>{manageLabel}<ChevronRight/></button>
+    <button className="ghost" disabled={changing} onClick={()=>void action(()=>window.localdeck.toggleAll(!running.length))}>
+     {changing?t('Bezig…','Working…','Aktiv…','En cours…','En curso…'):running.length?t('Alles stoppen','Stop all','Alle stoppen','Tout arrêter','Detener todo'):t('Alles starten','Start all','Alle starten','Tout démarrer','Iniciar todo')}
+    </button>
    </div></div>
    <div className="d13-grid">{state.services.map(s=>{
     const m=s.pid&&meter?.readings?.[s.pid],on=s.status==='running';
-    const progress=s.pending==='stop'?t('Stoppen…','Stopping…'):s.pending==='start'||s.status==='starting'?t('Starten…','Starting…'):'';
-    return <article key={s.id} aria-busy={!!progress} data-status={progress?'starting':s.error?'error':s.status}>
-     <button title={progress||s.error||s.description} disabled={!!progress} onClick={()=>void action(()=>window.localdeck.toggleService(s.id,!on))}><span className="d13-light"/><b>{s.name}</b><span className="d13-switch" data-on={on}/></button>
-     <small aria-live="polite">:{s.port} · {progress||(on?t('Aan','On'):s.error?t('Controleer','Check'):t('Uit','Off'))}</small>
-     {!compact&&<small title={t('Hoofdproces: CPU · werkgeheugen · I/O per seconde','Main process: CPU · RAM · I/O per second')}>{m?m.cpu.toFixed(1)+'% · '+Math.round(m.ram)+' MB · '+Math.round(m.io)+' KB/s':on?'CPU · RAM · I/O …':s.version}</small>}
+    const progress=s.pending==='stop'?t('Stoppen…','Stopping…','Stoppen…','Arrêt…','Deteniendo…'):s.pending==='start'||s.status==='starting'?t('Starten…','Starting…','Starten…','Démarrage…','Iniciando…'):'';
+    const fault=s.error||s.status==='error'||s.health==='unreachable';
+    return <article key={s.id} aria-busy={!!progress} data-status={progress?'starting':fault?'error':s.status}>
+     <button title={s.error||s.description} aria-pressed={on} disabled={!!progress} onClick={()=>void action(()=>window.localdeck.toggleService(s.id,!on))}><span className="d13-light"/><b>{s.name}</b><span className="d13-switch" data-on={on}/></button>
+     <small aria-live="polite">:{s.port} · {progress||(fault?t('Controleer','Check','Prüfen','Vérifier','Revisar'):on?t('Aan','On','An','Actif','Activo'):t('Uit','Off','Aus','Arrêt','Inactivo'))}</small>
+     {!compact&&<small title="CPU · RAM · I/O">{m?m.cpu.toFixed(1)+'% · '+Math.round(m.ram)+' MB · '+Math.round(m.io)+' KB/s':on?'CPU · RAM · I/O …':s.version}</small>}
     </article>
    })}</div>
-   {issues.map(s=><button key={s.id} className="d13-warning" onClick={()=>navigate('doctor')}>{s.name} · {s.error||s.status} <ChevronRight/></button>)}
-  </section>
-  <section className="d13-pulse home-catalog">
+  </section>,
+  databases:<section className="d13-pulse home-catalog">
    <div className="d13-title">
-    <h3><DatabaseIcon/> Databases ({state.databases.length})</h3>
-    <div className="d13-stat">
-     <DatabaseSync state={state} action={action}/>
-     <button className="ghost" onClick={()=>navigate('databases')}>{t('Beheer','Manage')}<ChevronRight/></button>
-    </div>
+    <h3><DatabaseIcon/> {names.databases} ({state.databases.length})</h3>
+    <button className="ghost" onClick={()=>navigate('databases')}>{manageLabel}<ChevronRight/></button>
    </div>
-   {!state.settings.privacyMode&&state.databases.length>0&&<ul>{state.databases.map(db=>
-    <li key={db.id}><DatabaseIcon/>{db.name}</li>
+   <DatabaseSync state={state} action={action}/>
+   {!state.settings.privacyMode&&state.databases.length>0&&<ul>{state.databases.slice(0,5).map(db=>
+    <li key={db.id}><button title="phpMyAdmin" translate="no" onClick={()=>void action(()=>window.localdeck.openTool('phpmyadmin',db.id))}><DatabaseIcon/>{db.name}<ExternalLink/></button></li>
    )}</ul>}
+  </section>,
+  monitor:<section aria-label={names.monitor}><LiveStrip state={state} readings={meter?.readings} select={select} projectId={projects[0]?.id||''}/></section>,
+  tools:<section className="d13-pulse h24-tools">
+   <h3><Boxes/>{names.tools}</h3>
+   <div className="d13-tabs">
+    <button onClick={()=>void action(()=>window.localdeck.openTool('apache'))}><ExternalLink/>Localhost</button>
+    <button onClick={()=>void action(()=>window.localdeck.openTool('phpmyadmin'))}><DatabaseIcon/>phpMyAdmin</button>
+    <button onClick={()=>void action(()=>window.localdeck.openTool('mail'))}><Mail/>{t('Mailbeheer','Mail management','E-Mail','Messagerie','Correo')}</button>
+    <button onClick={()=>navigate('updates')}><Box/>{t('Updates','Updates','Updates','Mises à jour','Actualizaciones')}</button>
+   </div>
+   <details><summary>{t('Meer gereedschappen','More tools','Weitere Tools','Autres outils','Más herramientas')}</summary>
+    <div className="d13-tabs">{tools.filter(([id])=>!['editor','monitor'].includes(id)).map(([id,nl,eng,Icon])=>
+     <button key={id} onClick={()=>select(id,projects[0]?.id||'')}><Icon/>{en?eng:nl}</button>
+    )}</div>
+   </details>
   </section>
-  <div className="d13-title"><div><h2>{t('Mijn websites','My sites')}</h2><p>{t('Favorieten bovenaan, daarna recent geopend.','Favorites first, then recently opened.')}</p></div>
-   <div className="d13-stat"><button type="button" className="ghost" onClick={()=>navigate('projects')}><LayoutGrid/>{t('Alle websites','All websites')} ({state.projects.length})<ChevronRight/></button><label className="d13-search"><Search/><input placeholder={t('Zoek naam, domein of PHP…','Search name, domain or PHP…')} value={query} onChange={e=>search(e.target.value)}/>{query&&<button aria-label="Reset" onClick={()=>search('')}><X/></button>}</label></div></div>
-  {error&&<p role="alert" className="d13-warning">{error}</p>}
-  <div className="d13-projects">{projects.map(p=>{
-   const pin=pins.includes(p.id),image=state.settings.privacyMode?null:previews.get(p.id);
-   return <article className="d13-project" key={p.id}>
-    {!compact&&<div className="d13-image">{image?<img alt={p.name} src={image}/>:<span>{p.name.slice(0,2).toUpperCase()}</span>}
-    {!missing.has(p.id)&&!state.settings.privacyMode&&<button title={t('Lokaal voorbeeld maken zonder scripts','Capture local preview without scripts')} disabled={!!busy} onClick={()=>void shot(p.id)}><Camera/>{busy===p.id?'…':t('Voorbeeld','Preview')}</button>}</div>}
-    <div className="d13-project-body"><div className="d13-title"><h3>{p.name}</h3><button className="d13-pin" aria-label={t('Favoriet','Favorite')} aria-pressed={pin} onClick={()=>{const n=pin?pins.filter(x=>x!==p.id):[...pins,p.id];void writePin(p.id,!pin);setPins(n)}}><Star fill={pin?'currentColor':'none'}/></button></div>
-    <p>{p.domain} · PHP {p.phpVersion}</p>
-    {missing.has(p.id)?<button className="ghost" onClick={()=>review(p)}>{t('Map ontbreekt · Controleren','Missing folder · Review')}<ChevronRight/></button>:<div className="d13-stat"><button className="primary" onClick={()=>launch(p)}><Play/>{t('Openen','Open')}</button><button className="ghost" onClick={()=>select('editor',p.id)}><Code2/>Editor</button><button className="ghost" title="Time Machine" aria-label="Time Machine" onClick={()=>select('time',p.id)}><History/></button></div>}</div>
-   </article>})}
-   {projects.length>0&&projects.length<3&&!query&&<div className="d13-links">
-    <h3>{t('Snel openen','Quick access')}</h3>
-    <button onClick={()=>void action(()=>window.localdeck.openTool('apache'))}><ExternalLink/><span>localhost:{state.services.find(s=>s.id==='apache')?.port}</span><ChevronRight/></button>
-    <button onClick={()=>void action(()=>window.localdeck.openTool('phpmyadmin'))}><DatabaseIcon/><span>phpMyAdmin</span><ChevronRight/></button>
-    <button onClick={()=>void action(()=>window.localdeck.openTool('mail'))}><Mail/><span>{t('Mailbeheer','Mail management')}</span><ChevronRight/></button>
-    <button onClick={()=>navigate('updates')}><Box/><span>{t('Updates bekijken','View updates')}</span><ChevronRight/></button>
-   </div>}
-   {projects.length===1&&!query&&!compact&&<div className="d13-links d13-try">
-    <h3>{t('Test je website','Test your site')}</h3>
-    <p>{t('Maak eerst een herstelpunt. Bewerk daarna het voorbeeld en vergelijk je wijzigingen.','Take a snapshot, edit the example, then compare your changes.')}</p>
-    <button onClick={()=>select('time',projects[0].id)}><History/><span>Time Machine</span><ChevronRight/></button>
-    <button onClick={()=>select('environments',projects[0].id)}><GitFork/><span>{t('Testomgeving','Test environment')}</span><ChevronRight/></button>
-   </div>}
-   {!projects.length&&<div className="d13-blank"><Layers/><p>{query?t('Geen zoekresultaten','No results'):t('Maak je eerste lokale website.','Create your first local site.')}</p><button className="ghost" onClick={query?()=>search(''):create}>{query?'Reset':t('Nieuw project','New project')}</button></div>}
+ };
+ return <div className="ld13 d13-home h24">
+  <div className="d13-title h24-toolbar">
+   <div className="d13-stat">
+    <button className="h24-summary" data-ready={summary.ready} onClick={()=>navigate('services')}>
+     {summary.ready?<CircleCheck/>:<Activity/>}{summary.label}
+    </button>
+    <button className="h24-stat" onClick={()=>navigate('projects')}><Globe/>{state.projects.length} {en?'site':'website'}{state.projects.length===1?'':'s'}</button>
+    <button className="h24-stat" onClick={()=>navigate('databases')}><DatabaseIcon/>{state.databases.length} {state.databases.length===1?'database':'databases'}</button>
+    <button className="h24-stat" onClick={()=>navigate('services')}><Activity/>{running.length}/{state.services.length} services</button>
+    {meter&&<span>{meter.freeGB} GB {t('vrij','free','frei','libres','libres')}</span>}
+   </div>
+   <div className="d13-stat">
+    <label className="d13-theme">{theme.theme==='light'?<Sun/>:<Moon/>}
+     <select aria-label={t('Thema','Theme','Design','Thème','Tema')} value={theme.theme} onChange={e=>theme.set(e.target.value)}>
+      <option value="dark">{t('Donker','Dark','Dunkel','Sombre','Oscuro')}</option>
+      <option value="light">{t('Licht','Light','Hell','Clair','Claro')}</option>
+      <option value="graphite">{t('Antraciet','Graphite','Anthrazit','Anthracite','Antracita')}</option>
+      <option value="ocean">{t('Diepblauw','Deep blue','Tiefblau','Bleu nuit','Azul oscuro')}</option>
+      <option value="system">Windows</option>
+     </select>
+    </label>
+    <button className="ghost" aria-expanded={editing} onClick={()=>edit(!editing)}><PanelsTopLeft/>{settings}</button>
+    <button className="ghost" aria-expanded={alerts} onClick={()=>toggle(!alerts)}><Bell/>{t('Meldingen','Notifications','Meldungen','Notifications','Avisos')} {notifications.length||''}</button>
+   </div>
   </div>
-  <div className="d13-tabs d13-shortcuts">{tools.slice(2).filter(([id])=>id!=='monitor'&&id!=='assistant').map(([id,nl,eng,Icon])=><button key={id} onClick={()=>select(id,projects[0]?.id||'')}><Icon/>{en?eng:nl}</button>)}
-   {(!projects.length||projects.length>=3||query)&&<><button onClick={()=>void action(()=>window.localdeck.openTool('apache'))}><ExternalLink/>Localhost</button><button onClick={()=>void action(()=>window.localdeck.openTool('phpmyadmin'))}><ExternalLink/>phpMyAdmin</button><button onClick={()=>void action(()=>window.localdeck.openTool('mail'))}><ExternalLink/>{t('Mailbeheer','Mail management')}</button></>}
-   <button onClick={()=>select('assistant',projects[0]?.id||'')}><CircleCheck/>Doctor Pro</button>
+  {alerts&&<Notifications settings={state.settings} items={notifications} openAll={()=>navigate('logs')}/>}
+  {!alerts&&issues.slice(0,2).map(s=><button key={s.id} className="d13-warning h24-warning" onClick={()=>navigate('doctor')}>
+   <span>{s.name} · {s.error?.startsWith(s.name+': ')?s.error.slice(s.name.length+2):s.error||s.status}</span>
+   <b>{t('Nu oplossen','Fix now','Jetzt beheben','Corriger','Resolver')}<ChevronRight/></b>
+  </button>)}
+  {editing&&<LayoutEditor t={t} layout={layout} update={update} names={names} done={()=>edit(false)}/>}
+  <div className="h24-board">
+   {widgets.map(w=><div key={w.id} className="h24-widget" data-wide={w.wide}>{contents[w.id]}</div>)}
   </div>
  </div>
 }

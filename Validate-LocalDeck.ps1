@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([switch]$RequirePublishedCatalog)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -34,6 +34,7 @@ function Assert-CompactZip([string]$Name,[string[]]$ForbiddenPatterns,[string[]]
 
 Push-Location $root
 try{
+  Invoke-Node @('scripts/bundle-catalog.cjs','--clear') 'Restanten van eerdere catalogusbuilds uitsluiten'
   & (Join-Path $root 'scripts\Test-SourceReadiness.ps1')
   if($LASTEXITCODE-ne0){throw 'De open-source- en Trust-controle is mislukt.'}
 
@@ -100,7 +101,14 @@ try{
     & $candidate -n -r 'exit(0);' 2>$null
     if($LASTEXITCODE-eq0){$php=$candidate;break}
   }
-  $websiteRoot=Join-Path $root 'LocalDeck-Website'
+  # A release worktree can test the separately maintained site without copying
+  # its private administration or deployment code into the public app repository.
+  $websiteRoot=if($env:LOCALDECK_QA_WEBSITE_ROOT){
+    (Resolve-Path -LiteralPath $env:LOCALDECK_QA_WEBSITE_ROOT).Path
+  }else{Join-Path $root 'LocalDeck-Website'}
+  foreach($required in 'inc/catalog.php','inc/catalog-defaults.json','tests/catalog.test.php','tests/website-content.test.php'){
+    if(!(Test-Path -LiteralPath (Join-Path $websiteRoot $required) -PathType Leaf)){throw "Websitebron voor validatie mist $required."}
+  }
   if(!$php){throw 'Geen van de meegeleverde PHP-runtimes kan de websitetests uitvoeren.'}
   Write-Host "[controle] Websitetests gebruiken $php" -ForegroundColor DarkGray
   $phpFiles=Get-ChildItem -LiteralPath $websiteRoot -Filter '*.php' -Recurse -File
@@ -117,7 +125,10 @@ try{
   Invoke-Node @('node_modules/typescript/bin/tsc','-p','tsconfig.electron.json') 'Electron-hoofdproces en gedeelde types'
   Invoke-Node @('node_modules/typescript/bin/tsc','--noEmit') 'TypeScript-interface'
   Invoke-Node @('node_modules/vitest/vitest.mjs','run') 'Automatische tests'
+  Invoke-Node @('scripts/qa/test-catalog-bundle.cjs',$php,$websiteRoot) 'Catalogus van website naar Windows, inclusief populariteit'
   Invoke-Node @('node_modules/vite/bin/vite.js','build') 'Dashboard-build'
+  $catalogMode=if($RequirePublishedCatalog){'--release'}else{'--preview'}
+  Invoke-Node @('scripts/bundle-catalog.cjs',$catalogMode) 'Openbare toepassingencatalogus van LocalDeck.nl'
 
   $validationDirectory=Join-Path $root '.validation';New-Item -ItemType Directory -Path $validationDirectory -Force|Out-Null
   $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw|ConvertFrom-Json).version

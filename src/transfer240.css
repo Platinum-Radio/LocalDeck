@@ -1,0 +1,10 @@
+.transfer240{display:grid;min-width:0;gap:15px;margin-top:8px;line-height:1.55}
+.transfer240 .x240-row,.transfer240 .x240-hint,.transfer240 .x240-check{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.transfer240 .x240-row label{flex:1;min-width:120px;display:grid;gap:6px}
+.transfer240 .x240-row label:first-child{flex-grow:3}
+.transfer240 .x240-hint{padding:12px 14px;border:1px solid #7789b534;border-radius:12px;background:#8199cb12;overflow-wrap:anywhere;flex-wrap:nowrap}
+.transfer240 svg{width:17px;height:17px;flex-shrink:0}
+.transfer240 .x240-check{flex-wrap:nowrap;align-items:start;cursor:pointer}
+.transfer240 .x240-check input{width:17px;height:17px;min-height:0;margin:3px 0;flex-shrink:0}
+.transfer240 [role=alert]{color:#e06b68;overflow-wrap:anywhere}
+.transfer240 .x240-end{justify-content:flex-end}

@@ -1,6 +1,6 @@
 # Privacy policy
 
-Applies to LocalDeck 2.2.1
+Applies to LocalDeck 2.4.0
 
 LocalDeck is an offline-first development tool. It requires no LocalDeck account, license key, online activation, advertising identifier, or telemetry service. **Telemetry is not implemented** in the current release, even though a disabled interface setting is reserved for possible future functionality.
 
@@ -21,6 +21,8 @@ These items stay in the selected LocalDeck data and project directories. Workspa
 LocalDeck makes network requests only for documented functionality that is enabled or invoked by the user:
 
 - **Version check:** only pressing **Check for updates** requests `https://localdeck.nl/api/version.php`. The response contains only `schemaVersion` (1) and `version`. The app compares versions locally. No account, installation identifier, project information or telemetry payload is needed. The hosting provider can receive ordinary connection data such as the public IP address and request headers. The check does not run automatically or fall back to GitHub.
+- **Application catalog:** manual refresh or opt-in scheduled synchronization requests public application metadata from `https://localdeck.nl/api/catalog-versions.php`. No websites or database contents are sent with the check. Catalog refreshes do not install LocalDeck updates or upgrade your existing sites. Installing an application may download files from its publisher.
+- **Local tasks:** scheduled PHP scripts run under the local user while LocalDeck is active. Only schedule trusted scripts; their network and file access depend on the script itself.
 - **Getting a newer version:** opening [the official download page](https://localdeck.nl/downloads.php) is a separate choice. Your browser, not the app, visits the site and handles any download you select. GitHub receives ordinary connection data when you follow a GitHub download link. Earlier clients can still use their original update feeds and GitHub fallback.
 - **Git and package tools:** Git clone, Composer, npm, framework installers, and online templates contact the URL or registry chosen by the user and are governed by those services' privacy policies.
 - **External developer tools:** optional downloads for tools such as Git, Node.js, or an editor occur only after user action.

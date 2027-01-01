@@ -1,0 +1,16 @@
+.workspace240 button.php240-switch{
+ display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+ gap:3px;white-space:nowrap;vertical-align:middle;
+ font:inherit;font-weight:600;line-height:1.35;cursor:pointer;
+ color:var(--hi240);background:color-mix(in srgb,var(--tone240) 10%,transparent);
+ border:1px solid color-mix(in srgb,var(--tone240) 24%,transparent);
+ border-radius:6px;padding:2px 5px;
+}
+.workspace240 button.php240-switch:hover:not(:disabled){border-color:var(--hi240);background:color-mix(in srgb,var(--tone240) 18%,transparent)}
+.workspace240 button.php240-switch:disabled{opacity:.55;cursor:not-allowed}
+.workspace240 button.php240-switch svg{width:12px;height:12px;flex-shrink:0}
+.workspace240 .h24 .h24-checks button.php240-switch svg{color:inherit}
+.workspace240 .h24 .h24-checks button.php240-switch[data-flag=warn]{color:var(--amber)}
+.workspace240 button.php240-switch[data-wide=true],.workspace240 .profileFields .php240-switch{padding:7px 10px;gap:6px;font-size:12px}
+.workspace240 .sm230bar .php240-switch{flex:none}
+.workspace240 .php240-new select{width:100%;min-width:0}

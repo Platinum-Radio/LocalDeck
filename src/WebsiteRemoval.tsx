@@ -51,7 +51,7 @@ export function ProjectRemovalDialog({project,state,action,close}:{project:Proje
  const en=state.settings.language==='en',t=(nl:string,eng:string)=>en?eng:nl;
  const modal=useRef<HTMLDialogElement>(null),generation=useRef(0);
  const [plan,setPlan]=useState<WebsiteRemoval>(),[error,setError]=useState(''),[accepted,setAccepted]=useState(false);
- const [busy,setBusy]=useState(false),[checking,setChecking]=useState(true),[confirming,confirm]=useState(false);
+ const [busy,setBusy]=useState(false),[checking,setChecking]=useState(true),[permanent,confirm]=useState(false);
  const load=async(start=false)=>{
   const turn=++generation.current;
   setAccepted(false);setChecking(true);setError('');setPlan(undefined);confirm(false);
@@ -69,10 +69,14 @@ export function ProjectRemovalDialog({project,state,action,close}:{project:Proje
  },[project.id]);
  const blocked=!!plan?.sharedDatabases.length;
  const unknown=plan?.present===null;
+ const clouds=state.projects.filter(p=>plan?.projectIds.includes(p.id))
+  .flatMap(p=>p.installedApps?.filter(a=>a.kind==='nextcloud'||a.nextcloud)??[]);
+ const hasCloud=clouds.length>0;
+ const confirming=permanent||(hasCloud&&!plan?.missing);
  const deletionAllowed=!!plan&&!blocked&&(!plan.missing||!unknown);
- const recycle=!!plan&&!plan.missing&&!blocked&&!confirming;
+ const recycle=!!plan&&!plan.missing&&!blocked&&!confirming&&!hasCloud;
  const finish=async(keep:boolean,archive=false)=>{
-  if(!plan||plan.projectId!==project.id||checking||busy||(archive?!recycle:!keep&&(!deletionAllowed||!confirming||!accepted)))return;
+  if(!plan||plan.projectId!==project.id||checking||busy||(keep&&hasCloud)||(archive?!recycle:!keep&&(!deletionAllowed||!confirming||!accepted)))return;
   setBusy(true);setError('');
   const ok=await action(async()=>{
    try{
@@ -106,15 +110,20 @@ export function ProjectRemovalDialog({project,state,action,close}:{project:Proje
     <div><FolderOpen/><span><b>{t('Websitemappen','Website folders')}</b>{plan.paths.map(folder=><small key={folder}>{folder}{plan.missing&&folder===project.path&&t(' (ontbreekt)',' (missing)')}</small>)}</span></div>
     {!!plan.dataPaths.length&&<div><HardDrive/><span><b>{t('Privégegevens en uploads','Private data and uploads')}</b>{plan.dataPaths.map(folder=><small key={folder}>{folder}</small>)}</span></div>}
     <div><Database/><span><b>{t('MySQL-databases','MySQL databases')}</b>
-     {!plan.databases.length?<small>{t('Geen database gekoppeld','No database linked')}</small>:plan.databases.map(db=><small key={db}>{db} · {unknown?t('nog niet gecontroleerd','not checked yet'):plan.present?.includes(db)?t('bestaat nog','still exists'):t('niet meer aanwezig','no longer present')}</small>)}
+     {!plan.databases.length?<small>{t('Geen MySQL-database gekoppeld','No MySQL database linked')}</small>:plan.databases.map(db=><small key={db}>{db} · {unknown?t('nog niet gecontroleerd','not checked yet'):plan.present?.includes(db)?t('bestaat nog','still exists'):t('niet meer aanwezig','no longer present')}</small>)}
      {unknown&&<button type="button" className="ghost" onClick={()=>void load(true)} disabled={busy}><RefreshCw/>{t('MySQL starten en controleren','Start MySQL and check')}</button>}
     </span></div>
     <div><LockKeyhole/><span><b>{t('Domeinen en SSL-certificaten','Domains and SSL certificates')}</b><small>{plan.domains.join(', ')}</small></span></div>
     <div><Archive/><span><b>{recycle?t('Blijft bewaard buiten de prullenbak','Kept outside the recycle bin'):t('Overige gegevens','Other data')}</b><small>{plan.snapshotCount} snapshots · {plan.backupCount} {t('databaseback-ups','database backups')} · {recycle?t('logboeken en eventuele MySQL-database','logs and any MySQL database'):t('logboeken, taken en lokale instellingen','logs, tasks and local settings')}</small></span></div>
    </div>
+   {hasCloud&&<div className="ws-stop" role="alert">
+    <b>Nextcloud · {clouds.map(a=>a.title).join(', ')}</b>{' '}
+    {t('Definitief verwijderen wist ook de Docker-opslag met alle Nextcloud-bestanden, accounts en databases. De prullenbak is niet beschikbaar en de LocalDeck-back-up bevat deze gegevens niet. Maak eerst een aparte kopie.',
+       'Permanent deletion also erases Docker storage, including all Nextcloud files, accounts and databases. The recycle bin is unavailable and LocalDeck backups do not include this data. Back it up separately first.')}
+   </div>}
    {blocked&&<div className="ws-stop" role="alert">{t('Verwijderen geblokkeerd. Ook een andere website gebruikt: ','Deletion blocked. Another site also uses: ')}{plan.sharedDatabases.join(', ')}</div>}
    {recycle&&<p>{t('De prullenbak bewaart de website en een kopie van de hoofddatabase als die bestaat. De databases zelf blijven actief. Kies definitief verwijderen om alles samen te wissen.','The recycle bin keeps the site and a copy of the primary database if present. Live databases are kept. Choose permanent deletion to remove everything together.')}</p>}
-   {plan.missing&&!confirming&&<p>{t('Kies ‘Bewaren’ om alleen de koppeling uit het overzicht te halen. Met ‘Later’ kun je de map eerst terugzetten.','Choose Keep to remove only the listing. Choose Later to restore the folder first.')}</p>}
+   {plan.missing&&!confirming&&<p>{hasCloud?t('Kies ‘Later’ om de map eerst terug te zetten en Nextcloud te behouden.','Choose Later to restore the folder and keep Nextcloud.'):t('Kies ‘Bewaren’ om alleen de koppeling uit het overzicht te halen. Met ‘Later’ kun je de map eerst terugzetten.','Choose Keep to remove only the listing. Choose Later to restore the folder first.')}</p>}
    {confirming&&deletionAllowed&&<label className="ws-stop ws-consent">
     <input type="checkbox" checked={accepted} disabled={busy} onChange={event=>setAccepted(event.currentTarget.checked)}/>
     <span><b>{t('Ja, verwijder ','Yes, permanently delete ')}{plan.name}{t(' en alle hierboven genoemde onderdelen definitief.',' and all items listed above.')}</b>
@@ -130,7 +139,7 @@ export function ProjectRemovalDialog({project,state,action,close}:{project:Proje
     <button type="button" className="primary" disabled={busy} onClick={()=>void finish(false,true)}><Archive/>{t('Naar prullenbak','Move to recycle bin')}</button>
    </>}
    {plan?.missing&&!confirming&&<>
-    <button type="button" className="ghost" disabled={busy} onClick={()=>void finish(true)}><ShieldCheck/>{t('Bewaren','Keep')}</button>
+    {!hasCloud&&<button type="button" className="ghost" disabled={busy} onClick={()=>void finish(true)}><ShieldCheck/>{t('Bewaren','Keep')}</button>}
     <button type="button" className="ws-wipe" disabled={busy||!deletionAllowed} onClick={()=>confirm(true)}><Trash2/>{plan.present?.length?t('Database en restanten verwijderen…','Delete database and remaining data…'):t('Restanten verwijderen…','Delete remaining data…')}</button>
    </>}
    {confirming&&plan&&<button type="button" className="ws-wipe" disabled={!deletionAllowed||busy||!accepted} onClick={()=>void finish(false)}><Trash2/>{t('Alles definitief verwijderen','Delete everything permanently')}</button>}

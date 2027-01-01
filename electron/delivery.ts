@@ -184,7 +184,7 @@ export async function delivery(runtime:RuntimeManager,request:Record<string,unkn
   ]:[
    {ok:local.files.some(f=>/^index\.(php|html?)$/i.test(f.name)),label:en?'Entry file in public root':'Startbestand in publieke map'},
    {ok:!local.files.some(f=>/^(?:artisan|composer\.json|package\.json)$/i.test(f.name)),label:en?'Public files only: check framework root':'Alleen publieke bestanden: controleer frameworkmap'},
-   {ok:target==='DirectAdmin'?!/\.(?:test|localhost)$/i.test(domain):!!state.phpVersions?.some(p=>p.installed&&p.version===project.phpVersion),label:target==='DirectAdmin'?(en?'Check local domain placeholder':'Controleer lokaal voorbeelddomein'):'PHP '+(project.phpVersion||'—')}
+   {ok:target==='DirectAdmin'?!/\.(?:test|localhost|local)$/i.test(domain):!!state.phpVersions?.some(p=>p.installed&&p.version===project.phpVersion),label:target==='DirectAdmin'?(en?'Check local domain placeholder':'Controleer lokaal voorbeelddomein'):'PHP '+(project.phpVersion||'—')}
   ];
   if(request.action==='plan')return {...result,folder,source:relative||'.',summary:en?profile.en:profile.nl,checks,blocked,
     diffs:await previews(dir,old,local.source,result.changes),count:local.files.length,skipped:local.skipped,total:local.total,token,

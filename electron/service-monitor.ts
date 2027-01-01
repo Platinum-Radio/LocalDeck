@@ -15,6 +15,9 @@ export interface WindowsPortOwner {
   parentPath?:string;
   grandparentPath?:string;
   address?:string;
+  creationTicks?:string;
+  parentCreationTicks?:string;
+  connected?:boolean;
 }
 
 // One hidden, read-only snapshot for all six services. Never collect command lines,
@@ -22,11 +25,16 @@ export interface WindowsPortOwner {
 // separate monitor process on Windows; the listening PID isn't always the spawn PID.
 const discoverListeners = [
   "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)",
-  '$processes=@{};Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,ExecutablePath | ForEach-Object {$processes[[int]$_.ProcessId]=$_}',
-  '$bindings=foreach($line in (& "$env:SystemRoot\\System32\\netstat.exe" -ano -p tcp)){',
+  '$processes=@{};Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,ExecutablePath,CreationDate | ForEach-Object {$processes[[int]$_.ProcessId]=$_}',
+  '$lines=& "$env:SystemRoot\\System32\\netstat.exe" -ano -p tcp',
+  'if($LASTEXITCODE -ne 0){throw "netstat"}',
+  '$connected=@{};foreach($line in $lines){if($line -match "^\\s*TCP\\s+\\S+:(\\d+)\\s+\\S+:[1-9]\\d*\\s+\\S+\\s+[1-9]\\d*\\s*$"){$connected[[int]$Matches[1]]=$true}}',
+  '$bindings=foreach($line in $lines){',
   'if($line -notmatch "^\\s*TCP\\s+(\\S+):(\\d+)\\s+\\S+:0\\s+\\S+\\s+(\\d+)\\s*$"){continue}',
   '$address=$Matches[1];$port=[int]$Matches[2];$owner=[int]$Matches[3];$p=$processes[$owner];$parent=$processes[[int]$p.ParentProcessId];$grand=$processes[[int]$parent.ParentProcessId]',
-  '[pscustomobject]@{port=$port;address=$address;pid=$owner;name=$p.Name;path=$p.ExecutablePath;parentPid=$p.ParentProcessId;parentPath=$parent.ExecutablePath;grandparentPath=$grand.ExecutablePath}',
+  '$ticks=if($p.CreationDate){$p.CreationDate.ToUniversalTime().Ticks.ToString()}else{$null}',
+  '$pticks=if($parent.CreationDate){$parent.CreationDate.ToUniversalTime().Ticks.ToString()}else{$null}',
+  '[pscustomobject]@{port=$port;address=$address;pid=$owner;name=$p.Name;path=$p.ExecutablePath;parentPid=$p.ParentProcessId;parentPath=$parent.ExecutablePath;grandparentPath=$grand.ExecutablePath;creationTicks=$ticks;parentCreationTicks=$pticks;connected=$connected.ContainsKey($port)}',
   '}',
   'ConvertTo-Json -InputObject @($bindings) -Compress'
 ].join('\n');
@@ -111,18 +119,30 @@ const usageQuery=[
   '(SELECT COUNT(*) FROM information_schema.innodb_trx),',
   "(SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME='Threads_connected')"
 ].join(' ');
-export async function stopMysqlGracefully(dir:string,port:number,listenerPid:number,password:string,assertOwner:()=>Promise<void>){
+export async function confirmIdleBeforeStop(checkIdle:()=>Promise<void>,assertOwner:()=>Promise<void>,stopWeb?:()=>Promise<void>){
+  await checkIdle();
+  await new Promise(resolve=>setTimeout(resolve,200));
+  await checkIdle();
+  await assertOwner();
+  if(stopWeb){
+    await stopWeb();
+    await assertOwner();
+    await checkIdle();
+    await assertOwner();
+  }
+}
+export async function stopMysqlGracefully(dir:string,port:number,listenerPid:number,password:string,assertOwner:()=>Promise<void>,stopWeb?:()=>Promise<void>){
   if(!password)throw new Error('MySQL blijft actief: de lokale databasegegevens konden niet veilig worden gelezen.');
   const bin=path.join(dir,'mysql','bin');
   const common=['--no-defaults','--no-login-paths','--protocol=TCP','--host=127.0.0.1','--port='+port,'--user=root','--connect-timeout=4'];
   const options={cwd:bin,env:{...process.env,MYSQL_PWD:password},windowsHide:true,encoding:'utf8' as const};
-  for(let i=0;i<2;i++){
+  // First establish that no database clients or transactions are active. When
+  // quitting the workspace, drain Apache before a final independent check.
+  await confirmIdleBeforeStop(async()=>{
     const {stdout}=await execute(path.join(bin,'mysql.exe'),[...common,'--skip-reconnect','--batch','--skip-column-names','--raw','-e',usageQuery],{...options,timeout:6500})
       .catch(()=>{throw new Error('MySQL blijft actief: de lokale server op poort '+port+' kon niet worden gecontroleerd.')});
     validateMysqlIdle(stdout,dir,port,listenerPid);
-    if(i===0)await new Promise(resolve=>setTimeout(resolve,200));
-  }
-  await assertOwner();
+  },assertOwner,stopWeb);
   await execute(path.join(bin,'mysqladmin.exe'),[...common,'--shutdown-timeout=30','shutdown'],{...options,timeout:36000})
     .catch(()=>{throw new Error('MySQL-afsluiting niet bevestigd. Geen serverproces geforceerd gestopt. Controleer het logboek en probeer opnieuw.')});
 }

@@ -42,6 +42,19 @@ function fixture(installed=false){
   return {base,app,site,sites,runtime,privateDir};
 }
 describe('LocalDeck 2.0 capsules (isolated fixtures)',()=>{
+  it('imports to the configured .local domain but keeps temporary clones on .localhost',async()=>{
+    const {app,site}=fixture();
+    app.updateSettings({localDomainSuffix:'local'});
+    writeFileSync(path.join(site,'.env'),'APP_URL=http://example.localhost/');
+    for(const kind of ['import','test','acceptance'] as const){
+      const slug='copy-'+kind;
+      const result=await install(app,await capture(app,app.snapshot(),'one'),slug,kind);
+      const domain=slug+(kind==='import'?'.local':'.localhost');
+      expect(result.domain).toBe(domain);
+      expect(app.snapshot().projects.find(p=>p.id===result.projectId)?.domain).toBe(domain);
+      expect(readFileSync(path.join(result.folder,'.env'),'utf8')).toContain('APP_URL=http://'+domain+':'+result.port+'\n');
+    }
+  });
   it('keeps cloned private data outside www for the installed Windows app',async()=>{
     const {app,runtime}=fixture(true);
     await capsules(app,{action:'clone',kind:'test',projectId:'one',slug:'copy-example',confirmed:true});

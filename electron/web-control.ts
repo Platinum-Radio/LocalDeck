@@ -3,7 +3,22 @@ import{randomBytes}from'node:crypto';
 import{readFileSync,writeFileSync}from'node:fs';
 import path from'node:path';
 import type{RuntimeManager}from'./runtime.js';
+import {catalogChange,catalogView} from './catalog-store.js';
+import {packRecipe} from './catalog-recipe.js';
 import type{AppState,ServiceId}from'./types.js';
+
+// Only the desktop can resolve the effective project URL. Never turn arbitrary
+// saved text into a navigable link, or rebuild the address from an Apache port.
+function webProject(project:AppState['projects'][number]){
+ const value=project.siteUrl;
+ if(typeof value==='string'&&/^https?:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:local|localhost|test)(?::[1-9]\d{0,4})?\/$/i.test(value)){
+  try{
+   const url=new URL(value);
+   if(url.hostname===project.domain||project.localAliases?.some(alias=>alias.domain===url.hostname))return project;
+  }catch{/* malformed port */}
+ }
+ return {...project,siteUrl:undefined};
+}
 
 export interface WebControlActions{
  toggleService(id:ServiceId):Promise<unknown>;
@@ -12,7 +27,7 @@ export interface WebControlActions{
  refreshService(id:ServiceId):Promise<unknown>;
 }
 
-function body(request:IncomingMessage){return new Promise<any>((resolve,reject)=>{let value='';request.on('data',chunk=>{value+=chunk;if(value.length>64*1024)reject(new Error('Verzoek is te groot.'))});request.on('end',()=>{try{resolve(value?JSON.parse(value):{})}catch{reject(new Error('Ongeldige JSON.'))}})})}
+function body(request:IncomingMessage,limit=64*1024){return new Promise<any>((resolve,reject)=>{let value='';request.setEncoding('utf8');request.on('data',chunk=>{if(value.length>limit)return;value+=chunk;if(value.length>limit)reject(new Error('Verzoek is te groot.'))});request.on('end',()=>{try{resolve(value?JSON.parse(value):{})}catch{reject(new Error('Ongeldige JSON.'))}})})}
 function rawBody(request:IncomingMessage){return new Promise<string>((resolve,reject)=>{let value='';request.on('data',chunk=>{value+=String(chunk);if(value.length>256*1024)reject(new Error('Webhook is groter dan 256 KB.'))});request.on('end',()=>resolve(value));request.on('error',reject)})}
 function json(response:ServerResponse,status:number,value:unknown){response.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});response.end(JSON.stringify(value))}
 const pageHeaders={'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",'x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
@@ -40,10 +55,34 @@ export function startWebControl(runtime:RuntimeManager,staticDirectory:string,ac
   if(!authenticated){response.writeHead(401,{'content-type':'text/html; charset=utf-8'});response.end('<h1>LocalDeck</h1><p>Open webbeheer vanuit de LocalDeck-app.</p>');return}
   const origin=request.headers.origin;if(request.method!=='GET'&&request.method!=='HEAD'&&origin&&origin!==url.origin){json(response,403,{error:'Dit verzoek komt niet uit LocalDeck Webbeheer.'});return}
   runtime.reloadPersistedState();
+  if(request.method==='GET'&&url.pathname==='/catalog'){response.writeHead(200,pageHeaders);response.end(staticText(path.join(staticDirectory,'catalog.html'),'<h1>LocalDeck</h1>'));return}
+  if(request.method==='GET'&&url.pathname==='/api/catalog/export'){
+   const state=runtime.snapshot();
+   if(state.settings.privacyMode||state.settings.simulationMode){json(response,403,{});return}
+   const item=catalogView(state).cards.find(c=>c.id===url.searchParams.get('id'));
+   if(!item){json(response,404,{});return}
+   if(item.kind==='package'){json(response,403,{});return}
+   const data=packRecipe(item);
+   response.writeHead(200,{'content-type':'application/zip','content-disposition':'attachment; filename="localdeck-'+item.kind+'.zip"','cache-control':'no-store'});
+   response.end(data);return
+  }
+  if(url.pathname==='/api/catalog'){
+   const state=runtime.snapshot();
+   if(state.settings.privacyMode||state.settings.simulationMode){json(response,403,{error:'Open de normale weergave van LocalDeck.'});return}
+   if(request.method==='GET'){json(response,200,catalogView(state));return}
+   if(request.method==='POST'){
+    if(origin!=='http://127.0.0.1:'+state.settings.webControlPort||url.origin!==origin||request.headers['content-type']!=='application/json'){
+     json(response,403,{error:'Alleen vanuit lokaal Webbeheer.'});return
+    }
+    try{const task=await body(request,880000);json(response,200,catalogChange(state,task))}
+    catch(e){json(response,400,{error:e instanceof Error&&!('code' in e)?e.message:'Catalogus niet opgeslagen.'})}
+    return;
+   }
+  }
   if(request.method==='GET'&&url.pathname==='/i18n.js'){response.writeHead(200,{'content-type':'application/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});response.end(staticText(i18n,''));return}
   if(request.method==='GET'&&url.pathname==='/'){response.writeHead(200,pageHeaders);response.end(staticText(index,'<h1>LocalDeck Webbeheer</h1>'));return}
   if(request.method==='GET'&&url.pathname==='/mail'){response.writeHead(200,pageHeaders);response.end(staticText(mail,'<h1>LocalDeck Mailbeheer</h1>'));return}
-   if(request.method==='GET'&&url.pathname==='/api/state'){if(!runtime.snapshot().settings.simulationMode)await runtime.refreshServiceStates();runtime.refreshResources();const state=runtime.snapshot();json(response,200,{services:state.services,projects:state.projects,blueprints:state.blueprints,branchEnvironments:state.branchEnvironments,components:state.components,componentPacks:state.componentPacks,databases:state.databases,mailAddresses:state.mailAddresses,productionParity:state.productionParity,preflightReports:state.preflightReports,testLabReports:state.testLabReports,secretVault:state.secretVault,portConflicts:state.portConflicts,portBindings:state.portBindings,startProfiles:state.startProfiles,actionOperations:state.actionOperations.slice(0,30),engineeringReports:state.engineeringReports.slice(0,30),apiWorkspaces:state.apiWorkspaces,webhookEndpoints:state.webhookEndpoints,webhookEvents:state.webhookEvents.slice(0,50),workers:state.workers,devDrive:state.devDrive,crashRecovery:state.crashRecovery,atomicUpdate:state.atomicUpdate,resources:state.resourceUsage,inspectorEvents:state.inspectorEvents.slice(0,30),settings:{language:state.settings.language,resourceSaver:state.settings.resourceSaver,idleStopMinutes:state.settings.idleStopMinutes,offlineFirst:state.settings.offlineFirst,lanSharingEnabled:state.settings.lanSharingEnabled,mcpEnabled:state.settings.mcpEnabled,restoreServicesAfterCrash:state.settings.restoreServicesAfterCrash,atomicUpdates:state.settings.atomicUpdates,privacyMode:state.settings.privacyMode,smtpHost:state.settings.smtpHost,smtpPort:state.settings.smtpPort},runtimeMode:state.settings.runtimeMode,version:state.update.currentVersion});return}
+   if(request.method==='GET'&&url.pathname==='/api/state'){if(!runtime.snapshot().settings.simulationMode)await runtime.refreshServiceStates();runtime.refreshResources();const state=runtime.snapshot();json(response,200,{services:state.services,projects:state.projects.map(webProject),blueprints:state.blueprints,branchEnvironments:state.branchEnvironments,components:state.components,componentPacks:state.componentPacks,databases:state.databases,mailAddresses:state.mailAddresses,productionParity:state.productionParity,preflightReports:state.preflightReports,testLabReports:state.testLabReports,secretVault:state.secretVault,portConflicts:state.portConflicts,portBindings:state.portBindings,startProfiles:state.startProfiles,actionOperations:state.actionOperations.slice(0,30),engineeringReports:state.engineeringReports.slice(0,30),apiWorkspaces:state.apiWorkspaces,webhookEndpoints:state.webhookEndpoints,webhookEvents:state.webhookEvents.slice(0,50),workers:state.workers,devDrive:state.devDrive,crashRecovery:state.crashRecovery,atomicUpdate:state.atomicUpdate,resources:state.resourceUsage,inspectorEvents:state.inspectorEvents.slice(0,30),settings:{language:state.settings.language,resourceSaver:state.settings.resourceSaver,idleStopMinutes:state.settings.idleStopMinutes,offlineFirst:state.settings.offlineFirst,lanSharingEnabled:state.settings.lanSharingEnabled,mcpEnabled:state.settings.mcpEnabled,restoreServicesAfterCrash:state.settings.restoreServicesAfterCrash,atomicUpdates:state.settings.atomicUpdates,privacyMode:state.settings.privacyMode,smtpHost:state.settings.smtpHost,smtpPort:state.settings.smtpPort},runtimeMode:state.settings.runtimeMode,version:state.update.currentVersion});return}
   if(request.method==='GET'&&url.pathname==='/api/mailpit/info'){await relayMailpit(runtime,response,'/api/v1/info');return}
   if(request.method==='GET'&&url.pathname==='/api/mailpit/tags'){await relayMailpit(runtime,response,'/api/v1/tags');return}
   if(request.method==='PUT'&&url.pathname==='/api/mailpit/tags'){const value=await body(request),ids=Array.isArray(value.IDs)?value.IDs.map((id:unknown)=>cleanId(String(id),'bericht-ID')).slice(0,500):[],tags=Array.isArray(value.Tags)?value.Tags.map((tag:unknown)=>cleanTag(String(tag))).slice(0,20):[];if(!ids.length)throw new Error('Selecteer minimaal één bericht.');await relayMailpit(runtime,response,'/api/v1/tags',{method:'PUT',body:JSON.stringify({IDs:ids,Tags:tags})});return}

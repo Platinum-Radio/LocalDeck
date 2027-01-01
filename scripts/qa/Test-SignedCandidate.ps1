@@ -3,6 +3,7 @@ param(
   [Parameter(Mandatory)][string]$Directory,
   [Parameter(Mandatory,ParameterSetName='Signed')][ValidateNotNullOrEmpty()][string]$Publisher,
   [Parameter(Mandatory,ParameterSetName='Trust')][switch]$TrustCandidate,
+  [Parameter(Mandatory,ParameterSetName='Manual')][switch]$Manual240,
   [Parameter(Mandatory,ParameterSetName='Unsigned')][switch]$AllowUnsigned
 )
 # Verify the pair without running it, repacking it or writing to downloads.
@@ -14,7 +15,13 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Alleen stabiele versies.'}
-if ($TrustCandidate) { Assert-TrustCandidateVersion $version; $AllowUnsigned=$true }
+$releaseInfo=Get-Content -LiteralPath (Join-Path $root 'electron/release-info.json') -Raw | ConvertFrom-Json
+if(!$Manual240){Assert-FeedAllowed $releaseInfo}
+if ($Manual240) {
+  Assert-Manual240Source $version $releaseInfo
+  $AllowUnsigned=$true
+}
+elseif ($TrustCandidate) { Assert-TrustCandidateVersion $version; $AllowUnsigned=$true }
 else { Assert-ReleaseMode 'stable' ([bool]$AllowUnsigned) $version }
 $folder="LocalDeck-$version-Windows-x64"
 $dir=(Resolve-Path -LiteralPath $Directory).Path

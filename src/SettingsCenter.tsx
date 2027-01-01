@@ -15,6 +15,7 @@ import {
 import type {LucideIcon} from 'lucide-react';
 import type {StateAction} from './ControlCenter';
 import {InterfaceModeCard} from './EaseCenter';
+import {effectiveLanguage,interfaceLanguages,languageName,saveUiLanguage,type UiLanguage} from './i18n';
 
 type SettingsTab = 'general' | 'network' | 'backups' | 'privacy';
 
@@ -144,12 +145,14 @@ export function SettingsCenter({state, action}: SettingsProps) {
               </article>
 
               <article className="settingsCard">
-                <SettingsCardHeader icon={Languages} title="Taal / Language" description="Direct toepassen in alle LocalDeck-onderdelen" />
+                <SettingsCardHeader icon={Languages} title="Taal / Language" description="Kies de taal van de Windows-app." />
                 <label className="settingsField">
-                  <span><b>Interfacetaal</b><small>Ook voor Webbeheer, Mailbeheer en nieuwe startpagina's.</small></span>
-                  <select aria-label="Interfacetaal" value={state.settings.language} onChange={event => void action(() => window.localdeck.updateSettings({language: event.target.value as AppSettings['language']}))}>
-                    <option value="nl">Nederlands</option>
-                    <option value="en">English</option>
+                  <span><b>Interfacetaal</b><small>Webbeheer, mailbeheer en startpagina’s gebruiken Nederlands of Engels.</small></span>
+                  <select aria-label="Interfacetaal" value={effectiveLanguage(state.settings.language)} onChange={event => {
+                    const selected = event.currentTarget.value as UiLanguage;
+                    void action(()=>saveUiLanguage(selected));
+                  }}>
+                    {interfaceLanguages.map(language=><option translate="no" lang={language} key={language} value={language}>{languageName(language)}</option>)}
                   </select>
                 </label>
               </article>
@@ -178,7 +181,7 @@ export function SettingsCenter({state, action}: SettingsProps) {
                 <CompactToggle label="Minimaliseren naar systeemvak" description={state.settings.minimizeToTray ? 'Het rode kruis verbergt LocalDeck bij de Windows-pictogrammen.' : 'Het rode kruis sluit LocalDeck volledig af.'} checked={state.settings.minimizeToTray} onChange={checked => void action(() => window.localdeck.updateSettings({minimizeToTray: checked}))} />
                 <CompactToggle label="Services automatisch herstellen" description="Maximaal drie herstelpogingen in app-modus." checked={state.settings.autoRestart} onChange={checked => void action(() => window.localdeck.updateSettings({autoRestart: checked}))} />
                 <CompactToggle label="Services herstellen na crash" description="Herstart alleen eerder gewenste app-services." checked={state.settings.restoreServicesAfterCrash} onChange={checked => void action(() => window.localdeck.updateSettings({restoreServicesAfterCrash: checked}))} />
-                <CompactToggle label="Eco-modus" description="Stopt ongebruikte app-services automatisch." checked={state.settings.resourceSaver} onChange={checked => void action(() => window.localdeck.updateSettings({resourceSaver: checked}))} />
+                <CompactToggle label="Eco-modus" description="Laat ongebruikt phpMyAdmin en vrije PHP-pools slapen. Webserver, databases, mail en Redis blijven actief." checked={state.settings.resourceSaver} onChange={checked => void action(() => window.localdeck.updateSettings({resourceSaver: checked}))} />
                 <label className="settingsField compactField">
                   <span><b>Stop na inactiviteit</b><small>Alleen van toepassing in app-modus.</small></span>
                   <select disabled={!state.settings.resourceSaver} value={state.settings.idleStopMinutes} onChange={event => void action(() => window.localdeck.updateSettings({idleStopMinutes: Number(event.target.value)}))}>
@@ -196,6 +199,7 @@ export function SettingsCenter({state, action}: SettingsProps) {
                 <label className="settingsField stacked">
                   <span><b>Standaard domein</b><small>Bestaande projecten worden niet hernoemd.</small></span>
                   <select value={state.settings.localDomainSuffix} onChange={event => void action(() => window.localdeck.updateSettings({localDomainSuffix: event.target.value as AppSettings['localDomainSuffix']}))}>
+                    <option value="local">.local — Windows hosts-bestand</option>
                     <option value="localhost">.localhost — zonder UAC</option>
                     <option value="test">.test — hosts of lokale DNS</option>
                   </select>

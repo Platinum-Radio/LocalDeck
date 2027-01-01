@@ -1,6 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {existsSync,unlinkSync,writeFileSync} from 'node:fs';
 import {readBounded} from './capsule-format.js';
+import {validProjectDomain} from './project-domain.js';
 import {lstat,open,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {RuntimeManager} from './runtime';
@@ -118,7 +119,7 @@ const wpPaths={
 } as const;
 
 export function localAdminUrl(project:Project,state:AppState,page:string){
-  if(!Object.hasOwn(wpPaths,page)||!/^(?:[a-z0-9-]+\.)+(?:test|localhost)$/i.test(project.domain))throw new Error('Invalid local WordPress page.');
+  if(!Object.hasOwn(wpPaths,page)||!validProjectDomain(project.domain))throw new Error('Invalid local WordPress page.');
   const secure=project.secure&&project.certificate?.status==='active';
   const port=project.profile?.isolated?(secure?project.profile?.httpsPort:project.profile?.httpPort):secure?443:state.services.find(s=>s.id==='apache')?.port;
   if(!port||!Number.isInteger(port)||port<1||port>65535)throw new Error('Invalid project port.');
@@ -180,10 +181,10 @@ export async function projectLab(runtime:RuntimeManager,request:Record<string,un
         if(!extension)throw new Error('Extension no longer available.');
         url.searchParams.set(page==='themes'?'theme':'s',page==='themes'?extension.slug:extension.name);
       }
-      if(project.domain.endsWith('.test')){
+      if(!url.hostname.endsWith('.localhost')){
         const {lookup}=await import('node:dns/promises');
-        const resolved=await lookup(project.domain,{all:true});
-        if(!resolved.length||resolved.some(addr=>!['127.0.0.1','::1'].includes(addr.address)))throw new Error('This .test domain does not resolve exclusively to loopback.');
+        const resolved=await lookup(url.hostname,{all:true});
+        if(!resolved.length||resolved.some(addr=>!['127.0.0.1','::1'].includes(addr.address)))throw new Error('This local domain does not resolve exclusively to loopback.');
       }
       const {shell}=await import('electron');
       await shell.openExternal(url.href);

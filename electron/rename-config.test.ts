@@ -1,0 +1,91 @@
+import {afterEach,beforeEach,it,expect} from 'vitest';
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,linkSync,rmSync,realpathSync,lstatSync} from 'node:fs';
+import {gzipSync,gunzipSync} from 'node:zlib';
+import path from 'node:path';
+import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {parse,stringify} from 'yaml';
+import type {Project} from './types.js';
+import {applyRenameConfig,inspectRenameConfig,renameProfileEnv} from './rename-config.js';
+
+let root:string,from:Project,to:Project,backup:string,data:string;
+const file=(name:string)=>path.join(from.path,name);
+const save=(name:string,body:string|Buffer)=>writeFileSync(file(name),body);
+const read=(name:string)=>readFileSync(file(name),'utf8');
+const sha=(body:string)=>createHash('sha256').update(body).digest('hex');
+beforeEach(()=>{
+ root=mkdtempSync(path.join(realpathSync.native(tmpdir()),'localdeck-renameconf-'));
+ backup=path.join(root,'backup');
+ data=path.join(root,'data','demo');
+ from={path:path.join(root,'websites','demo'),siteDataDirectory:'demo',name:'First',domain:'demo.localhost',profile:{databaseName:'demo',env:{DB_DATABASE:'demo',DATABASE_URL:'mysql://dbuser@127.0.0.1:3308/demo?tls=true',DB_PASSWORD:'demo'}},localAliases:[{domain:'first.local'},{domain:'demo.local'}]} as Project;
+ to={...from,path:path.join(root,'websites','next'),siteDataDirectory:'next',name:'Second',domain:'next.localhost',profile:{...from.profile,databaseName:'next'},localAliases:[{domain:'second.local'}]} as Project;
+ mkdirSync(from.path,{recursive:true});mkdirSync(data,{recursive:true});
+});
+afterEach(()=>{
+ if(path.dirname(root)!==realpathSync.native(tmpdir())||!/^localdeck-renameconf-[a-zA-Z0-9]{6}$/.test(path.basename(root))||realpathSync.native(root)!==root||lstatSync(root).isSymbolicLink())throw Error('Unexpected test path.');
+ rmSync(root,{recursive:true,force:true});
+});
+
+it('updates only local config, including alias list, private paths, compressed assets and capsule lock, then restores every original byte',async()=>{
+ const env=from.profile!.env,metadata={name:'First',domain:'demo.localhost',database:{name:'demo'},env,profile:from.profile,secrets:['demo']};
+ const yaml=stringify(metadata);
+ save('.localdeck.yml',yaml);
+ save('.localdeck.lock.json',JSON.stringify({blueprintHash:sha(yaml)}));
+ save('.localdeck.json',JSON.stringify(metadata));
+ save('.env.localdeck','\uFEFFDB_DATABASE="demo" # old\r\nDB_PASSWORD=demo\r\nDATABASE_URL=mysql://demo@localhost:3308/demo\r\nAPP_URL=https://first.local/\r\n');
+ save('.htaccess','RewriteCond %{HTTP_HOST} ^demo\\.local$ [NC]\nRewriteRule ^ https://first.local/ [R]');
+ save('core.php',"<?php\nconst PRIVATE_DIR = '"+data.replace(/\\/g,'/')+"/';\n$dsn='mysql:host=127.0.0.1;port=3308;dbname=demo;charset=utf8mb4';\nheader('Location: https://first.local/');\n$host='demo.local';\n$site='demo.localhost';");
+ save('account.js',"const account="+JSON.stringify(path.join(data,'test'))+";");
+ save('player.js.gz',gzipSync("new WebSocket('wss://first.local:19443/stream')"));
+ save('index.php',"<?php echo 'demo First first.local.nl https://demo.example';");
+ writeFileSync(path.join(data,'database.json'),'{"user":"demo","password":"demo"}');
+ const preview=await inspectRenameConfig(from,to);
+ expect(preview.files).not.toContain('website/index.php');
+ expect(preview.files).not.toContain('data/database.json');
+ const previous=preview.files.map(x=>readFileSync(path.join(root,'websites/demo',x.slice(8))));
+ const applied=await applyRenameConfig(from,to,backup,preview.digest);
+ expect(read('.env.localdeck')).toBe('\uFEFFDB_DATABASE="next" # old\r\nDB_PASSWORD=demo\r\nDATABASE_URL=mysql://demo@localhost:3308/next\r\nAPP_URL=https://second.local/\r\n');
+ const manifest=parse(read('.localdeck.yml'));
+ expect(manifest).toMatchObject({name:'Second',domain:'next.localhost',database:{name:'next'},env:{DB_DATABASE:'next'},profile:{databaseName:'next',env:{DB_DATABASE:'next'}},secrets:['demo']});
+ expect(JSON.parse(read('.localdeck.json'))).toEqual(manifest);
+ expect(JSON.parse(read('.localdeck.lock.json')).blueprintHash).toBe(sha(read('.localdeck.yml')));
+ expect(renameProfileEnv(from,to)).toEqual({DB_DATABASE:'next',DATABASE_URL:'mysql://dbuser@127.0.0.1:3308/next?tls=true',DB_PASSWORD:'demo'});
+ expect(read('core.php')).toContain('dbname=next;');
+ expect(read('core.php')).toContain('https://second.local/');
+ expect(read('core.php')).toContain('next.localhost');
+ expect(read('core.php')).toContain('data/next/');
+ expect(read('core.php')).not.toContain('demo');
+ expect(read('account.js')).toContain(JSON.stringify(path.join(root,'data','next','test')));
+ expect(gunzipSync(readFileSync(file('player.js.gz'))).toString()).toContain('wss://second.local:19443/stream');
+ expect(read('.htaccess')).toContain('^second\\.local$');
+ await applied.rollback();
+ await applied.rollback();
+ expect(preview.files.map(x=>readFileSync(path.join(root,'websites/demo',x.slice(8))))).toEqual(previous);
+});
+it('leaves external databases, unrelated branding and secrets alone',async()=>{
+ save('.env','DB_HOST=db.example\nDB_DATABASE=demo\nDATABASE_URL=mysql://user@db.example/demo\nPASSWORD=first.local\n');
+ save('site.php',"<?php\n$dsn='mysql:host=db.example;dbname=demo';\n$label='First';");
+ save('wp-config.php',"<?php\ndefine('DB_NAME','demo');\ndefine('DB_HOST','database.example');");
+ save('secrets.php',"<?php\n$password='first.local';\n$site='https://example.test/first.local/';\n$admin='https://first.local:pwd@example.test';");
+ expect((await inspectRenameConfig(from,to)).files).toEqual([]);
+});
+it('blocks replacement on config drift or tampered backup; never overwrites later edits',async()=>{
+ save('.env','DB_DATABASE=demo');
+ const initial=await inspectRenameConfig(from,to);
+ save('.env','DB_DATABASE=demo\n');
+ await expect(applyRenameConfig(from,to,backup,initial.digest)).rejects.toThrow();
+ const op=await applyRenameConfig(from,to,backup);
+ save('.env','DB_DATABASE=third');
+ await expect(op.rollback()).rejects.toThrow();
+ expect(read('.env')).toBe('DB_DATABASE=third');
+ save('.env','DB_DATABASE=next\n');
+ writeFileSync(path.join(backup,'rename-config','0.bak'),'tampered');
+ await expect(op.rollback()).rejects.toThrow();
+ expect(read('.env')).toBe('DB_DATABASE=next\n');
+});
+it('rejects hard-linked files and embedded backup paths',async()=>{
+ save('.env','DB_DATABASE=demo');
+ await expect(applyRenameConfig(from,to,path.join(from.path,'backup'))).rejects.toThrow();
+ linkSync(file('.env'),path.join(root,'linked.env'));
+ await expect(inspectRenameConfig(from,to)).rejects.toThrow();
+});

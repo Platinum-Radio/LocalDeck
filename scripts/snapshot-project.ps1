@@ -6,7 +6,8 @@ param(
   [Parameter(Mandatory)][string]$ProjectName,
   [Parameter(Mandatory)][ValidatePattern('^[a-zA-Z0-9-]{1,80}$')][string]$SnapshotId,
   [string]$DatabaseName = '',
-  [string]$Description = ''
+  [string]$Description = '',
+  [switch]$SkipMail
 )
 $ErrorActionPreference='Stop'
 $RuntimeDir=[IO.Path]::GetFullPath($RuntimeDir);$ProjectDir=[IO.Path]::GetFullPath($ProjectDir)
@@ -70,7 +71,7 @@ try{
     $includesConfiguration=$true
   }
   $mailDatabase=Join-Path $RuntimeDir 'mailpit.db'
-  if(Test-Path -LiteralPath $mailDatabase -PathType Leaf){Copy-Item -LiteralPath $mailDatabase -Destination (Join-Path $stage 'mailpit.db') -Force;$includesMail=$true}
+  if(!$SkipMail -and (Test-Path -LiteralPath $mailDatabase -PathType Leaf)){Copy-Item -LiteralPath $mailDatabase -Destination (Join-Path $stage 'mailpit.db') -Force;$includesMail=$true}
   $manifest=[ordered]@{schemaVersion=2;id=$SnapshotId;projectId=$ProjectId;projectName=$ProjectName;projectDir=$ProjectDir;databaseName=$DatabaseName;description=$Description;createdAt=(Get-Date).ToString('o');includesDatabase=$includesDatabase;includesConfiguration=$includesConfiguration;includesMail=$includesMail}
   $manifest|ConvertTo-Json -Depth 4|Set-Content (Join-Path $stage 'snapshot.json') -Encoding UTF8
   Add-Type -AssemblyName System.IO.Compression.FileSystem

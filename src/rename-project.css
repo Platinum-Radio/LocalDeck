@@ -1,0 +1,50 @@
+.ws-rename:not([open]){display:none}
+dialog.ld13.ws-rename[open]{
+  position:fixed;inset:0;margin:auto;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:0;
+  width:min(790px,94vw);max-height:calc(100dvh - 48px);padding:0;
+  color:var(--ink);background:var(--dk);border:1px solid var(--stroke);border-radius:18px;
+  overflow:hidden;box-shadow:0 24px 80px #02061760;overflow-wrap:anywhere;-webkit-app-region:no-drag
+}
+.ws-rename::backdrop{background:#050916aa;backdrop-filter:blur(4px)}
+.ws-rename :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ws-rename .rn-top,.ws-rename .rn-actions,.ws-rename .rn-message b{display:flex;align-items:center;gap:10px}
+.ws-rename .rn-top{padding:20px 22px 16px;border-bottom:1px solid var(--stroke)}
+.ws-rename .rn-top h2{font-size:19px;outline:none}
+.ws-rename .rn-top p{margin-top:3px}
+.ws-rename .rn-icon,.ws-rename .rn-dismiss{
+  display:grid;place-items:center;flex:none;width:38px;height:38px;
+  border-radius:11px;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)
+}
+.ws-rename .rn-icon svg{width:20px;height:20px}
+.ws-rename .rn-dismiss{margin-left:auto;background:transparent;color:var(--soft);border:none;cursor:pointer}
+.ws-rename .rn-dismiss:hover{background:var(--dk2);color:var(--ink)}
+.ws-rename .rn-content{min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 22px}
+.ws-rename .rn-content label{font-size:13px;font-weight:600}
+.ws-rename .rn-content input{
+  display:block;margin:8px 0;width:100%;padding:11px 12px;color:var(--ink);
+  background:var(--entry);border:1px solid var(--stroke);border-radius:10px;font-size:15px
+}
+.ws-rename .rn-table{border:1px solid var(--stroke);background:var(--entry);border-radius:12px;overflow:hidden}
+.ws-rename table{table-layout:fixed;width:100%;border-collapse:collapse;text-align:left;font-size:13px;line-height:1.45}
+.ws-rename :is(th,td){padding:9px 12px;border:0;text-align:left;overflow-wrap:anywhere;white-space:normal;vertical-align:top}
+.ws-rename th{font-weight:600;color:var(--ink)}
+.ws-rename thead th{background:var(--dk2);color:var(--soft);font-size:12px}
+.ws-rename thead th:first-child{width:24%}
+.ws-rename tbody :is(th,td){border-top:1px solid var(--stroke)}
+.ws-rename td{color:var(--soft);user-select:text}
+.ws-rename td:last-child{color:var(--jade);font-weight:550}
+.ws-rename .rn-files summary{cursor:pointer;color:var(--accent)}
+.ws-rename .rn-files div{margin-top:5px;font-weight:400;color:var(--soft)}
+.ws-rename .rn-message{padding:12px;background:var(--dk2);border-radius:10px;font-size:13px;line-height:1.45}
+.ws-rename .rn-content>*+.rn-message{margin-top:12px}
+.ws-rename .rn-message ul{margin:5px 0 0;padding-left:22px}
+.ws-rename .rn-message li+li{margin-top:5px}
+.ws-rename .rn-message b{color:var(--accent)}
+.ws-rename .rn-block{background:color-mix(in srgb,var(--ws-danger) 9%,transparent)}
+.ws-rename .rn-block b{color:var(--ws-danger)}
+.ws-rename .rn-actions{flex-wrap:wrap;justify-content:flex-end;padding:15px 22px;border-top:1px solid var(--stroke)}
+.ws-rename .rn-actions button:first-child{margin-right:auto}
+@media(max-width:620px){
+  .ws-rename :is(th,td){padding:8px 6px}
+  .ws-rename :is(.rn-top,.rn-content,.rn-actions){padding:12px}
+}

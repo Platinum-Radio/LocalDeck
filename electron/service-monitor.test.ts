@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {readFileSync, writeFileSync, mkdirSync, mkdtempSync} from 'node:fs';
 import path from 'node:path';
 import {RuntimeManager} from './runtime.js';
-import {matchesServiceOwner, protocolMatches, validateMysqlIdle} from './service-monitor.js';
+import {confirmIdleBeforeStop,matchesServiceOwner, protocolMatches, validateMysqlIdle} from './service-monitor.js';
 
 function scratch() {
  const base=path.join(process.cwd(),'.validation');
@@ -13,6 +13,17 @@ function scratch() {
  return mkdtempSync(path.join(base,'service-check-'));
 }
 describe('LocalDeck service identity',()=>{
+ it('checks SQL clients before draining web requests and again after Apache exits',async()=>{
+  const steps:string[]=[];
+  const check=async()=>{steps.push('sql')},owner=async()=>{steps.push('pid')},stopWeb=async()=>{steps.push('web')};
+  await confirmIdleBeforeStop(check,owner,stopWeb);
+  expect(steps).toEqual(['sql','sql','pid','web','pid','sql','pid']);
+  steps.length=0;
+  await expect(confirmIdleBeforeStop(async()=>{throw Error('busy')},owner,stopWeb)).rejects.toThrow('busy');
+  expect(steps).toEqual([]);
+  await expect(confirmIdleBeforeStop(async()=>{if(steps.includes('web'))throw Error('new client');await check()},owner,stopWeb)).rejects.toThrow('new client');
+  expect(steps).toEqual(['sql','sql','pid','web','pid']);
+ });
  it('distinguishes the monitor child and the correct local WinSW tree from another installation',()=>{
   const exe='C:\\LocalDeck\\mysql\\bin\\mysqld.exe', wrapper='C:\\LocalDeck\\services\\LocalDeck-mysql.exe';
   const owner={pid:81,parentPid:80,path:exe.toUpperCase(),parentPath:exe,grandparentPath:wrapper};

@@ -1,0 +1,97 @@
+:root{--tone240:#7964f5;--brand240:color-mix(in srgb,var(--tone240) 78%,#141633);--hi240:color-mix(in srgb,var(--tone240) 57%,white);--ink240:#f3f5ff;--side240:#101521;--s240:var(--line)}
+:root[data-deck-theme=light]{--hi240:color-mix(in srgb,var(--tone240) 63%,#111731);--ink240:#18233b;--side240:#fff}
+:root[data-deck-theme=graphite]{--bg:#18191b;--side240:#202124;--panel:#242629;--panel2:#2b2e31;--line:#393c40;--muted:#b7bbbf}
+:root[data-deck-theme=ocean]{--bg:#07182c;--side240:#0b213a;--panel:#0f2945;--panel2:#133151;--line:#284764;--muted:#afc7df}
+:root body{min-width:0;background:var(--bg);color:var(--ink240);font-family:'Segoe UI Variable Text','Segoe UI',sans-serif}
+.app.workspace240{--rail:210px;display:grid;grid-template-columns:var(--rail) minmax(0,1fr);height:100dvh;min-height:0;background:var(--bg);color:var(--ink240);overflow:hidden}
+.app.workspace240>aside{width:var(--rail);height:100dvh;padding:14px 12px 10px;display:flex;flex-direction:column;gap:6px;overflow:hidden;background:var(--side240);box-shadow:none;border-right:1px solid var(--s240)}
+.workspace240>aside .brand{display:flex;padding:2px 6px 6px;min-height:42px}
+.workspace240>aside .brand b{font-size:18px;color:var(--ink240)}
+.workspace240>aside .brand small{font-size:10px;letter-spacing:.04em}
+.workspace240 .brandmark{width:34px;height:34px}
+.workspace240>aside nav{flex:1;min-height:0;gap:10px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding:0 2px 8px 0}
+.workspace240>aside .navigationGroup{display:block;color:var(--muted);font-size:10px;font-weight:650;line-height:1.6;text-transform:uppercase;letter-spacing:.105em;padding:3px 10px;margin:0}
+.workspace240>aside nav .navigationEntry button,.railActions240 button{border:none;background:none;display:flex;align-items:center;color:color-mix(in srgb,var(--ink240) 76%,var(--muted));font-weight:500;min-height:32px;font-size:13px;border-radius:8px;gap:10px;padding:7px 10px;text-align:left;width:100%;margin:1px 0;transition:background .16s}
+.workspace240>aside nav .navigationEntry button:hover,.railActions240 button:hover{background:var(--panel2);color:var(--ink240)}
+.workspace240>aside nav .navigationEntry button.active{background:color-mix(in srgb,var(--tone240) 18%,transparent);color:var(--hi240);font-weight:650;box-shadow:inset 3px 0 var(--tone240)}
+.workspace240>aside nav .navigationEntry button svg,.railActions240 svg{width:16px;height:16px;flex-shrink:0}
+.workspace240>aside nav .navigationEntry button i{margin-left:auto;background:var(--panel2);color:var(--muted);font-size:11px}
+.railActions240{display:flex;gap:4px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:6px}
+.railActions240 button{font-size:12px;width:auto;gap:6px;min-height:28px}
+.language240{display:flex;align-items:center;margin-inline-start:auto;border:1px solid var(--line);border-radius:9px;padding:2px;gap:2px;background:var(--bg)}
+.railActions240 .language240 button{margin:0;padding:4px 8px;min-width:32px;min-height:26px;justify-content:center;font-size:11px;letter-spacing:.04em;font-weight:650;border-radius:6px;font-variant-numeric:tabular-nums}
+.language240 button[aria-pressed=true]{color:var(--ink240);background:color-mix(in srgb,var(--tone240) 24%,var(--panel));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone240) 46%,transparent)}
+.language240 button:focus-visible{outline:2px solid var(--hi240);outline-offset:1px}
+.rail240 .language240{margin-inline:0;flex-direction:column}
+.workspace240>aside :is(.sidebarMode,.runtime,.sidebarWebsite,.quit230){margin:0;flex-shrink:0}
+.workspace240>aside .runtime,.workspace240>aside .sidebarWebsite{padding:9px 10px}
+.workspace240>aside .runtime small{display:none}
+.workspace240>aside .runtime strong{font-size:11px;letter-spacing:.05em}
+.app.workspace240>main{width:100%;max-width:none;min-width:0;min-height:0;height:100dvh;overflow:auto;padding:20px clamp(16px,2.25vw,42px) 25px;background:radial-gradient(ellipse at 86% -32%,color-mix(in srgb,var(--tone240) 13%,transparent),transparent 58%),var(--bg);scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.app.workspace240>main>header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px;padding:0;margin-bottom:16px;background:none;border:none}
+.workspace240>main>header h1{font-size:clamp(20px,1.9vw,28px);font-weight:650;letter-spacing:-.04em;color:var(--ink240)}
+.workspace240>main>header p{font-size:12px;margin:4px 0 0}
+.workspace240 .headerActions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.workspace240 .headerActions button{min-height:34px;padding:8px 11px;font-size:12px;border-radius:9px}
+.workspace240 .headerActions .health{font-size:11px;padding:5px 8px;white-space:normal;max-width:245px}
+.app.workspace240.rail240{--rail:64px}
+.rail240>aside .brand>div:not(.brandmark),.rail240 .group240 .navigationGroup,.rail240 .navigationEntry button :is(span,i),.rail240 .railActions240 span,.app.rail240>aside :is(.runtime,.sidebarWebsite span,.sidebarWebsite svg:last-child,.sidebarMode span){display:none}
+.app.rail240>aside .sidebarMode,.rail240 .railActions240{display:flex;flex-direction:column;justify-content:center;gap:2px}
+.app.rail240>aside :is(.quit230,.sidebarWebsite,.sidebarMode button){display:flex;justify-content:center;font-size:0;gap:0;padding:8px;width:100%}
+.app.rail240>aside .brand{padding:0;justify-content:center}
+.rail240>aside nav .navigationEntry button{justify-content:center;padding:8px}
+.rail240 .group240+.group240{border-top:1px solid var(--line);padding-top:6px}
+.workspace240 .ld13{--accent:var(--hi240)}
+:is([data-deck-theme=ocean],[data-deck-theme=graphite]) .workspace240 :is(.ld13,.ac,.sm230,.panel,.modal,.settingsPanel,.settingsCard){--dk:var(--panel);--dk2:var(--panel2);--entry:var(--bg);--stroke:var(--line);--card:var(--panel);--soft:var(--muted);--ld23-panel:var(--panel);--ld23-line:var(--line)}
+.workspace240 :is(.panel,.settingsCard,.modal,.settingsPanel){border-color:var(--line);border-radius:14px;box-shadow:0 6px 26px #05081c09}
+.workspace240 :is(button,input,select,a):focus-visible{outline:2px solid var(--hi240);outline-offset:2px}
+.app.workspace240 button.primary:not(:disabled),.app.workspace240 .ld13 button.primary:not(:disabled){background:var(--brand240);color:white;border-color:color-mix(in srgb,var(--brand240) 75%,white);box-shadow:0 3px 12px color-mix(in srgb,var(--tone240) 14%,transparent)}
+.app.workspace240 button.primary:hover:not(:disabled){filter:brightness(1.13)}
+.workspace240 button{transition:background .16s,box-shadow .16s,filter .16s}
+.workspace240 button:active:not(:disabled){transform:translateY(1px)}
+.app .look240{background:var(--panel);color:var(--ink240);border:1px solid var(--line);padding:24px;width:min(410px,95vw);max-height:90vh;border-radius:20px;box-shadow:0 24px 80px #04082450}
+.look240::backdrop{background:#03061880;backdrop-filter:blur(4px)}
+.look240>div,.look240 h2,.look240 label{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.look240 h2{margin:0;font-size:20px}
+.look240 svg{width:17px}
+.look240 label{margin:22px 0;font-size:14px}
+.look240 label input,.look240 label select{width:auto;accent-color:var(--tone240)}
+.look240 label input[type=color]{height:32px;padding:2px;width:50px}
+.look240 .swatches240 button{height:30px;width:30px;border-radius:50%;border:0}
+.look240 .swatches240 [aria-pressed=true]{outline:2px solid var(--ink240);outline-offset:3px}
+.app .smartProjectPopup .creationKinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.app .smartProjectPopup .creationKinds button{min-width:0;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:10px}
+.app .smartProjectPopup .creationKinds button.active{border-color:var(--hi240);background:color-mix(in srgb,var(--tone240) 14%,var(--panel))}
+.smartProjectPopup .startApp240{display:grid;gap:14px}
+.app.workspace240 .resolve240{display:inline-flex;gap:4px;align-items:center;width:auto;height:auto;font-size:12px;white-space:nowrap;padding:6px}
+
+.app.workspace240>main:has(.h24)>header .health{display:none}
+.app.workspace240.dense240>main{padding:10px 14px}
+.app.workspace240.dense240>main>header{margin-bottom:8px}
+.workspace240.dense240>main>header p,.workspace240.dense240>aside .runtime,.workspace240.dense240 .sidebarWebsite small{display:none}
+.workspace240.dense240 .ld13{gap:10px}
+.workspace240.dense240 .ld13 .d13-image{max-height:92px}
+.workspace240.dense240>aside nav .navigationEntry button{min-height:28px;padding-block:5px}
+@media(max-width:1210px),(max-height:740px){
+ .app.workspace240:not(.rail240){--rail:184px}
+ .app.workspace240>main{padding:13px 15px 20px}
+ .app.workspace240>main>header{margin-bottom:11px}
+ .workspace240>main>header h1{font-size:20px}
+ .workspace240>main>header p,.workspace240 .headerActions :is(.privacyButton,.workspaceButton) span,.workspace240>aside .runtime,.workspace240 .sidebarWebsite small{display:none}
+ .workspace240 .headerActions button{padding:7px 9px}
+ .workspace240>aside nav .navigationEntry button{min-height:28px;padding:5px 8px;gap:8px;font-size:12px}
+ .workspace240>aside nav{gap:4px}
+ .app.workspace240>aside{padding:8px 10px;gap:4px}
+ .workspace240>aside .sidebarWebsite{padding:6px 9px}
+ .workspace240 .ld13{gap:11px}
+ .workspace240 .ld13 .d13-image{max-height:110px}
+ .workspace240 .smartProjectPopup{max-height:94dvh;padding:16px}
+}
+@media(max-width:1040px){
+ .workspace240 .headerActions .health{display:none}
+ .workspace240 .headerActions button{font-size:12px}
+ .app .smartProjectPopup .creationKinds{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(prefers-reduced-motion:reduce){
+ .workspace240 *{transition:none!important;animation-duration:0.01ms!important}
+}

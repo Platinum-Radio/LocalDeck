@@ -1,0 +1,91 @@
+<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toepassingen · LocalDeck Webbeheer</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1280px;padding:32px 4%;color:#edf1fb;background:#0d1018;font:15px/1.5 system-ui;color-scheme:dark}
+header,.row,footer,nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header,footer{justify-content:space-between}a,small{color:#b4adff}h1,h2,p{margin:0}p,label{color:#adb8d1}h1{font-size:30px}
+button,input,textarea,select{font:inherit;background:#171d29;border:1px solid #333c50;border-radius:10px;padding:9px 14px;color:inherit;max-width:100%}
+button{cursor:pointer}button:enabled:hover{border-color:#b4adff}.primary{background:#6552e8;color:white}.warn{color:#ffb1a2}
+button:disabled{opacity:.5}nav{margin:28px 0 16px}nav input{flex:1}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,305px),1fr));gap:16px}
+article,dialog{background:#151a26;border:1px solid #293247;border-radius:16px;padding:20px;color:inherit}
+article{display:flex;gap:14px;flex-direction:column}footer{margin-top:auto}article p{overflow-wrap:anywhere}
+h2{font-size:19px;overflow-wrap:anywhere}.row strong,.row img{width:44px;height:44px;background:#393063;color:#e4ddff;border-radius:12px;object-fit:contain;display:grid;place-items:center}
+dialog{width:min(600px,96%)}dialog::backdrop{background:#070812ba;backdrop-filter:blur(4px)}
+label{display:grid;gap:4px;margin:12px 0;flex:1;min-width:180px}input,textarea,select{width:100%;color:white}input[type=checkbox]{width:auto}form footer{margin-top:24px}
+#note{padding:10px 0;min-height:40px}#msg{color:#ffb1a2}.busy{pointer-events:none;opacity:.65}
+</style>
+<a href="/">← LocalDeck Webbeheer</a><header><div><h1>Toepassingen</h1><p>Persoonlijke instellingen · alleen op deze computer.</p></div><button id="add" class="primary">＋ Toepassing toevoegen</button></header>
+<nav><input id="q" placeholder="Zoek op naam of categorie" type="search" aria-label="Zoeken"><select id="filter" style="width:auto" aria-label="Status"><option value="">Zichtbaar</option><option value="hidden">Verwijderd</option></select><button id="reload">Vernieuwen</button></nav>
+<p>Je past alleen de catalogus op deze computer aan. Bestaande installaties en databases blijven behouden.</p>
+<div id="note" role="status"></div><main id="list"></main>
+<dialog id="edit"><form id="form"><header><h2 id="heading"></h2><button type="button" id="close" aria-label="Sluiten">×</button></header>
+<label>Installatiepakket<select id="kind" required></select></label>
+<p>Gebruik een gecontroleerd pakket als basis. De pakketversie en installatiecode kunnen hier niet worden overschreven.</p>
+<div class="row"><label>Naam<input id="name" required maxlength="55"></label><label>Categorie<input id="category" list="categories" required maxlength="40"></label></div>
+<datalist id="categories"></datalist>
+<label>Voorgestelde mapnaam<input id="slug" required maxlength="40" pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
+<label>Beschrijving<textarea id="description" rows="3" required maxlength="400"></textarea></label>
+<div class="row"><label>Logo<input type="file" id="logo" accept="image/png,image/jpeg,image/webp"><span><input id="clearLogo" type="checkbox"> Logo wissen</span></label>
+<label>Schermafbeelding<input type="file" id="screenshot" accept="image/png,image/jpeg,image/webp"><span><input type="checkbox" id="clearShot"> Afbeelding wissen</span></label></div>
+<p>Alleen eigen of toegestane beelden. Gebruik PNG, JPEG of WebP tot 300 kB. Gebruik geen privégegevens in afbeeldingen.</p>
+<div role="alert" id="msg"></div>
+<footer><button type="button" id="reset">Standaard herstellen</button><button type="submit" class="primary">Wijzigingen opslaan</button></footer>
+</form></dialog>
+<script>
+const $=s=>document.getElementById(s),field=(tag,t)=>{const e=document.createElement(tag);e.textContent=t;return e};
+let data,current;
+const message=e=>{$($('edit').open?'msg':'note').textContent=e.message};
+async function sync(operation,entry){
+ $('form').classList.add('busy');
+ try{
+  const result=await fetch('/api/catalog',operation?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:data.revision,operation,entry})}:{});
+  const response=await result.json();if(!result.ok)throw Error(response.error||'Kon de catalogus niet laden.');
+  data=response;$('edit').close();render();if(operation)$('note').textContent='Opgeslagen. Open Toepassingen in LocalDeck om je wijzigingen te zien.';
+ }catch(e){message(e)}finally{$('form').classList.remove('busy')}
+}
+function render(){
+ const hidden=!!$('filter').value,q=$('q').value.trim().toLowerCase();
+ const selection=data.cards.filter(c=>!!c.hidden===hidden&&(c.name+' '+c.category+' '+c.description).toLowerCase().includes(q));
+ $('note').textContent=selection.length+' vermeldingen';$('list').replaceChildren();
+ for(const c of selection){
+  const card=field('article',''),row=field('div',''),name=field('div',''),buttons=field('footer','');
+  row.className='row';name.append(field('small',c.category+' · '+c.version),field('h2',c.name));
+  const mark=field(c.logo?'img':'strong',c.name.slice(0,2));if(c.logo)mark.src=c.logo;
+  row.append(mark,name);
+  const change=field('button','Bewerken'),remove=field('button',hidden?'Terugzetten':'Verwijderen');
+  change.onclick=()=>editor(c);remove.className=hidden?'primary':'warn';
+  remove.onclick=()=>{if(hidden||confirm(c.name+' uit de catalogus verwijderen? Geïnstalleerde websites en databases blijven staan.'))sync(hidden?'restore':'hide',{id:c.id})};
+  const zip=field('a','ZIP ↓');zip.href='/api/catalog/export?id='+encodeURIComponent(c.id);zip.title='Exporteren voor ZIP importeren in LocalDeck';
+  if(c.kind!=='package')buttons.append(change,zip,remove);
+  card.append(row,field('p',c.description),field('small',(c.kind==='package'?'LocalDeck.nl':c.id===c.kind?'Standaard':'Eigen · '+c.kind)+' · '+(c.cached?'Lokaal beschikbaar':'Download bij installatie')),buttons);$('list').append(card);
+ }
+}
+function editor(c){
+ if(!data)return;
+ current=c;$('form').reset();$('msg').textContent='';
+ $('kind').replaceChildren(...data.cards.filter(x=>x.kind===x.id).map(x=>new Option(x.name+' · '+x.version,x.kind)));
+ $('categories').replaceChildren(...Array.from(new Set(data.cards.map(x=>x.category))).map(x=>new Option(x,x)));
+ $('heading').textContent=c?'Toepassing bewerken':'Toepassing toevoegen';
+ $('kind').disabled=!!c;$('reset').hidden=!c||c.kind!==c.id;
+ if(c)for(const k of ['name','category','description','slug','kind'])$(k).value=c[k];
+ $('edit').showModal()
+}
+async function image(id,clear){
+ if($(clear).checked)return;
+ const f=$(id).files[0];if(!f)return current?.[id];
+ if(f.size>300000)throw Error('Afbeelding groter dan 300 kB.');
+ return new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=()=>no(Error('Fout bij lezen.'));reader.readAsDataURL(f)})
+}
+$('form').onsubmit=async ev=>{
+ ev.preventDefault();try{
+  const c={id:current?.id};
+  for(const k of ['name','category','description','slug','kind'])c[k]=$(k).value.trim();
+  c.logo=await image('logo','clearLogo');c.screenshot=await image('screenshot','clearShot');
+  await sync(current?'save':'add',c);
+ }catch(e){message(e)}
+};
+$('reset').onclick=()=>{if(confirm('Lokale wijzigingen aan deze vermelding terugzetten?'))sync('reset',{id:current.id})};
+$('close').onclick=()=>$('edit').close();$('q').oninput=$('filter').onchange=()=>data&&render();
+$('reload').onclick=()=>sync();$('add').onclick=()=>editor();sync();
+</script></html>

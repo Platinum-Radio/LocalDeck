@@ -1,22 +1,37 @@
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName='Distribution')]
 param(
   [switch]$Finalize,
   [switch]$PrepareCandidate,
-  [switch]$TrustCandidate,
-  [Parameter(Mandatory=$true)][ValidatePattern('^https://')][string]$DownloadBaseUrl,
-  [string]$Publisher,
-  [switch]$AllowUnsigned
+  [Parameter(ParameterSetName='Distribution')][switch]$TrustCandidate,
+  [Parameter(ParameterSetName='Distribution',Mandatory)][ValidatePattern('^https://')][string]$DownloadBaseUrl,
+  [Parameter(ParameterSetName='Distribution')][string]$Publisher,
+  [Parameter(ParameterSetName='Distribution')][switch]$AllowUnsigned,
+  [Parameter(ParameterSetName='Manual',Mandatory)][switch]$Manual240,
+  [Parameter(ParameterSetName='Manual')][string]$Directory,
+  [Parameter(ParameterSetName='Manual')][string]$SourceCommit,
+  [Parameter(ParameterSetName='Manual')][string]$ApprovedChecksumsSha256,
+  [Parameter(ParameterSetName='Manual')][string]$Approval
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath($PSScriptRoot)
 if([bool]$Finalize -eq [bool]$PrepareCandidate){throw 'Kies -PrepareCandidate voor interne controle of -Finalize voor de goedgekeurde versie.'}
+if($PSCmdlet.ParameterSetName -eq 'Manual'){
+  if(!$Manual240){throw 'Kies expliciet de handmatige route voor 2.4.0.'}
+  if($Finalize){
+    # Promote the exact approved bytes. Never rebuild or write a feed on this route.
+    & (Join-Path $root 'scripts\qa\Finalize-Manual240.ps1') -Directory $Directory -SourceCommit $SourceCommit -ApprovedChecksumsSha256 $ApprovedChecksumsSha256 -Approval $Approval
+    return
+  }
+  if($Directory -or $SourceCommit -or $ApprovedChecksumsSha256 -or $Approval){throw 'Goedkeuring hoort niet bij een interne bouwstap.'}
+  $AllowUnsigned=$true
+}
 if($TrustCandidate){
   if(!$PrepareCandidate -or $Finalize -or $AllowUnsigned -or $Publisher){throw 'TrustCandidate is uitsluitend een aparte interne bouwstap.'}
   $AllowUnsigned=$true
 }
-if($TrustCandidate){
+if($TrustCandidate -or $Manual240){
   $buildRef=git -C $root rev-parse --verify HEAD
   $buildStatus=git -C $root status --porcelain --untracked-files=normal
   $cleanBuild=($LASTEXITCODE -eq 0 -and !$buildStatus -and $buildRef -cmatch '^[a-f0-9]{40}$')
@@ -35,16 +50,19 @@ if(!$AllowUnsigned){
   $Publisher='Niet digitaal ondertekend'
   Write-Warning 'Er wordt een expliciet ONGETEKENDE release gebouwd. Windows SmartScreen of Smart App Control kan deze downloads blokkeren.'
 }
-$DownloadBaseUrl=$DownloadBaseUrl.TrimEnd('/')
+if(!$Manual240){$DownloadBaseUrl=$DownloadBaseUrl.TrimEnd('/')}
 $node=Join-Path $root 'tools\node\node.exe';if(!(Test-Path -LiteralPath $node)){$node=(Get-Command node.exe -ErrorAction Stop).Source}
 $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw|ConvertFrom-Json).version
 if($version-notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$'){throw "Ongeldig versienummer: $version"}
 $releaseChannel=if($version -match '^\d+\.\d+\.\d+-'){'beta'}else{'stable'}
 . (Join-Path $root 'scripts\qa\ReleaseChecks.ps1')
-if ($TrustCandidate) {
+$releaseInfo=Get-Content -LiteralPath (Join-Path $root 'electron\release-info.json') -Raw -Encoding UTF8|ConvertFrom-Json
+if(!$Manual240){Assert-FeedAllowed $releaseInfo}
+if ($Manual240) {
+  Assert-Manual240Source $version $releaseInfo
+} elseif ($TrustCandidate) {
   Assert-TrustCandidateVersion $version
 } else { Assert-ReleaseMode $releaseChannel ([bool]$AllowUnsigned) $version }
-$releaseInfo=Get-Content -LiteralPath (Join-Path $root 'electron\release-info.json') -Raw -Encoding UTF8|ConvertFrom-Json
 if($releaseInfo.PSObject.Properties['localOnly'] -and $releaseInfo.localOnly){throw 'Deze testversie is uitsluitend lokaal beschikbaar. Distributiebouw en publicatie zijn geblokkeerd.'}
 if($releaseInfo.release.version-ne$version-or$releaseInfo.release.channel-ne$releaseChannel){throw 'Versie of kanaal van de releasenotities komt niet overeen met package.json.'}
 $downloads=Join-Path $root 'downloads';$published=Join-Path $downloads $version
@@ -71,7 +89,7 @@ Push-Location $root
 $previousBuilderCache=$env:ELECTRON_BUILDER_CACHE;$previousNativeRuntime=$env:LOCALDECK_NATIVE_RUNTIME;$previousCscIdentityAutoDiscovery=$env:CSC_IDENTITY_AUTO_DISCOVERY
 try{
   $shell=(Get-Process -Id $PID).Path
-  & $shell -NoLogo -NoProfile -NonInteractive -File (Join-Path $root 'Validate-LocalDeck.ps1')
+  & $shell -NoLogo -NoProfile -NonInteractive -File (Join-Path $root 'Validate-LocalDeck.ps1') -RequirePublishedCatalog
   if($LASTEXITCODE-ne0){throw 'De interne validatie is mislukt.'}
 
   $env:ELECTRON_BUILDER_CACHE=$builderCache
@@ -135,11 +153,13 @@ try{
   [ordered]@{schemaVersion=1;mode='folder';runtimeDirectory='runtime';projectsDirectory='websites'}|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $zipRoot 'localdeck-folder.json') -Encoding ascii
   New-Item -ItemType Directory -Path (Join-Path $zipRoot 'websites')|Out-Null
   Copy-Item -LiteralPath (Join-Path $root 'docs\ZIP-QUICKSTART.txt') -Destination (Join-Path $zipRoot 'LEESMIJ-README.txt')
-  & tar.exe -a -cf (Join-Path $candidate $zipName) -C $zipStage $folderName
+  & tar.exe -a --options zip:compression-level=9 -cf (Join-Path $candidate $zipName) -C $zipStage $folderName
   if($LASTEXITCODE-ne0){throw 'De uitpakbare Windows-ZIP kon niet worden gemaakt.'}
   $zipEntries=@(& tar.exe -tf (Join-Path $candidate $zipName)|ForEach-Object{$_.Replace('\','/')})
   if(!$AllowUnsigned -and $LASTEXITCODE -eq 0){
     & (Join-Path $root 'scripts\qa\Test-SignedCandidate.ps1') -Directory $candidate -Publisher $Publisher | Out-Null
+  }elseif($Manual240 -and $LASTEXITCODE -eq 0){
+    & (Join-Path $root 'scripts\qa\Test-SignedCandidate.ps1') -Directory $candidate -Manual240 | Out-Null
   }elseif($TrustCandidate -and $LASTEXITCODE -eq 0){
     & (Join-Path $root 'scripts\qa\Test-SignedCandidate.ps1') -Directory $candidate -TrustCandidate | Out-Null
   }elseif($releaseChannel -eq 'stable' -and $LASTEXITCODE -eq 0){
@@ -150,9 +170,14 @@ try{
 
   # Test the ZIP layout only after sealing the archive: first-run data and keys must never be shipped.
   $shot=Join-Path $work 'folder-smoke.png'
-  $folderProcess=Start-Process -FilePath (Join-Path $zipRoot 'LocalDeck.exe') -WorkingDirectory $zipRoot -ArgumentList "--localdeck-screenshot=`"$shot`"","--localdeck-screenshot-delay=1600" -WindowStyle Hidden -PassThru
+  $smokeArgs=@{ArgumentList=@("--localdeck-screenshot=`"$shot`"","--localdeck-screenshot-delay=1600")}
+  if($Manual240){
+    # A headless invocation neither contacts a running instance nor opens a window or tray.
+    $smokeArgs=@{ArgumentList=@('--localdeck-cli=status','--noerrdialogs');RedirectStandardOutput=(Join-Path $work 'folder-status.json')}
+  }
+  $folderProcess=Start-Process -FilePath (Join-Path $zipRoot 'LocalDeck.exe') -WorkingDirectory $zipRoot @smokeArgs -WindowStyle Hidden -PassThru
   if(!$folderProcess.WaitForExit(45000)){Stop-Process -Id $folderProcess.Id -ErrorAction SilentlyContinue;throw 'De eindtest van de uitpakbare map liep vast.'}
-  if($folderProcess.ExitCode-ne0-or!(Test-Path -LiteralPath $shot)){throw 'De eindtest van de uitpakbare map is mislukt.'}
+  if($folderProcess.ExitCode-ne0-or(!$Manual240 -and !(Test-Path -LiteralPath $shot))){throw 'De eindtest van de uitpakbare map is mislukt.'}
   $folderSettings=(Get-Content -LiteralPath (Join-Path $zipRoot 'runtime\state.json') -Raw -Encoding UTF8|ConvertFrom-Json).settings
   if(!$folderSettings.folderMode-or$folderSettings.projectsDirectory-ne(Join-Path $zipRoot 'websites')){throw 'De ZIP opende niet als zelfstandige mapinstallatie.'}
 
@@ -162,11 +187,13 @@ try{
   $setupHash=(Get-FileHash -LiteralPath (Join-Path $candidate $setupName) -Algorithm SHA256).Hash;$zipHash=(Get-FileHash -LiteralPath (Join-Path $candidate $zipName) -Algorithm SHA256).Hash;$publishedAt=(Get-Date).ToString('o')
   @("$($setupHash.ToLowerInvariant())  $setupName","$($zipHash.ToLowerInvariant())  $zipName")|Set-Content -LiteralPath (Join-Path $candidate 'SHA256SUMS.txt') -Encoding ascii
   if($PrepareCandidate){
-    if($TrustCandidate){
+    if($TrustCandidate -or $Manual240){
       $finalStatus=git -C $root status --porcelain --untracked-files=normal
       $eligible=$cleanBuild -and $LASTEXITCODE -eq 0 -and !$finalStatus -and (git -C $root rev-parse HEAD) -ceq $buildRef
+      $record=if($Manual240){'manual-build.json'}else{'candidate-build.json'}
       [ordered]@{version=$version;commit=$buildRef;clean=[bool]$eligible;exe=$setupHash;zip=$zipHash;builtAt=$publishedAt} |
-        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $candidate 'candidate-build.json') -Encoding utf8NoBOM
+        ConvertTo-Json | Set-Content -LiteralPath (Join-Path $candidate $record) -Encoding utf8NoBOM
+      if($Manual240 -and !$eligible){Write-Warning 'Niet-schone bron: uitsluitend een interne proef. Nieuwe bouw vanaf de beoordeelde commit verplicht.'}
     }
     Write-Host "Interne kandidaat, niet publiceren: $candidate"
     return

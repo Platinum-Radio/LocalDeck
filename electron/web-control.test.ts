@@ -1,4 +1,4 @@
-import{afterEach,describe,expect,it}from'vitest';
+import{afterEach,describe,expect,it,vi}from'vitest';
 import{mkdtempSync}from'node:fs';
 import{tmpdir}from'node:os';
 import{createServer,type Server}from'node:net';
@@ -12,6 +12,29 @@ afterEach(()=>{servers.splice(0).forEach(server=>server.close());listeners.splic
 const freePort=()=>new Promise<number>(resolve=>{const server:Server=createServer();server.listen(0,'127.0.0.1',()=>{const address=server.address();const port=typeof address==='object'&&address?address.port:0;server.close(()=>resolve(port))})});
 
 describe('lokaal webbeheer',()=>{
+ it('toont en opent het voorkeursadres van de app, nooit een vreemde URL of zelf samengestelde poort',async()=>{
+  const runtime=new RuntimeManager(mkdtempSync(path.join(tmpdir(),'localdeck-web-site-')));
+  runtime.updateSettings({webControlPort:await freePort()});
+  const snapshot=runtime.snapshot.bind(runtime);
+  const project={id:'a1',name:'Faboo.nl',path:'',createdAt:'',domain:'vonk.localhost',phpVersion:'8.5',secure:true,
+   localAliases:[{domain:'faboo.local',configHash:'demo'}]};
+  const addresses=['https://faboo.local/','https://vonk.localhost:10095/','https://other.local/','https://faboo.local@outside.example/','javascript:alert(1)','http://vonk.localhost:99999/'];
+  vi.spyOn(runtime,'snapshot').mockImplementation(()=>({...snapshot(),projects:addresses.map((siteUrl,i)=>({...project,id:String(i),siteUrl}))}));
+  const control=await startWebControl(runtime,path.join(process.cwd(),'scripts','web-control'),{
+   toggleService:async()=>undefined,toggleAll:async()=>undefined,updatePort:async()=>undefined,refreshService:async()=>undefined
+  });
+  servers.push(control.server);
+  const login=await fetch(control.url+'/?token='+control.token,{redirect:'manual'});
+  const headers={cookie:login.headers.get('set-cookie')!.split(';')[0]};
+  const state=await fetch(control.url+'/api/state',{headers}).then(r=>r.json()) as {projects:{name:string;siteUrl?:string}[]};
+  expect(state.projects[0]).toMatchObject({name:'Faboo.nl',siteUrl:'https://faboo.local/'});
+  expect(state.projects[1].siteUrl).toBe('https://vonk.localhost:10095/');
+  expect(state.projects.slice(2).every(p=>!p.siteUrl)).toBe(true);
+  const ui=await fetch(control.url,{headers}).then(r=>r.text());
+  expect(ui).toContain('const address=project.siteUrl');
+  expect(ui).toContain('window.open(project.siteUrl,');
+  expect(ui).not.toContain('project.domain');
+ });
  it('vereist een token en beheert mail, databases en veilige instellingen',async()=>{const runtime=new RuntimeManager(mkdtempSync(path.join(tmpdir(),'localdeck-web-')));runtime.updateSettings({webControlPort:await freePort()});const control=await startWebControl(runtime,path.join(process.cwd(),'scripts','web-control'),{toggleService:id=>runtime.toggleService(id),toggleAll:start=>runtime.toggleAll(start),updatePort:async(id,port)=>runtime.updateServicePort(id,port),refreshService:async()=>runtime.snapshot()});servers.push(control.server);const unauthorized=await fetch(`${control.url}/api/state`);expect(unauthorized.status).toBe(401);const login=await fetch(`${control.url}/?token=${control.token}`,{redirect:'manual'});expect(login.status).toBe(302);const cookie=login.headers.get('set-cookie')!.split(';')[0],headers={cookie,'content-type':'application/json'};const directServiceCall=await fetch(`${control.url}/api/services/redis/toggle?token=${control.token}`,{method:'POST'});expect(directServiceCall.status).toBe(200);expect(runtime.snapshot().services.find(service=>service.id==='redis')?.status).toBe('running');const created=await fetch(`${control.url}/api/mail`,{method:'POST',headers,body:JSON.stringify({address:'test@demo.test',description:'Demo'})});expect(created.status).toBe(200);expect(runtime.snapshot().mailAddresses[0].address).toBe('test@demo.test');const database=await fetch(`${control.url}/api/databases`,{method:'POST',headers,body:JSON.stringify({name:'web_database'})});expect(database.status).toBe(200);expect(runtime.snapshot().databases[0].name).toBe('web_database');const settings=await fetch(`${control.url}/api/settings`,{method:'POST',headers,body:JSON.stringify({resourceSaver:true,idleStopMinutes:30,dataDirectory:'C:\\niet-toegestaan'})});expect(settings.status).toBe(200);expect(runtime.snapshot().settings.resourceSaver).toBe(true);expect(runtime.snapshot().settings.dataDirectory).not.toBe('C:\\niet-toegestaan');const state=await fetch(`${control.url}/api/state`,{headers:{cookie}}).then(response=>response.json())as{components:unknown[];resources:{appMemoryMb:number}};expect(state.components.length).toBeGreaterThan(0);expect(state.resources.appMemoryMb).toBeGreaterThan(0);const crossSite=await fetch(`${control.url}/api/mail`,{method:'POST',headers:{...headers,origin:'https://kwaad.example'},body:JSON.stringify({address:'kwaad@demo.test'})});expect(crossSite.status).toBe(403)});
  it('markeert een vreemd luisterproces niet als Apache en ververst na vrijgave van de poort',async()=>{const listener=createServer(socket=>socket.end()),port=await new Promise<number>(resolve=>listener.listen(0,'127.0.0.1',()=>{const address=listener.address();resolve(typeof address==='object'&&address?address.port:0)}));listeners.push(listener);const runtime=new RuntimeManager(mkdtempSync(path.join(tmpdir(),'localdeck-web-status-')),{allowSimulation:false});runtime.updateServicePort('apache',port);runtime.updateSettings({webControlPort:await freePort()});const control=await startWebControl(runtime,path.join(process.cwd(),'scripts','web-control'),{toggleService:async()=>undefined,toggleAll:async()=>undefined,updatePort:async()=>undefined,refreshService:async()=>undefined});servers.push(control.server);const login=await fetch(`${control.url}/?token=${control.token}`,{redirect:'manual'}),cookie=login.headers.get('set-cookie')!.split(';')[0];
   const apache=async()=>{

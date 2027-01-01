@@ -43,5 +43,14 @@ export function MailRetentionPanel({state,action}:{state:AppState;action:StateAc
 }
 
 export function DomainDefaultsPanel({state,action}:{state:AppState;action:StateAction}){
- return <section className="panel full advancedSection domainDefaults"><div className="panelHead"><div><h3>Lokale domeinen zonder UAC</h3><p>.localhost werkt standaard via Windows en de browser. .test blijft beschikbaar voor compatibiliteit.</p></div><ShieldCheck/></div><div className="extraSettings"><label><span>Standaard voor nieuwe projecten</span><select value={state.settings.localDomainSuffix} onChange={event=>action(()=>window.localdeck.updateSettings({localDomainSuffix:event.target.value as AppSettings['localDomainSuffix']}))}><option value="localhost">.localhost — zonder hosts-wijziging</option><option value="test">.test — hosts of lokale DNS nodig</option></select><small>Bestaande projectdomeinen worden niet onverwacht hernoemd.</small></label></div></section>
+ return <section className="panel full advancedSection domainDefaults">
+  <div className="panelHead"><div><h3>Lokale domeinen</h3><p>Standaard voor nieuwe projecten</p></div><ShieldCheck/></div>
+  <div className="extraSettings"><label><span>Standaard domein</span>
+   <select value={state.settings.localDomainSuffix} onChange={event=>action(()=>window.localdeck.updateSettings({localDomainSuffix:event.target.value as AppSettings['localDomainSuffix']}))}>
+    <option value="local">.local — Windows hosts-bestand</option>
+    <option value="localhost">.localhost — zonder UAC</option>
+    <option value="test">.test — hosts of lokale DNS</option>
+   </select><small>Bestaande projecten worden niet hernoemd.</small>
+  </label></div>
+ </section>
 }

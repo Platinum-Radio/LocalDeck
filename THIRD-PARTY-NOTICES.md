@@ -11,7 +11,7 @@ Full license texts for standalone binaries and bundled application libraries are
 | Component | Version | License | Upstream project/source | Packaging note |
 |---|---:|---|---|---|
 | Apache HTTP Server / Apache Lounge Windows build | 2.4.71 | Apache-2.0 and included notices | [Apache HTTP Server](https://httpd.apache.org/) | Development headers and link libraries are removed; `LICENSE.txt` and `NOTICE.txt` remain. |
-| PHP | 8.2.36, 8.3.37, 8.4.28, 8.5.13, 8.6.0 | PHP-3.01 and included notices | [PHP source](https://github.com/php/php-src) | Official Windows binary archives are included without source modification. |
+| PHP | 8.2.37, 8.3.38, 8.4.29, 8.5.14, 8.6.1 | PHP-3.01 and included notices | [PHP source](https://github.com/php/php-src) | Official Windows binary archives are included without source modification. |
 | MySQL Community Server | 8.4.13 | GPL-2.0-only plus included MySQL notices | [MySQL Community](https://www.mysql.com/products/community/) | Development headers, link libraries, symbols, and debug plug-ins are removed; the license remains. |
 | phpMyAdmin | 5.2.3 | GPL-2.0-only plus bundled dependency licenses | [phpMyAdmin source](https://github.com/phpmyadmin/phpmyadmin/tree/RELEASE_5_2_3) | The PHP source distribution and its vendor license files remain in the package. |
 | Mailpit | 1.34.0 | MIT | [Mailpit source](https://github.com/axllent/mailpit/tree/v1.34.0) | Official Windows binary and license. |

@@ -1,38 +1,66 @@
 {
   "localOnly": false,
-  "previousVersion": "2.2.0",
+  "manualOnly": true,
+  "previousVersion": "2.2.1",
   "release": {
-    "version": "2.2.1",
+    "version": "2.4.0",
     "channel": "stable",
-    "title": "LocalDeck 2.2.1 · Check voor updates",
-    "titleEn": "LocalDeck 2.2.1 · Check for updates",
-    "publishedAt": "2026-12-29T00:00:00+01:00",
-    "notes": "Controleer zelf of er een nieuwere versie is. Je kiest op LocalDeck.nl voor de EXE of ZIP.",
-    "notesEn": "Check for a newer version on demand. Choose the EXE or ZIP on LocalDeck.nl.",
+    "title": "LocalDeck 2.4.0 · Workspace Edition",
+    "titleEn": "LocalDeck 2.4.0 · Workspace Edition",
+    "publishedAt": "2027-01-01T00:00:00+01:00",
+    "notes": "Beheer je websites, PHP-versies en geplande taken vanuit je eigen werkruimte. Je controleert en installeert LocalDeck-updates zelf.",
+    "notesEn": "Manage websites, PHP versions and scheduled tasks from your workspace. You check for and install LocalDeck updates manually.",
     "changes": [
-      "Eén knop voor de versiecontrole.",
-      "Geen automatische controle bij opstarten, downloads of installatie vanuit de app."
+      "Persoonlijke werkruimte, inklapbaar menu, extra thema’s en een aangepaste compactmodus.",
+      "Gezondheidscontroles per website, slim serviceherstel, eco-modus en favorieten in het systeemvak.",
+      "Projecten dupliceren of importeren, automatische herstelpunten en een toepassingencatalogus met optionele automatische synchronisatie.",
+      "PHP Manager met instellingen per website en bijgewerkte offline pakketten voor PHP 8.2.37, 8.3.38 en 8.4.29. PHP 8.5.14 blijft de standaard; 8.6.1 is ook inbegrepen.",
+      "Lokale cronjobs per website plannen, uitvoeren en controleren."
     ],
     "changesEn": [
-      "Check for updates with a single button.",
-      "No background checks, in-app downloads or installation."
+      "Personal workspace, collapsible navigation, new themes and compact layout.",
+      "Site health checks, service recovery, eco mode and tray favorites.",
+      "Duplicate or import websites, create automatic restore points and optionally sync the application catalog automatically.",
+      "PHP Manager with per-site settings and updated offline packages for PHP 8.2.37, 8.3.38 and 8.4.29. PHP 8.5.14 remains the default; 8.6.1 is also included.",
+      "Schedule, run and review local cron jobs for each site."
     ]
   },
-  "runtimeChanged": false,
+  "runtimeChanged": true,
   "updateStrategy": "full",
   "components": [
     {
       "id": "localdeck",
       "name": "LocalDeck",
-      "currentVersion": "2.2.0",
-      "targetVersion": "2.2.1",
+      "currentVersion": "2.2.1",
+      "targetVersion": "2.4.0",
       "status": "updated"
     },
     {
       "id": "update-center",
       "name": "LocalDeck Update Center",
-      "currentVersion": "2.2.0",
-      "targetVersion": "2.2.1",
+      "currentVersion": "2.2.1",
+      "targetVersion": "2.4.0",
+      "status": "updated"
+    },
+    {
+      "id": "php-8.2",
+      "name": "PHP 8.2",
+      "currentVersion": "8.2.36",
+      "targetVersion": "8.2.37",
+      "status": "updated"
+    },
+    {
+      "id": "php-8.3",
+      "name": "PHP 8.3",
+      "currentVersion": "8.3.37",
+      "targetVersion": "8.3.38",
+      "status": "updated"
+    },
+    {
+      "id": "php-8.4",
+      "name": "PHP 8.4",
+      "currentVersion": "8.4.28",
+      "targetVersion": "8.4.29",
       "status": "updated"
     }
   ]

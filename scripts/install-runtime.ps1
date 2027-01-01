@@ -217,5 +217,5 @@ Write-Host '[offline]  Ingebouwde Composer' -ForegroundColor Cyan;$composer=Join
 $manifest=[ordered]@{installedAt=(Get-Date).ToString('o');platform='win32-x64';apache='2.4.71';php=@('8.2','8.3','8.4','8.5','8.6');mysql='8.4.13';phpmyadmin='5.2.3';mailpit='1.34.0';redis='8.10.3';winsw='2.12.0';winswSha256=$wrapperHash;composer='2.11.2';composerSha256=$composerHash;paths=@{apache='apache\bin\httpd.exe';php='php\php-cgi.exe';phpCli='php\php.exe';mysql='mysql\bin\mysqld.exe';mysqlCli='mysql\bin\mysql.exe';phpmyadmin='phpmyadmin';mailpit='mailpit\mailpit.exe';redis='redis\redis-server.exe';winsw='service-wrapper\WinSW.NET4.exe'}};$manifest|ConvertTo-Json -Depth 4|Set-Content (Join-Path $InstallDir 'runtime.json') -Encoding UTF8
 if(Test-Path -LiteralPath $temp){Remove-TreeSafe $temp}
 Write-Host "`nGereed. Volledig offline geïnstalleerd in: $InstallDir" -ForegroundColor Green
-Write-Host 'Herstart LocalDeck; simulatiemodus wordt automatisch uitgeschakeld. Er zijn geen onderdelen gedownload.'
+Write-Host 'De lokale runtime is klaar voor gebruik. Er zijn geen onderdelen gedownload.'
 Stop-Transcript|Out-Null

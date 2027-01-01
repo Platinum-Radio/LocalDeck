@@ -5,6 +5,7 @@ import type {RuntimeManager} from './runtime.js';
 import type {AppState,Project} from './types.js';
 import {plainPath,projectDatabases,siteTargets,treeIdentity,privateSitesRoot} from './removal-safety.js';
 import {readBounded} from './capsule-format.js';
+import {projectDomainConflict,validProjectDomain} from './project-domain.js';
 
 type Saved=Parameters<RuntimeManager['commitRecycle']>[0];
 type Record20=Saved & {
@@ -19,6 +20,10 @@ const same=(a:string,b:string)=>eq(path.resolve(a),path.resolve(b));
 const identity=(dir:string)=>treeIdentity(dir,false).slice(1).join(':');
 const choices=[7,14,30,60,90,0];
 const stop=(detail:string):never=>{throw Error(detail)};
+function checkRecyclable(project?:Project){
+ if(project?.installedApps?.some(app=>app.kind==='nextcloud'||app.nextcloud))
+  stop('De prullenbak kan de gekoppelde Nextcloud-opslag in Docker niet bewaren. / The recycle bin cannot preserve linked Nextcloud storage in Docker.');
+}
 const readDir=(dir:string)=>existsSync(plainPath(dir))?readdirSync(dir):[];
 const root=(state:AppState)=>plainPath(path.join(state.settings.dataDirectory,'recycle-bin'));
 function retention(bin:string){
@@ -101,6 +106,7 @@ function moveFiles(pairs:string[][],commit:()=>void,runtime:RuntimeManager){
 function move(runtime:RuntimeManager,state:AppState,request:any){
  const bin=root(state),id=randomUUID(),dir=entryPath(bin,id);
  const {project:p,projects,branches,databaseNames,sharedDatabases}=runtime.projectRemovalPlan(request.id);
+ projects.forEach(checkRecyclable);
  if(sharedDatabases.length||projects.length!==1||branches.length)stop('Controleer eerst gekoppelde branches en gedeelde databases.');
  const workers=state.workers.filter(w=>w.projectId===p.id);
  if(workers.some(w=>w.status==='running'||w.status==='starting'))stop('Stop eerst de actieve achtergrondtaken.');
@@ -137,7 +143,7 @@ function move(runtime:RuntimeManager,state:AppState,request:any){
 
 function restore(runtime:RuntimeManager,state:AppState,id:string){
  const {dir,file,item}=readEntry(root(state),id),p=item.project;
- if(state.projects.some(other=>other.id===p.id||eq(other.domain,p.domain))||!/^([a-z0-9][a-z0-9-]*\.)+(test|localhost)$/i.test(p.domain))
+ if(!validProjectDomain(p.domain)||state.projects.some(other=>other.id===p.id)||projectDomainConflict(p,state.projects))
   stop('Het domein is ongeldig of de website bestaat al.');
  const linked={...state,projects:[...state.projects,p]},ids=new Set([p.id]);
  const {dataDirectory:runtimeDir,projectsDirectory:sites}=state.settings;
@@ -248,6 +254,8 @@ export async function trash(runtime:RuntimeManager,request:any){
  }
  if(action==='purge'){purge(state,request);return list(state)}
  if(action!=='move'&&action!=='restore')throw Error('Onbekende prullenbakactie.');
+ // Reject before stopping Apache. Recheck the live plan inside move after any await.
+ if(action==='move')checkRecyclable(state.projects.find(p=>p.id===request.id));
  const running=state.services.find(s=>s.id==='apache')?.status==='running';
  if(running&&state.settings.runtimeMode==='windows-service'&&!state.settings.simulationMode)stop('Stop eerst de Windows-service Apache.');
  changing.add(runtime);

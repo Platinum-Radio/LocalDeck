@@ -1,6 +1,6 @@
 {
   "name": "localdeck",
-  "version": "2.2.1",
+  "version": "2.4.0",
   "private": true,
   "license": "Apache-2.0",
   "description": "A modern local PHP development environment for Windows 10 and 11",
@@ -24,7 +24,7 @@
     "test": "vitest run",
     "check:oss": "pwsh -NoLogo -NoProfile -File scripts/Test-SourceReadiness.ps1",
     "check": "tsc -p tsconfig.electron.json && tsc --noEmit && vitest run",
-    "dist:win": "npm run build && electron-builder --win nsis"
+    "dist:win": "npm run build && node scripts/bundle-catalog.cjs --release && electron-builder --win nsis"
   },
   "dependencies": {
     "qrcode": "1.5.4",
@@ -58,8 +58,11 @@
       "dist/**/*",
       "dist-electron/**/*",
       "scripts/apply-folder-update.ps1",
+      "!**/node_modules/pngjs/browser.js",
+      "!**/node_modules/yaml/browser/**/*",
       "!dist-electron/**/*.d.ts",
       "!dist-electron/**/*.test.js",
+      "!dist-electron/database-studio.js",
       "package.json"
     ],
     "compression": "maximum",

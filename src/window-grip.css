@@ -1,0 +1,4 @@
+/* Windows owns the caption, snap, system menu and cross-display dragging.
+   The renderer starts below the native caption; don't reserve it a second time. */
+.app[class] > aside,.app[class] > main{padding-top:18px}
+.app[class] > main > header{padding-top:0}

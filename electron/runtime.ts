@@ -1,3 +1,13 @@
+import {listExtraPhp} from './php-packages.js';
+import type {PhpConfig} from './php-manager-types.js';
+import {siteIni,activatePhp,installSiteHandlers,phpKey} from './php-routing.js';
+import {LocalRoutes,projectDomainConfigured} from './alias-route.js';
+import {privateReport} from './workspace-insights.js';
+import {localMysqlProfile} from './service240.js';
+import {validProjectDomain} from './project-domain.js';
+import {additionalListeners,apacheListenPorts} from './apache-listeners.js';
+import {addressForProject} from './site-address.js';
+import {routed} from './catalog-options.js';
 import{EventEmitter}from'node:events';
 import{execFile,spawn,spawnSync,type ChildProcess}from'node:child_process';
 import{promisify}from'node:util';
@@ -11,6 +21,8 @@ import type{ProjectRemovalPreview,ApiRun,ApiWorkspace,AppState,BackupInfo,Branch
 
 import releaseInfo from './release-info.json';
 import {readWindowsListeners, matchesServiceOwner, probeService, stopMysqlGracefully, type WindowsPortOwner} from './service-monitor.js';
+import {canResumeMysql,matchesMysqlSession,mysqlPidMatches,readMysqlSession,saveMysqlSession,type MysqlSession} from './mysql-session.js';
+import {cacheServiceProfile,idleTargets,matchesReceipt,previousService,restoreMissingProfile,serviceIdentity,stopResumedServices,writeServiceReceipt,type ResumedService,type ServiceEndpoint} from './service240.js';
 import {aliasArtifacts, artifactPath, plainPath, projectDatabases, projectStorage, siteTargets, treeIdentity} from './removal-safety.js';
 // Windows OPcache otherwise shares one mapping between unrelated installations using the same account.
 function phpCacheId(directory:string){
@@ -134,16 +146,68 @@ export class RuntimeManager extends EventEmitter{
  private state:AppState;private processes=new Map<ServiceId,ChildProcess>();private phpProcesses=new Map<string,ChildProcess>();private workerProcesses=new Map<string,ChildProcess>();private cancelledOperations=new Set<string>();private dataDirectory:string;private stateFile:string;private vaultFile:string;private sessionFile:string;private allowSimulation:boolean;private bundledPackagesDirectory?:string;private projectsDirectory:string;private webRootDirectory:string;private folderMode:boolean;private secretCodec?:SecretCodec;private vaultRecords:VaultRecord[]=[];private serviceIntent:Partial<Record<ServiceId,boolean>>={};private componentPacksLoaded=false;private diagnosticsQueue:Promise<void>=Promise.resolve();
  private windowsPortSnapshot?:{checkedAt:number;owners:Promise<Map<number,WindowsPortOwner>>};
  private runningPorts=new Map<ServiceId,number>();
+ private resumedMysql?:MysqlSession;
+ private resumedServices=new Map<ServiceId,ResumedService[]>();
+ private hasProcess(id:ServiceId){
+  return this.processes.has(id)||(id==='mysql'&&!!this.resumedMysql)||this.resumedServices.has(id)||(id==='php'&&this.phpProcesses.size>0);
+ }
+ private workspaceTouchedAt=Date.now();
+ noteWorkspaceActivity(){this.workspaceTouchedAt=Date.now()}
+ private ecoInProgress=false;
  readonly commands=new ServiceRequests(()=>this.snapshot(),()=>this.emit('change',this.snapshot()));
  private changesInFlight=new Set<ServiceId>();
  private serviceRefresh?:Promise<AppState>;
  private catalogRefresh?:Promise<void>;
+ private renaming=false;
+ async beginRename(){
+  if(this.renaming||this.closing||this.changesInFlight.size)throw Error('Wacht tot de lopende actie is afgerond.');
+  this.renaming=true;
+  await this.catalogRefresh?.catch(()=>{});
+ }
+ endRename(){this.renaming=false;this.lastCatalogAttempt=0}
+ commitRename(before:Project,after:Project){
+  if(!this.renaming)throw Error('Geen hernoemactie actief.');
+  const index=this.state.projects.findIndex(p=>p.id===before.id&&p.path===before.path&&p.domain===before.domain);
+  if(index<0)throw Error('Project is gewijzigd.');
+  const previous=structuredClone({projects:this.state.projects,databases:this.state.databases,mailAddresses:this.state.mailAddresses,
+   tasks:this.state.tasks,workers:this.state.workers,apiWorkspaces:this.state.apiWorkspaces,snapshots:this.state.snapshots});
+  const refresh=()=>{
+   this.routes=undefined;
+   this.refreshProjectCertificates();this.writeVhosts();this.refreshBlueprints();
+   this.persist();this.runProjectDoctor();this.emit('change',this.snapshot())
+  };
+  const undo=()=>{Object.assign(this.state,previous);refresh()};
+  const next=structuredClone(after);delete next.siteUrl;delete next.certificate;
+  const renamePath=(value:string)=>value===before.path||value.startsWith(before.path+path.sep)?next.path+value.slice(before.path.length):value;
+  const mapping=new Map([[before.domain,next.domain],...(before.localAliases||[]).map(a=>[a.domain,next.localAliases?.[0]?.domain||next.domain] as [string,string])]);
+  const updated=(value:string)=>{
+   try{const u=new URL(value);const host=mapping.get(u.hostname);if(host){u.hostname=host;return u.href}}catch{}
+   return renamePath(value)
+  };
+  try{
+   this.state.projects[index]=next;
+   if(before.profile?.databaseName&&next.profile?.databaseName){
+    const db=this.state.databases.find(d=>d.name===before.profile!.databaseName);
+    if(db)db.name=next.profile.databaseName;
+   }
+   for(const item of this.state.snapshots)if(item.projectId===next.id)item.projectName=next.name;
+   for(const item of [...this.state.tasks,...this.state.workers])if(item.projectId===next.id)item.args=item.args.map(updated);
+   for(const api of this.state.apiWorkspaces)if(api.projectId===next.id){
+    api.baseUrl=updated(api.baseUrl);if(api.sourceFile)api.sourceFile=renamePath(api.sourceFile);
+   }
+   for(const mail of this.state.mailAddresses)if(mail.projectId===next.id){
+    const [user,host]=mail.address.split('@');if(mapping.has(host))mail.address=user+'@'+mapping.get(host);
+   }
+   if(new Set(this.state.mailAddresses.map(m=>m.address.toLowerCase())).size!==this.state.mailAddresses.length)throw Error('E-mailadres bestaat al.');
+   refresh();return undo;
+  }catch(error){Object.assign(this.state,previous);this.persist();throw error}
+ }
  private lastCatalogAttempt=0;
  private closing=false;
  private stopping=new Set<ServiceId>();
  private restartTimers=new Map<ServiceId,NodeJS.Timeout>();
  constructor(dataDirectory:string,options:{allowSimulation?:boolean;bundledPackagesDirectory?:string;projectsDirectory?:string;webRootDirectory?:string;folderMode?:boolean;secretCodec?:SecretCodec}={}){super();this.dataDirectory=path.resolve(dataDirectory);this.stateFile=path.join(this.dataDirectory,'state.json');this.vaultFile=path.join(this.dataDirectory,'vault.json');this.sessionFile=path.join(this.dataDirectory,'session.json');this.allowSimulation=options.allowSimulation??true;this.secretCodec=options.secretCodec;this.bundledPackagesDirectory=options.bundledPackagesDirectory;this.folderMode=options.folderMode??false;this.projectsDirectory=path.resolve(options.projectsDirectory??path.join(this.dataDirectory,'www'));this.webRootDirectory=path.resolve(options.webRootDirectory??path.join(this.dataDirectory,'www'));mkdirSync(this.dataDirectory,{recursive:true});mkdirSync(this.projectsDirectory,{recursive:true});mkdirSync(this.webRootDirectory,{recursive:true});const native=this.runtimeComplete();const marker=existsSync(path.join(this.dataDirectory,'runtime.json')),saved=this.loadSaved(),savedProjectsDirectory=typeof saved?.settings?.projectsDirectory==='string'?saved.settings.projectsDirectory:undefined;this.serviceIntent=saved?.serviceIntent??{};this.vaultRecords=this.loadVault();const previousSession=this.loadSession(),unclean=Boolean(previousSession&&!previousSession.cleanExit);
-  this.state={services:SERVICES.map(s=>({...s,...saved?.services?.find((x:ServiceState)=>x.id===s.id),status:'stopped',health:'unknown',installed:this.binaryExists(s.id)})),projects:(saved?.projects??[]).map((project:Project,index:number)=>normalizeProject({...this.relocateFolderProject(project,savedProjectsDirectory),profile:{...DEFAULT_PROFILE,...project.profile,httpPort:project.profile?.httpPort??10080+index*2,httpsPort:project.profile?.httpsPort??10081+index*2}})),blueprints:[],branchEnvironments:saved?.branchEnvironments??[],components:[],componentPacks:COMPONENT_PACKS,runtimePackages:[],projectHealth:[],productionParity:[],preflightReports:[],testLabReports:[],secretVault:this.vaultMetadata(),portConflicts:[],portBindings:[],serviceDependencies:SERVICE_DEPENDENCIES,startProfiles:saved?.startProfiles??defaultStartProfiles(),actionOperations:(saved?.actionOperations??[]).map((item:OperationRecord)=>item.status==='running'||item.status==='queued'?{...item,status:'failed',progress:Math.min(item.progress,99),message:'Onderbroken doordat LocalDeck werd afgesloten.',updatedAt:new Date().toISOString(),finishedAt:new Date().toISOString(),canCancel:false}:item),safeChanges:saved?.safeChanges??[],runtimeLifecycle:[],engineeringReports:saved?.engineeringReports??[],apiWorkspaces:saved?.apiWorkspaces??[],apiRuns:saved?.apiRuns??[],webhookEndpoints:(saved?.webhookEndpoints??[]).map(normalizeWebhookEndpoint),webhookEvents:saved?.webhookEvents??[],workers:(saved?.workers??[]).map((item:WorkerProcessInfo)=>({...item,status:'stopped',pid:undefined,stoppedAt:new Date().toISOString()})),replayCaptures:saved?.replayCaptures??[],devDrive:{supported:false,drive:path.parse(this.projectsDirectory).root,isDevDrive:false,status:'unsupported',detail:'Nog niet gecontroleerd.',securityMode:'Windows Defender standaardbeleid',checkedAt:new Date().toISOString()},crashRecovery:{sessionId:crypto.randomUUID(),uncleanShutdownDetected:unclean,recoveredServices:[],status:unclean?'detected':'clean',detail:unclean?'De vorige LocalDeck-sessie is niet netjes afgesloten.':'Vorige sessie is netjes afgesloten.',checkedAt:new Date().toISOString()},atomicUpdate:{status:'idle',lastKnownGoodVersion:saved?.atomicUpdate?.lastKnownGoodVersion??APP_VERSION,checkedAt:new Date().toISOString(),detail:'Geen update in behandeling.',...saved?.atomicUpdate,currentVersion:APP_VERSION},releaseReadiness:{score:0,status:'warning',checkedAt:new Date().toISOString(),checks:[]},inspectorEvents:[],resourceUsage:{capturedAt:new Date().toISOString(),appMemoryMb:0,serviceMemoryMb:0,totalMemoryMb:0,processes:[]},shares:[],databases:saved?.databases??[],mailAddresses:saved?.mailAddresses??[],backups:[],snapshots:saved?.snapshots??[],tasks:(saved?.tasks??DEFAULT_TASKS).map((task:ProjectTask)=>task.id==='npm-dev'?{...task,id:'npm-test',name:'npm test',args:['test','--','--run'],category:'test'}:task),securityFindings:[],plugins:saved?.plugins??BUILT_IN_PLUGINS,repairActions:[],offlineRuntime:{status:'not-prepared',packages:0,requiredPackages:14},phpVersions:['8.2','8.3','8.4','8.5','8.6'].map(version=>({version,installed:existsSync(path.join(this.dataDirectory,`php-${version}`,'php.exe'))||version==='8.5'&&existsSync(path.join(this.dataDirectory,'php','php.exe')),active:(saved?.settings?.defaultPhpVersion??'8.5')===version})),phpExtensions:[],installation:{status:native?'installed':'not-installed',progress:native?100:0,message:native?'Windows-runtime gereed':marker?'Runtime-installatie is onvolledig. Klik op Nu installeren om te herstellen.':'Runtime nog niet geïnstalleerd'},diagnostics:[],update:{status:'idle',...(saved?.update??{}),currentVersion:APP_VERSION,history:saved?.update?.history?.length?saved.update.history:BUILT_IN_UPDATE_HISTORY},settings:{startWithWindows:false,minimizeToTray:true,telemetry:false,privacyMode:false,language:detectedLanguage(),defaultPhpVersion:'8.5',localDomainSuffix:'localhost',autoBackup:true,backupRetention:7,runtimeMode:'application',serviceAutoStart:true,autoRestart:true,restoreServicesAfterCrash:true,atomicUpdates:true,autoUpdateCheck:false,updateChannel:APP_VERSION.includes('-')?'beta':'stable',updateFeedUrl:defaultUpdateFeedUrl(),firstRunComplete:false,backupSchedule:'daily',webControlEnabled:true,webControlPort:7331,dnsMode:'hosts',mailMode:'capture',mailMaxMessages:1000,mailMaxAgeDays:30,smtpHost:'127.0.0.1',smtpPort:1025,smtpUsername:'',requireSignedUpdates:false,trustedUpdatePublisher:'',trustedPackPublisher:'',combinedLogs:true,securityScanOnStart:true,resourceSaver:false,idleStopMinutes:0,lanSharingEnabled:false,mcpEnabled:true,offlineFirst:true,...saved?.settings,simulationMode:this.allowSimulation&&!native,dataDirectory:this.dataDirectory,projectsDirectory:this.projectsDirectory,folderMode:this.folderMode},logs:[]};
+  this.state={services:SERVICES.map(s=>({...s,...saved?.services?.find((x:ServiceState)=>x.id===s.id),status:'stopped',health:'unknown',installed:this.binaryExists(s.id)})),projects:(saved?.projects??[]).map((project:Project,index:number)=>normalizeProject({...this.relocateFolderProject(project,savedProjectsDirectory),profile:{...DEFAULT_PROFILE,...project.profile,httpPort:project.profile?.httpPort??10080+index*2,httpsPort:project.profile?.httpsPort??10081+index*2}})),blueprints:[],branchEnvironments:saved?.branchEnvironments??[],components:[],componentPacks:COMPONENT_PACKS,runtimePackages:[],projectHealth:[],productionParity:[],preflightReports:[],testLabReports:[],secretVault:this.vaultMetadata(),portConflicts:[],portBindings:[],serviceDependencies:SERVICE_DEPENDENCIES,startProfiles:saved?.startProfiles??defaultStartProfiles(),actionOperations:(saved?.actionOperations??[]).map((item:OperationRecord)=>item.status==='running'||item.status==='queued'?{...item,status:'failed',progress:Math.min(item.progress,99),message:'Onderbroken doordat LocalDeck werd afgesloten.',updatedAt:new Date().toISOString(),finishedAt:new Date().toISOString(),canCancel:false}:item),safeChanges:saved?.safeChanges??[],runtimeLifecycle:[],engineeringReports:saved?.engineeringReports??[],apiWorkspaces:saved?.apiWorkspaces??[],apiRuns:saved?.apiRuns??[],webhookEndpoints:(saved?.webhookEndpoints??[]).map(normalizeWebhookEndpoint),webhookEvents:saved?.webhookEvents??[],workers:(saved?.workers??[]).map((item:WorkerProcessInfo)=>({...item,status:'stopped',pid:undefined,stoppedAt:new Date().toISOString()})),replayCaptures:saved?.replayCaptures??[],devDrive:{supported:false,drive:path.parse(this.projectsDirectory).root,isDevDrive:false,status:'unsupported',detail:'Nog niet gecontroleerd.',securityMode:'Windows Defender standaardbeleid',checkedAt:new Date().toISOString()},crashRecovery:{sessionId:crypto.randomUUID(),uncleanShutdownDetected:unclean,recoveredServices:[],status:unclean?'detected':'clean',detail:unclean?'De vorige LocalDeck-sessie is niet netjes afgesloten.':'Vorige sessie is netjes afgesloten.',checkedAt:new Date().toISOString()},atomicUpdate:{status:'idle',lastKnownGoodVersion:saved?.atomicUpdate?.lastKnownGoodVersion??APP_VERSION,checkedAt:new Date().toISOString(),detail:'Geen update in behandeling.',...saved?.atomicUpdate,currentVersion:APP_VERSION},releaseReadiness:{score:0,status:'warning',checkedAt:new Date().toISOString(),checks:[]},inspectorEvents:[],resourceUsage:{capturedAt:new Date().toISOString(),appMemoryMb:0,serviceMemoryMb:0,totalMemoryMb:0,processes:[]},shares:[],databases:saved?.databases??[],mailAddresses:saved?.mailAddresses??[],backups:[],snapshots:saved?.snapshots??[],tasks:(saved?.tasks??DEFAULT_TASKS).map((task:ProjectTask)=>task.id==='npm-dev'?{...task,id:'npm-test',name:'npm test',args:['test','--','--run'],category:'test'}:task),securityFindings:[],plugins:saved?.plugins??BUILT_IN_PLUGINS,repairActions:[],offlineRuntime:{status:'not-prepared',packages:0,requiredPackages:14},phpVersions:[],phpExtensions:[],installation:{status:native?'installed':'not-installed',progress:native?100:0,message:native?'Windows-runtime gereed':marker?'Runtime-installatie is onvolledig. Klik op Nu installeren om te herstellen.':'Runtime nog niet geïnstalleerd'},diagnostics:[],update:{status:'idle',...(saved?.update??{}),currentVersion:APP_VERSION,history:saved?.update?.history?.length?saved.update.history:BUILT_IN_UPDATE_HISTORY},settings:{startWithWindows:false,minimizeToTray:true,telemetry:false,privacyMode:false,language:detectedLanguage(),defaultPhpVersion:'8.5',localDomainSuffix:native&&!this.localTest?'local':'localhost',autoBackup:true,backupRetention:7,runtimeMode:'application',serviceAutoStart:true,autoRestart:true,restoreServicesAfterCrash:true,atomicUpdates:true,autoUpdateCheck:false,autoCatalogSync:false,updateChannel:APP_VERSION.includes('-')?'beta':'stable',updateFeedUrl:defaultUpdateFeedUrl(),firstRunComplete:false,backupSchedule:'daily',webControlEnabled:true,webControlPort:7331,dnsMode:'hosts',mailMode:'capture',mailMaxMessages:1000,mailMaxAgeDays:30,smtpHost:'127.0.0.1',smtpPort:1025,smtpUsername:'',requireSignedUpdates:false,trustedUpdatePublisher:'',trustedPackPublisher:'',combinedLogs:true,securityScanOnStart:true,resourceSaver:false,idleStopMinutes:0,lanSharingEnabled:false,mcpEnabled:true,offlineFirst:true,...saved?.settings,simulationMode:this.allowSimulation&&!native,dataDirectory:this.dataDirectory,projectsDirectory:this.projectsDirectory,folderMode:this.folderMode},logs:[]};
   if([OFFICIAL_STABLE_UPDATE_FEED,OFFICIAL_BETA_UPDATE_FEED].includes(this.state.settings.updateFeedUrl))this.state.settings.updateFeedUrl=this.state.settings.updateChannel==='beta'?OFFICIAL_BETA_UPDATE_FEED:OFFICIAL_STABLE_UPDATE_FEED;
   // A manual check belongs to this session. Never reuse download state or links from older versions.
   this.state.settings.autoUpdateCheck=false;
@@ -155,9 +219,10 @@ export class RuntimeManager extends EventEmitter{
    ...(sameVersion?{latestVersion:prior.latestVersion,checkedAt:prior.checkedAt}:{})
   };
   this.state.settings.interfaceMode=this.state.settings.interfaceMode??'simple';
+  this.refreshPhpPackages();
   this.state.services.find(service=>service.id==='php')!.version=this.state.settings.defaultPhpVersion;
   this.relocateNativeConfiguration();const projectsChanged=this.syncFolderProjects();this.configurePhpMyAdminAutoLogin();this.refreshPhpExtensions();this.refreshBackups();this.refreshSnapshots();this.refreshOfflineRuntime();this.refreshComponents();this.refreshComponentPacks();this.refreshBlueprints();this.refreshRuntimeLifecycle();this.refreshResources();this.writeLandingMetadata();if(this.managedSites&&native||this.folderMode){this.writeVhosts();this.persist()}else if(projectsChanged)this.persist();this.runProjectDoctor();this.assessReleaseReadiness();
-  this.log('info','Systeem',native?'Native Windows-runtime gevonden.':'Veilige simulatiemodus actief.');void this.runDiagnostics();
+  this.log('info','Systeem',native?'Native Windows-runtime gevonden.':this.state.settings.simulationMode?'Veilige simulatiemodus actief.':this.state.installation.message);void this.runDiagnostics();
  }
  private runtimeComplete(){const r=this.dataDirectory;return[path.join(r,'runtime.json'),path.join(r,'apache','bin','httpd.exe'),path.join(r,'php','php.exe'),path.join(r,'php','php-cgi.exe'),path.join(r,'mysql','bin','mysqld.exe'),path.join(r,'phpmyadmin','index.php'),path.join(r,'mailpit','mailpit.exe'),path.join(r,'redis','redis-server.exe')].every(existsSync)}
  private get localTest(){return existsSync(path.join(this.dataDirectory,'..','localdeck-test.json'))}
@@ -176,6 +241,7 @@ export class RuntimeManager extends EventEmitter{
    return existsSync(files.certificateFile)&&existsSync(files.keyFile);
   });
  }
+ get interfaceLanguage(){return this.state.settings.language}
  private relocateNativeConfiguration(){
   const slash=(value:string)=>path.resolve(value).replace(/\\/g,'/'),apacheConfig=path.join(this.dataDirectory,'apache','conf','httpd-localdeck.conf');
   const apacheCurrent=readTextIfPresent(apacheConfig);
@@ -192,7 +258,7 @@ export class RuntimeManager extends EventEmitter{
   const mysqlConfig=path.join(this.dataDirectory,'my.ini');
   const mysqlCurrent=readTextIfPresent(mysqlConfig);
   if(mysqlCurrent!==undefined){
-   const relocated=mysqlCurrent
+   const relocated=localMysqlProfile(mysqlCurrent)
     .replace(/^basedir=.*$/m,`basedir=${slash(path.join(this.dataDirectory,'mysql'))}`)
     .replace(/^datadir=.*$/m,`datadir=${slash(path.join(this.dataDirectory,'mysql-data'))}`);
    if(relocated!==mysqlCurrent)writeFileSync(mysqlConfig,relocated);
@@ -211,11 +277,16 @@ export class RuntimeManager extends EventEmitter{
  private refreshProjectCertificates(){for(const project of this.state.projects){const files=this.certificatePaths(project),active=project.secure&&existsSync(files.certificateFile)&&existsSync(files.keyFile);project.certificate={status:project.secure?active?'active':'missing':'disabled',...(active?{certificateFile:files.certificateFile,keyFile:files.keyFile}:{})}}}
  refreshProjectConfiguration(){this.refreshProjectCertificates();this.writeVhosts();this.runProjectDoctor();this.persist();this.emit('change',this.snapshot());return this.snapshot()}
  private get managedSites(){return this.folderMode||this.projectsDirectory===path.join(this.dataDirectory,'www')&&this.webRootDirectory===this.projectsDirectory&&!this.state.settings.simulationMode}
- private syncFolderProjects(){if(!this.managedSites||!existsSync(this.projectsDirectory))return false;try{plainPath(this.projectsDirectory)}catch{return false}let changed=false;for(const entry of readdirSync(this.projectsDirectory,{withFileTypes:true})){if(!entry.isDirectory()||entry.isSymbolicLink()||entry.name.startsWith('.'))continue;const projectPath=path.join(this.projectsDirectory,entry.name),key=path.resolve(projectPath).toLowerCase();if(this.state.projects.some(project=>path.resolve(project.path).toLowerCase()===key))continue;try{plainPath(projectPath);plainPath(path.join(projectPath,'public'))}catch{continue}const detected=this.detectProject(projectPath),hasEntry=['index.php','index.html','composer.json','wp-config.php'].some(file=>existsSync(path.join(projectPath,file)))||existsSync(path.join(projectPath,'public','index.php'));if(!hasEntry)continue;const baseSlug=entry.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'website';let slug=baseSlug,suffix=2;while(this.state.projects.some(project=>project.domain===this.localDomain(slug)))slug=`${baseSlug}-${suffix++}`;let httpPort=this.localTest&&!this.sharedProjectPorts?14080:10080;const used=new Set([...this.state.services.map(service=>service.port),...this.state.projects.flatMap(project=>[project.profile?.httpPort,project.profile?.httpsPort])].filter((port):port is number=>Boolean(port)));while(used.has(httpPort)||used.has(httpPort+1))httpPort+=2;this.state.projects.push(normalizeProject({id:crypto.randomUUID(),name:entry.name,path:projectPath,documentRoot:detected.documentRoot,domain:this.localDomain(slug),phpVersion:this.state.settings.defaultPhpVersion,secure:false,createdAt:new Date().toISOString(),template:detected.template,profile:{...DEFAULT_PROFILE,isolated:this.localTest&&!this.sharedProjectPorts,httpPort,httpsPort:httpPort+1}}));changed=true}return changed}
+ private syncFolderProjects(){if(this.renaming||!this.managedSites||!existsSync(this.projectsDirectory))return false;try{plainPath(this.projectsDirectory)}catch{return false}let changed=false;for(const entry of readdirSync(this.projectsDirectory,{withFileTypes:true})){if(!entry.isDirectory()||entry.isSymbolicLink()||entry.name.startsWith('.'))continue;const projectPath=path.join(this.projectsDirectory,entry.name),key=path.resolve(projectPath).toLowerCase();if(this.state.projects.some(project=>path.resolve(project.path).toLowerCase()===key))continue;try{plainPath(projectPath);plainPath(path.join(projectPath,'public'))}catch{continue}const detected=this.detectProject(projectPath),hasEntry=['index.php','index.html','composer.json','wp-config.php'].some(file=>existsSync(path.join(projectPath,file)))||existsSync(path.join(projectPath,'public','index.php'));if(!hasEntry)continue;const baseSlug=entry.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'website';let slug=baseSlug,suffix=2;while(this.state.projects.some(project=>project.domain===this.localDomain(slug)||project.localAliases?.some(a=>a.domain===this.localDomain(slug))))slug=`${baseSlug}-${suffix++}`;let httpPort=this.localTest&&!this.sharedProjectPorts?14080:10080;const used=new Set([...this.state.services.map(service=>service.port),...this.state.projects.flatMap(project=>[project.profile?.httpPort,project.profile?.httpsPort])].filter((port):port is number=>Boolean(port)));while(used.has(httpPort)||used.has(httpPort+1))httpPort+=2;this.state.projects.push(normalizeProject({id:crypto.randomUUID(),name:entry.name,path:projectPath,documentRoot:detected.documentRoot,domain:this.localDomain(slug),phpVersion:this.state.settings.defaultPhpVersion,secure:this.state.settings.localDomainSuffix==='local'&&this.localHttpsConfigured,createdAt:new Date().toISOString(),template:detected.template,profile:{...DEFAULT_PROFILE,isolated:this.localTest&&!this.sharedProjectPorts,httpPort,httpsPort:httpPort+1}}));changed=true}return changed}
  private persist(){const clean={services:this.state.services.map(({status,health,pid,error,...s})=>s),serviceIntent:this.serviceIntent,projects:this.state.projects,branchEnvironments:this.state.branchEnvironments,databases:this.state.databases,mailAddresses:this.state.mailAddresses,snapshots:this.state.snapshots,tasks:this.state.tasks,plugins:this.state.plugins,atomicUpdate:this.state.atomicUpdate,update:{...this.state.update,showPopup:false},startProfiles:this.state.startProfiles,actionOperations:this.state.actionOperations.slice(0,100),safeChanges:this.state.safeChanges.slice(0,100),engineeringReports:this.state.engineeringReports.slice(0,100),apiWorkspaces:this.state.apiWorkspaces,apiRuns:this.state.apiRuns.slice(0,100),webhookEndpoints:this.state.webhookEndpoints,webhookEvents:this.state.webhookEvents.slice(0,200),workers:this.state.workers.map(({pid,...worker})=>({...worker,status:'stopped' as const})),replayCaptures:this.state.replayCaptures.slice(0,100),settings:this.state.settings};const tmp=`${this.stateFile}.tmp`;writeFileSync(tmp,JSON.stringify(clean,null,2));renameSync(tmp,this.stateFile)}
+ private routes?:LocalRoutes;
  snapshot():AppState{
   this.refreshProjectCertificates();
   const copy=structuredClone(this.state);
+  copy.projects=copy.projects.map(p=>structuredClone(this.effectiveProject(p)));
+  this.routes??=new LocalRoutes(this.dataDirectory);
+  const port=copy.services.find(s=>s.id==='apache')?.port;
+  for(const p of copy.projects)p.siteUrl=addressForProject(p,this.routes.verified(p),port,this.sharedHttpsPort);
   for(const service of copy.services){
    const pending=this.commands.pending(service.id);
    if(pending)service.pending=pending;
@@ -226,8 +297,63 @@ export class RuntimeManager extends EventEmitter{
  reloadPersistedState(){const saved=this.loadSaved();if(!saved)return this.snapshot();for(const service of this.state.services){const persisted=saved.services?.find((item:ServiceState)=>item.id===service.id);if(persisted)Object.assign(service,{port:persisted.port,version:persisted.version,installed:this.binaryExists(service.id)})}this.serviceIntent=saved.serviceIntent??this.serviceIntent;this.state.projects=(saved.projects??this.state.projects).map((project:Project,index:number)=>normalizeProject({...this.relocateFolderProject(project,saved.settings?.projectsDirectory),profile:{...DEFAULT_PROFILE,...project.profile,httpPort:project.profile?.httpPort??10080+index*2,httpsPort:project.profile?.httpsPort??10081+index*2}}));this.state.branchEnvironments=saved.branchEnvironments??this.state.branchEnvironments;this.state.databases=saved.databases??this.state.databases;this.state.mailAddresses=saved.mailAddresses??this.state.mailAddresses;this.state.snapshots=saved.snapshots??this.state.snapshots;this.state.tasks=saved.tasks??this.state.tasks;this.state.plugins=saved.plugins??this.state.plugins;this.state.startProfiles=saved.startProfiles??this.state.startProfiles;this.state.actionOperations=saved.actionOperations??this.state.actionOperations;this.state.safeChanges=saved.safeChanges??this.state.safeChanges;this.state.engineeringReports=saved.engineeringReports??this.state.engineeringReports;this.state.apiWorkspaces=saved.apiWorkspaces??this.state.apiWorkspaces;this.state.apiRuns=saved.apiRuns??this.state.apiRuns;this.state.webhookEndpoints=(saved.webhookEndpoints??this.state.webhookEndpoints).map(normalizeWebhookEndpoint);this.state.webhookEvents=saved.webhookEvents??this.state.webhookEvents;this.state.replayCaptures=saved.replayCaptures??this.state.replayCaptures;this.state.atomicUpdate={...this.state.atomicUpdate,...saved.atomicUpdate,currentVersion:APP_VERSION};this.vaultRecords=this.loadVault();this.state.secretVault=this.vaultMetadata();const native=this.runtimeComplete();this.state.settings={...this.state.settings,...saved.settings,simulationMode:this.allowSimulation&&!native,dataDirectory:this.dataDirectory,projectsDirectory:this.projectsDirectory,folderMode:this.folderMode};const projectsChanged=this.syncFolderProjects(),phpService=this.state.services.find(service=>service.id==='php');if(phpService)phpService.version=this.state.settings.defaultPhpVersion;if(this.state.installation.status!=='installing')this.state.installation={status:native?'installed':'not-installed',progress:native?100:0,message:native?'Windows-runtime gereed':'Runtime ontbreekt of is onvolledig. Klik op Nu installeren.'};this.state.phpVersions.forEach(version=>version.active=version.version===this.state.settings.defaultPhpVersion);this.refreshPhpExtensions();this.refreshBackups();this.refreshSnapshots();this.refreshOfflineRuntime();this.refreshComponents();this.refreshComponentPacks();this.refreshBlueprints();this.refreshRuntimeLifecycle();this.refreshResources();this.runProjectDoctor();this.assessReleaseReadiness();if(projectsChanged){this.writeVhosts();this.persist()}this.emit('change',this.snapshot());return this.snapshot()}
  private log(level:LogEntry['level'],source:string,message:string){if(!message)return;this.state.logs.unshift({id:crypto.randomUUID(),at:new Date().toISOString(),level,source,message:message.slice(0,3000)});this.state.logs=this.state.logs.slice(0,500);this.emit('change',this.snapshot())}
  private binaryPath(id:ServiceId){const r=this.dataDirectory,selectedPhp=this.state?.settings?.defaultPhpVersion??'8.5',phpDir=existsSync(path.join(r,`php-${selectedPhp}`))?path.join(r,`php-${selectedPhp}`):path.join(r,'php');return id==='apache'?path.join(r,'apache','bin','httpd.exe'):id==='php'?path.join(phpDir,'php-cgi.exe'):id==='mysql'?path.join(r,'mysql','bin','mysqld.exe'):id==='phpmyadmin'?path.join(phpDir,'php.exe'):id==='mail'?path.join(r,'mailpit','mailpit.exe'):path.join(r,'redis','redis-server.exe')}
- private phpDirectory(version:string){const current=path.join(this.dataDirectory,'php'),versioned=path.join(this.dataDirectory,`php-${version}`);if(version==='8.5'&&existsSync(path.join(current,'php-cgi.exe')))return current;return existsSync(path.join(versioned,'php-cgi.exe'))?versioned:version===this.state.settings.defaultPhpVersion?current:versioned}
- private phpPort(version:string){const base=this.state.services.find(service=>service.id==='php')?.port??9000;if(version===this.state.settings.defaultPhpVersion)return base;const versions=['8.2','8.3','8.4','8.5','8.6'];return base+10+Math.max(0,versions.indexOf(version))}
+ private phpTrials=new Map<string,PhpConfig>();
+ private extraPhp=new Map<string,string>();
+ refreshPhpPackages(){
+  const extras=listExtraPhp(this.dataDirectory);
+  this.extraPhp=new Map(extras.map(x=>[x.version,x.dir]));
+  // The installer can add bundled binaries after the dashboard has opened.
+  this.state.phpVersions=['8.2','8.3','8.4','8.5','8.6'].map(version=>({
+   version,active:version===this.state.settings.defaultPhpVersion,
+   installed:existsSync(path.join(this.dataDirectory,`php-${version}`,'php.exe'))||
+    version==='8.5'&&existsSync(path.join(this.dataDirectory,'php','php.exe'))
+  }));
+  for(const {version} of extras)this.state.phpVersions.push({version,installed:true,active:false});
+ }
+ private effectiveProject(p:Project):Project{
+  const c=this.phpTrials.get(p.id);
+  return c?{...p,phpVersion:c.version,phpFollow:c.follow,phpConfig:c}:p;
+ }
+ projectPhpEnv(id:string):Record<string,string>{
+  const base=this.state.projects.find(p=>p.id===id);
+  if(!base)throw Error('Project niet gevonden.');
+  const p=this.effectiveProject(base);
+  return {PHPRC:p.phpConfig?siteIni(this.dataDirectory,id,p.phpVersion):this.phpDirectory(p.phpVersion),PHP_INI_SCAN_DIR:'',XDEBUG_CONFIG:'',XDEBUG_MODE:p.phpConfig?.xdebug?'debug':'off'};
+ }
+ setPhpTrial(id:string,config?:PhpConfig){
+  const p=this.state.projects.find(item=>item.id===id);
+  if(!p)throw Error('Project niet gevonden.');
+  const selected=config?.version??p.phpVersion;
+  if(!this.state.phpVersions.some(v=>v.version===selected&&v.installed))throw Error('PHP niet beschikbaar.');
+  if(!this.state.settings.simulationMode)activatePhp(this.dataDirectory,id,selected,this.phpDirectory(selected),config??p.phpConfig);
+  if(config)this.phpTrials.set(id,config);else this.phpTrials.delete(id);
+  this.emit('change',this.snapshot());
+ }
+ cancelPhpTrials(){for(const id of this.phpTrials.keys()){
+  if(this.state.projects.some(p=>p.id===id))this.setPhpTrial(id);
+  else this.phpTrials.delete(id);
+ }}
+ commitPhp(id:string,config:PhpConfig,previous:PhpConfig){
+  const p=this.state.projects.find(item=>item.id===id);
+  if(!p||!this.phpTrials.has(id))throw Error('PHP-wijziging niet actief.');
+  const old=structuredClone(p);
+  this.phpTrials.delete(id);
+  p.phpHistory=[{at:new Date().toISOString(),config:previous},...p.phpHistory??[]].slice(0,12);
+  p.phpVersion=config.version;p.phpFollow=config.follow;p.phpConfig=config;
+  try{
+   this.writeProjectManifest(id);
+   this.writeVhosts();this.refreshComponents();this.refreshRuntimeLifecycle();this.refreshBlueprints();
+   this.persist();
+  }catch(e){
+   this.state.projects[this.state.projects.indexOf(p)]=old;
+   this.setPhpTrial(id);
+   throw e;
+  }
+  this.log('success','PHP Manager',p.name+' · PHP '+config.version);
+  this.emit('change',this.snapshot());
+ }
+ private phpDirectory(version:string){const extra=this.extraPhp.get(version);if(extra)return extra;if(!phpKey(version))throw Error('PHP-versie ongeldig.');const current=path.join(this.dataDirectory,'php'),versioned=path.join(this.dataDirectory,`php-${version}`);if(version==='8.5'&&existsSync(path.join(current,'php-cgi.exe')))return current;return existsSync(path.join(versioned,'php-cgi.exe'))?versioned:versioned}
+ private phpPort(version:string){const base=this.state.services.find(service=>service.id==='php')?.port??9000;if(version===this.state.settings.defaultPhpVersion)return base;const versions=this.state.phpVersions.map(v=>v.version);return base+10+Math.max(0,versions.indexOf(version))}
  private binaryExists(id:ServiceId){if(id==='phpmyadmin')return existsSync(this.binaryPath(id))&&existsSync(path.join(this.dataDirectory,'phpmyadmin','index.php'));return existsSync(this.binaryPath(id))}
  invalidatePortInspection(){this.windowsPortSnapshot=undefined}
  private listenerSnapshot(){
@@ -242,6 +368,9 @@ export class RuntimeManager extends EventEmitter{
   const child=id==='php'?this.phpProcesses.get(version):this.processes.get(id);
   const winService=this.state.settings.runtimeMode==='windows-service',pool=id==='php'&&version!==this.state.settings.defaultPhpVersion?'php'+version.replace('.',''):id;
   const wrapper=winService?path.join(this.dataDirectory,'services','LocalDeck-'+pool+'.exe'):undefined;
+  if(!winService&&id==='mysql'&&this.resumedMysql)return matchesMysqlSession(this.dataDirectory,this.resumedMysql,owner);
+  const resumed=this.resumedServices.get(id)?.find(item=>id!=='php'||item.version===version);
+  if(!winService&&resumed)return matchesReceipt(resumed,owner);
   const exe=id==='php'?path.join(this.phpDirectory(version),'php-cgi.exe'):this.binaryPath(id);
   return matchesServiceOwner(owner,exe,child?.exitCode===null?child.pid:undefined,wrapper);
  }
@@ -253,7 +382,17 @@ export class RuntimeManager extends EventEmitter{
   if(!this.ownedListener(id,owner,version))throw new Error(label+': de eigenaar van poort '+port+' is niet het verwachte LocalDeck-proces. Controleer de poort.');
   for(let attempt=0;attempt<3;attempt++){
    if(child.exitCode!==null)break;
-   if(await probeService(id,port))return owner!.pid;
+   if(await probeService(id,port)){
+    if(id==='mysql'&&child.pid&&child.exitCode===null&&this.processes.get(id)===child){
+     try{saveMysqlSession(this.dataDirectory,port,child.pid,owner!)}
+     catch{this.log('warning','MySQL','Procesgegevens voor sessieherstel konden niet worden bewaard.')}
+    }else if(id!=='mysql'&&child.pid&&child.exitCode===null){
+     const endpoint=this.endpoints(service).find(item=>item.port===port&&item.version===version);
+     if(endpoint)try{writeServiceReceipt(this.dataDirectory,endpoint,child.pid,owner!)}
+     catch{this.log('warning',service.name,'Procesgegevens voor sessieherstel konden niet worden bewaard.')}
+    }
+    return owner!.pid;
+   }
    await new Promise(resolve=>setTimeout(resolve,200));
   }
   throw new Error(label+' luistert op '+port+' maar de protocolcontrole is mislukt. Controleer het logboek.');
@@ -271,10 +410,97 @@ export class RuntimeManager extends EventEmitter{
   const child=spawn('powershell.exe',args,{windowsHide:true,shell:false,stdio:['ignore','pipe','pipe']});let step=5,lastMessage='';
   const consume=(d:unknown)=>{const lines=String(d).split(/\r?\n/).map(x=>x.trim()).filter(Boolean);for(const line of lines){lastMessage=line;step=Math.min(94,step+4);this.state.installation.progress=step;this.state.installation.message=line;this.log('info','Installer',line)}};
   child.stdout.on('data',consume);child.stderr.on('data',consume);
-  return new Promise<AppState>((resolve,reject)=>{child.once('error',error=>{this.state.installation={status:'failed',progress:0,message:`Installer kon niet starten: ${error.message}`,finishedAt:new Date().toISOString()};reject(new Error(this.state.installation.message))});child.on('exit',async code=>{if(code===0&&this.runtimeComplete()){this.state.installation={status:'installed',progress:100,message:'Runtime geïnstalleerd',finishedAt:new Date().toISOString()};this.state.settings.simulationMode=false;this.state.services.forEach(s=>s.installed=this.binaryExists(s.id));this.configurePhpMyAdminAutoLogin();this.writeVhosts();this.writeLandingMetadata();this.persist();await this.runDiagnostics();this.log('success','Installer','Native Windows-runtime is gereed.');resolve(this.snapshot())}else{const detail=lastMessage?`: ${lastMessage}`:'';this.state.installation={status:'failed',progress:0,message:`Installatie afgebroken (code ${code??'onbekend'})${detail}`,finishedAt:new Date().toISOString()};this.log('error','Installer',this.state.installation.message);reject(new Error(this.state.installation.message))}})})
+  return new Promise<AppState>((resolve,reject)=>{child.once('error',error=>{this.state.installation={status:'failed',progress:0,message:`Installer kon niet starten: ${error.message}`,finishedAt:new Date().toISOString()};reject(new Error(this.state.installation.message))});child.on('exit',async code=>{if(code===0&&this.runtimeComplete()){this.state.installation={status:'installed',progress:100,message:'Runtime geïnstalleerd',finishedAt:new Date().toISOString()};this.state.settings.simulationMode=false;this.state.services.forEach(s=>s.installed=this.binaryExists(s.id));this.refreshPhpPackages();this.refreshPhpExtensions();this.refreshComponents();this.refreshRuntimeLifecycle();this.configurePhpMyAdminAutoLogin();this.writeVhosts();this.writeLandingMetadata();this.persist();await this.runDiagnostics();this.log('success','Installer','Native Windows-runtime is gereed.');resolve(this.snapshot())}else{const detail=lastMessage?`: ${lastMessage}`:'';this.state.installation={status:'failed',progress:0,message:`Installatie afgebroken (code ${code??'onbekend'})${detail}`,finishedAt:new Date().toISOString()};this.log('error','Installer',this.state.installation.message);reject(new Error(this.state.installation.message))}})})
   }
- async toggleService(id:ServiceId){const service=this.state.services.find(s=>s.id===id);if(!service)throw new Error('Onbekende service');if(!service.installed&&!this.state.settings.simulationMode)throw new Error(`${service.name} ontbreekt. Installeer eerst de Windows-runtime via Installatie → Nu installeren.`);if(this.state.settings.runtimeMode==='windows-service'&&!this.state.settings.simulationMode)throw new Error('Gebruik Windows-servicebeheer voor deze service.');
+ async setRenameApache(active:boolean){
+  if(!this.renaming)throw Error('Geen hernoemactie actief.');
+  const apache=this.state.services.find(s=>s.id==='apache');
+  if(!apache)throw Error('Apache ontbreekt.');
+  if((apache.status==='running')!==active)await this.toggleService('apache',true);
+ }
+ // No credentials until the prior launch, executable, listener, MySQL greeting
+ // and PID file in our data directory have all been confirmed, including a
+ // fresh process snapshot after probing. Never adopt based on an exe alone.
+ private async reconnectMysql(service:ServiceState){
+  if(this.closing||this.hasProcess('mysql')||this.state.settings.runtimeMode!=='application'||this.state.settings.simulationMode)return false;
+  const session=readMysqlSession(this.dataDirectory);
+  if(!session||session.port!==service.port)return false;
+  // Only the foreground session that holds the single-instance lock can
+  // resume a database. CLI and MCP managers never call beginSession().
+  if(this.loadSession()?.sessionId!==this.state.crashRecovery.sessionId)return false;
+  const matches=async()=>{
+   const owner=(await this.listenerSnapshot()).get(session.port);
+   return !this.closing&&!this.hasProcess('mysql')&&this.state.settings.runtimeMode==='application'&&
+    this.loadSession()?.sessionId===this.state.crashRecovery.sessionId&&
+    canResumeMysql(this.dataDirectory,session,service.port,owner);
+  };
+  if(!await matches()||!await probeService('mysql',session.port))return false;
+  this.invalidatePortInspection();
+  if(!await matches())return false;
+  this.resumedMysql=session;
+  this.runningPorts.set('mysql',session.port);
+  service.pid=session.pid;service.status='running';service.health='healthy';delete service.error;
+  this.log('success','MySQL','Opnieuw verbonden met de eigen MySQL-server op poort '+session.port+' · PID '+session.pid+'.');
+  return true;
+ }
+ private endpoints(service:ServiceState):ServiceEndpoint[]{
+  const {id,port}=service;
+  if(id==='mysql')return [];
+  if(id!=='php')return [{id,port,exe:this.binaryPath(id)}];
+  return [...new Set([this.state.settings.defaultPhpVersion,...this.state.projects.map(p=>p.phpVersion)])].map(version=>({
+   id,version,exe:path.join(this.phpDirectory(version),'php-cgi.exe'),port:this.phpPort(version)
+  }));
+ }
+ private async reconnectService(service:ServiceState){
+  const {id,port}=service;
+  if(id==='mysql')return this.reconnectMysql(service);
+  const current=()=>!this.closing&&!this.hasProcess(id)&&this.state.settings.runtimeMode==='application'&&
+   !this.state.settings.simulationMode&&service.port===port&&this.loadSession()?.sessionId===this.state.crashRecovery.sessionId;
+  if(!current())return false;
+  const endpoints=this.endpoints(service);
+  const owners=await this.listenerSnapshot();
+  const verified:ResumedService[]=[];
+  for(const endpoint of endpoints){
+   const session=previousService(this.dataDirectory,endpoint,owners.get(endpoint.port));
+   if(!session)return false;
+   verified.push(session);
+  }
+  if(!(await Promise.all(verified.map(item=>probeService(id,item.port)))).every(Boolean))return false;
+  this.invalidatePortInspection();
+  const fresh=await this.listenerSnapshot();
+  if(!current()||JSON.stringify(endpoints)!==JSON.stringify(this.endpoints(service))||
+   !verified.every(item=>matchesReceipt(item,fresh.get(item.port))&&fresh.get(item.port)?.address==='127.0.0.1'))return false;
+  this.resumedServices.set(id,verified);
+  this.runningPorts.set(id,port);
+  service.pid=verified[0].pid;service.status='running';service.health='healthy';delete service.error;
+  this.log('success',service.name,'Opnieuw verbonden met de eigen service op poort '+port+' · PID '+service.pid+'.');
+  return true;
+ }
+ // An identical executable without verified ownership is never sufficient.
+ private async separateProcess(id:ServiceId){
+  if((id!=='apache'&&id!=='mysql')||this.state.settings.simulationMode)return;
+  const expected=path.win32.normalize(this.binaryPath(id)).toLowerCase();
+  for(const [port,owner] of await this.listenerSnapshot()){
+   if(!owner.path||path.win32.normalize(owner.path).toLowerCase()!==expected||this.ownedListener(id,owner))continue;
+   return (id==='apache'?'Apache':'MySQL')+' uit deze LocalDeck-map draait al los op poort '+port+' (PID '+owner.pid+'). Sluit die instantie eerst normaal af. De poort is niet gewijzigd.';
+  }
+ }
+ private async checkApachePorts(primary:number){
+  const dir=path.join(this.dataDirectory,'apache','conf');
+  const read=(name:string)=>readTextIfPresent(path.join(dir,name))??'';
+  const ports=apacheListenPorts(read('httpd-localdeck.conf'),dir,read('localdeck-vhosts.conf'));
+  const owners=await this.listenerSnapshot();
+  for(const port of new Set([primary,...ports])){
+   const owner=owners.get(port);
+   if(!owner&&!await this.portReachable(port))continue;
+   const project=this.state.projects.find(p=>p.profile?.isolated&&[p.profile.httpPort,p.profile.httpsPort].includes(port));
+   const label=project?'projectpoort '+port+' ('+project.name+')':(port===this.sharedHttpsPort?'HTTPS-poort ':'poort ')+port;
+   throw Error('Apache kan niet starten: '+label+' is bezet'+(owner?' door '+(owner.name||'proces')+' (PID '+owner.pid+')':'')+'.');
+  }
+ }
+ async toggleService(id:ServiceId,renameApache=false){const service=this.state.services.find(s=>s.id===id);if(!service)throw new Error('Onbekende service');if(!service.installed&&!this.state.settings.simulationMode)throw new Error(`${service.name} ontbreekt. Installeer eerst de Windows-runtime via Installatie → Nu installeren.`);if(this.state.settings.runtimeMode==='windows-service'&&!this.state.settings.simulationMode)throw new Error('Gebruik Windows-servicebeheer voor deze service.');
   if(this.closing||this.changesInFlight.has(id))throw new Error(service.name+' wordt al gestart of gestopt. Probeer het zo opnieuw.');
+  if(this.renaming&&!(renameApache&&id==='apache'))throw Error('Wacht tot het project is hernoemd.');
   if(!this.state.settings.simulationMode){
    this.changesInFlight.add(id);
    clearTimeout(this.restartTimers.get(id));this.restartTimers.delete(id);
@@ -294,28 +520,48 @@ export class RuntimeManager extends EventEmitter{
   }
   if(service.status==='running'){service.status='stopped';delete service.pid;this.log('warning',service.name,`${service.name} is gestopt.`)}else{service.status='starting';this.emit('change',this.snapshot());await new Promise(r=>setTimeout(r,350));service.status='running';service.health='healthy';service.pid=Math.floor(2000+Math.random()*20000);this.log('success',service.name,`${service.name} luistert op poort ${service.port}.`)}this.serviceIntent[id]=service.status==='running';this.persist();return this.snapshot()}
  private terminateProcess(child:ChildProcess){if(child.exitCode!==null)return;try{if(child.pid)spawnSync('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'})}catch{}try{child.kill()}catch{}}
- private async stopNativeProcess(service:ServiceState,child:ChildProcess){
+ private async stopNativeProcess(service:ServiceState,child?:ChildProcess,stopWeb?:()=>Promise<void>){
   this.stopping.add(service.id);
   try{
-   if(service.id==='mysql'&&child.exitCode===null){
+   if(service.id==='mysql'&&(child?.exitCode===null||this.resumedMysql)){
+    const resumed=this.resumedMysql;
     await this.catalogRefresh?.catch(()=>{});
     // Use the port used at spawn, not a later edit to state.json or the X Protocol port.
     const port=this.runningPorts.get('mysql')??service.port;
     const verifiedPid=async()=>{
      this.invalidatePortInspection();
      const owner=(await this.listenerSnapshot()).get(port);
-     if(!owner||!this.ownedListener('mysql',owner)||child.exitCode!==null)
+     const active=resumed?canResumeMysql(this.dataDirectory,resumed,port,owner):child?.exitCode===null;
+     if(!owner||!active||!this.ownedListener('mysql',owner))
       throw new Error('MySQL niet geforceerd gestopt: de server op poort '+port+' is niet bevestigd als het eigen LocalDeck-proces. Controleer het logboek.');
      return owner.pid;
     };
     const pid=await verifiedPid();
     await stopMysqlGracefully(this.dataDirectory,port,pid,this.getDatabasePassword(),async()=>{
      if(await verifiedPid()!==pid)throw new Error('De MySQL-server is tijdens het afsluiten gewijzigd. Controleer de status.');
-    });
+    },stopWeb);
     const deadline=Date.now()+10000;
-    while(child.exitCode===null&&child.signalCode===null&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,125));
-    if(child.exitCode===null&&child.signalCode===null)throw new Error('MySQL sluit nog af. Wacht en probeer het opnieuw; het proces is niet geforceerd gestopt.');
-   }else if(service.id!=='mysql')this.terminateProcess(child);
+    const stillRunning=async()=>child?child.exitCode===null&&child.signalCode===null:
+     mysqlPidMatches(this.dataDirectory,pid)||await this.portReachable(port);
+    while(await stillRunning()&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,125));
+    if(await stillRunning())throw new Error('MySQL sluit nog af. Wacht en probeer het opnieuw; het proces is niet geforceerd gestopt.');
+    this.resumedMysql=undefined;
+   }else if(service.id==='apache'&&child){
+    const port=this.runningPorts.get('apache')??service.port;
+    this.invalidatePortInspection();
+    const owners=await this.listenerSnapshot(),owner=owners.get(port);
+    const identity=owner&&child.pid&&serviceIdentity({id:'apache',port,exe:this.binaryPath('apache')},child.pid,owner);
+    if(!identity||child.exitCode!==null||child.signalCode!==null||this.processes.get('apache')!==child)
+     throw Error('Apache niet gestopt: de eigenaar van poort '+port+' is niet bevestigd als het eigen LocalDeck-proces.');
+    await stopResumedServices([identity],owners);
+   }else if(service.id!=='mysql'&&child)this.terminateProcess(child);
+   else if(service.id!=='mysql'){
+    const sessions=this.resumedServices.get(service.id);
+    if(!sessions||this.loadSession()?.sessionId!==this.state.crashRecovery.sessionId)throw Error('Onbekende servicesessie.');
+    this.invalidatePortInspection();
+    await stopResumedServices(sessions,await this.listenerSnapshot());
+    this.resumedServices.delete(service.id);
+   }
    this.processes.delete(service.id);this.runningPorts.delete(service.id);
    service.status='stopped';service.health='unknown';delete service.pid;delete service.error;
    this.log('info',service.name,service.name+' is gestopt.');
@@ -327,17 +573,33 @@ export class RuntimeManager extends EventEmitter{
   this.log('warning',service.name,'Onverwacht gestopt; herstelpoging '+service.restartCount+'/3.');
   const timer=setTimeout(()=>{
    this.restartTimers.delete(service.id);
-   if(this.closing||!this.serviceIntent[service.id]||!this.state.settings.autoRestart||this.processes.has(service.id)||this.changesInFlight.has(service.id))return;
+   if(this.closing||!this.serviceIntent[service.id]||!this.state.settings.autoRestart||this.hasProcess(service.id)||this.changesInFlight.has(service.id))return;
    void this.toggleService(service.id).catch(()=>this.scheduleRestart(service));
   },1500*service.restartCount);
   timer.unref();this.restartTimers.set(service.id,timer);
  }
  private async toggleNative(service:ServiceState){
-  if(service.id==='php')return this.togglePhpPools(service);
+  this.noteWorkspaceActivity();
   const current=this.processes.get(service.id);
   if(current&&current.exitCode===null){await this.stopNativeProcess(service,current);return this.snapshot()}
+  if(service.id==='mysql'&&this.resumedMysql||this.resumedServices.has(service.id)){await this.stopNativeProcess(service);return this.snapshot()}
+  if(service.id==='php'&&this.phpProcesses.size)return this.togglePhpPools(service);
+  this.invalidatePortInspection();
+  if(await this.reconnectService(service))return this.snapshot();
+  if(service.id==='php')return this.togglePhpPools(service);
+  const separate=await this.separateProcess(service.id);
+  if(separate)throw Error(separate);
+  if(service.id==='mysql'||service.id==='apache'){
+   const file=service.id==='mysql'?'my.ini':'apache/conf/httpd-localdeck.conf';
+   if(!existsSync(path.join(this.dataDirectory,file))){
+    if(!restoreMissingProfile(this.dataDirectory,service.id,service.port))throw Error(file+' ontbreekt. Er is geen gecontroleerde configuratie voor deze installatie en poort. Herstel het bestand uit een back-up.');
+    this.log('success',service.name,file+' ontbrak en is met de laatst werkende configuratie hersteld.');
+   }
+  }
   if(service.id==='mysql')this.syncMysqlPort(service.port);
-  const exe=this.binaryPath(service.id);if(!existsSync(exe))throw new Error(`${service.name} is niet geïnstalleerd.`);if(!(await this.portFree(service.port)))throw new Error(`Poort ${service.port} is al in gebruik. Kies een andere poort of gebruik Automatisch zoeken.`);if(service.id==='apache'&&this.sharedHttps()&&!await this.portFree(this.sharedHttpsPort))throw new Error('HTTPS-poort '+this.sharedHttpsPort+' is bezet. Stop de andere webserver en start Apache opnieuw.');this.validateServiceConfig(service);let args:string[]=[];const env:NodeJS.ProcessEnv={...process.env};if(service.id==='apache')args=['-f',path.join(this.dataDirectory,'apache','conf','httpd-localdeck.conf'),'-DFOREGROUND'];if(service.id==='mysql')args=[`--defaults-file=${path.join(this.dataDirectory,'my.ini')}`,`--port=${service.port}`,'--console'];if(service.id==='phpmyadmin'){const password=this.mysqlPassword();if(!password)throw new Error('Het MySQL-wachtwoord voor phpMyAdmin kon niet veilig worden gelezen.');env.LOCALDECK_MYSQL_PASSWORD=password;args=phpMyAdminArgs(path.dirname(exe),service.port,path.join(this.dataDirectory,'phpmyadmin'))}if(service.id==='mail'){args=['--listen',`127.0.0.1:${service.port}`,'--smtp',`127.0.0.1:${this.state.settings.smtpPort}`,'--database',path.join(this.dataDirectory,'mailpit.db'),'--disable-version-check','--max',String(this.state.settings.mailMaxMessages)];if(this.state.settings.mailMaxAgeDays>0)args.push('--max-age',`${this.state.settings.mailMaxAgeDays}d`)}if(service.id==='redis')args=['--bind','127.0.0.1','--port',String(service.port)];const child=spawn(exe,args,{cwd:path.dirname(exe),env,windowsHide:true,stdio:['ignore','pipe','pipe']});this.processes.set(service.id,child);service.status='starting';service.error=undefined;this.emit('change',this.snapshot());child.stdout?.on('data',d=>this.log('info',service.name,String(d).trim()));child.stderr?.on('data',d=>this.log('info',service.name,String(d).trim()));
+  const exe=this.binaryPath(service.id);if(!existsSync(exe))throw new Error(`${service.name} is niet geïnstalleerd.`);if(service.id!=='apache'&&!(await this.portFree(service.port)))throw new Error(`Poort ${service.port} is al in gebruik. Kies een andere poort of gebruik Automatisch zoeken.`);this.validateServiceConfig(service);
+  if(service.id==='apache')await this.checkApachePorts(service.port);
+  let args:string[]=[];const env:NodeJS.ProcessEnv={...process.env};if(service.id==='apache')args=['-f',path.join(this.dataDirectory,'apache','conf','httpd-localdeck.conf'),'-DFOREGROUND'];if(service.id==='mysql')args=[`--defaults-file=${path.join(this.dataDirectory,'my.ini')}`,`--port=${service.port}`,'--bind-address=127.0.0.1','--mysqlx-bind-address=127.0.0.1','--console'];if(service.id==='phpmyadmin'){const password=this.mysqlPassword();if(!password)throw new Error('Het MySQL-wachtwoord voor phpMyAdmin kon niet veilig worden gelezen.');env.LOCALDECK_MYSQL_PASSWORD=password;args=phpMyAdminArgs(path.dirname(exe),service.port,path.join(this.dataDirectory,'phpmyadmin'))}if(service.id==='mail'){args=['--listen',`127.0.0.1:${service.port}`,'--smtp',`127.0.0.1:${this.state.settings.smtpPort}`,'--database',path.join(this.dataDirectory,'mailpit.db'),'--disable-version-check','--max',String(this.state.settings.mailMaxMessages)];if(this.state.settings.mailMaxAgeDays>0)args.push('--max-age',`${this.state.settings.mailMaxAgeDays}d`)}if(service.id==='redis')args=['--bind','127.0.0.1','--port',String(service.port)];const child=spawn(exe,args,{cwd:path.dirname(exe),env,windowsHide:true,stdio:['ignore','pipe','pipe']});this.processes.set(service.id,child);service.status='starting';service.error=undefined;this.emit('change',this.snapshot());child.stdout?.on('data',d=>this.log('info',service.name,String(d).trim()));child.stderr?.on('data',d=>this.log('info',service.name,String(d).trim()));
   this.runningPorts.set(service.id,service.port);
   child.once('error',error=>this.log('error',service.name,'Procesfout: '+error.message));
   child.once('exit',code=>{
@@ -352,6 +614,10 @@ export class RuntimeManager extends EventEmitter{
   try{
    service.pid=await this.assertHealthy(service,child,service.port);
    if(child.exitCode!==null||this.processes.get(service.id)!==child)throw new Error(service.name+' stopte tijdens de startcontrole.');
+   if(service.id==='mysql'||service.id==='apache'){
+    try{cacheServiceProfile(this.dataDirectory,service.id)}
+    catch{this.log('warning',service.name,'De lokale herstelkopie van de configuratie kon niet worden gemaakt.')}
+   }
   }catch(error){
    if(service.id!=='mysql'){
     this.processes.delete(service.id);this.runningPorts.delete(service.id);this.terminateProcess(child);
@@ -396,7 +662,7 @@ export class RuntimeManager extends EventEmitter{
   const file=path.join(this.dataDirectory,'my.ini'),content=readTextIfPresent(file);
   if(content===undefined)return;
   let section='';
-  const next=content.replace(/^(?:[ \t]*\[([^\]\r\n]+)\][^\r\n]*|([ \t]*port[ \t]*=[ \t]*)\d+)(?=[ \t]*(?:[#;].*)?\r?$)/gim,(line,name,prefix)=>{
+  const next=localMysqlProfile(content).replace(/^(?:[ \t]*\[([^\]\r\n]+)\][^\r\n]*|([ \t]*port[ \t]*=[ \t]*)\d+)(?=[ \t]*(?:[#;].*)?\r?$)/gim,(line,name,prefix)=>{
    if(name){section=name.toLowerCase();return line}
    return ['client','mysqld'].includes(section)?prefix+port:line;
   });
@@ -407,26 +673,99 @@ export class RuntimeManager extends EventEmitter{
   }
  }
  private validateServiceConfig(service:ServiceState){if(service.id!=='apache')return;const configuration=path.join(this.dataDirectory,'apache','conf','httpd-localdeck.conf'),content=readTextIfPresent(configuration);if(content!==undefined&&reconcileApacheListen(content,service.port)!==content)this.writeVhosts();const r=spawnSync(this.binaryPath('apache'),['-t','-f',configuration],{encoding:'utf8',windowsHide:true});if(r.status!==0)throw new Error(`Apache-configuratie is ongeldig: ${(r.stderr||r.stdout).trim()}`)}
- async toggleAll(start:boolean){const startOrder:ServiceId[]=['mysql','php','apache','phpmyadmin','redis','mail'],order=start?startOrder:[...startOrder].reverse();if(start&&!this.state.settings.simulationMode&&order.some(id=>!this.state.services.find(service=>service.id===id)?.installed))throw new Error('De Windows-runtime ontbreekt of is onvolledig. Open Installatie en klik op Nu installeren.');for(const id of order){const s=this.state.services.find(x=>x.id===id)!;if(s.installed||this.state.settings.simulationMode){const active=this.state.settings.simulationMode?s.status==='running':id==='php'?this.phpProcesses.size>0:this.processes.has(id);if(active!==start)await this.toggleService(id);if(!start){clearTimeout(this.restartTimers.get(id));this.restartTimers.delete(id)}this.serviceIntent[id]=start}}this.persist();return this.snapshot()}
- setServiceIntent(id:ServiceId,running:boolean){this.serviceIntent[id]=running;this.persist();return this.snapshot()}
+ async toggleAll(start:boolean){const startOrder:ServiceId[]=['mysql','php','apache','phpmyadmin','redis','mail'],order=start?startOrder:[...startOrder].reverse();if(start&&!this.state.settings.simulationMode&&order.some(id=>!this.state.services.find(service=>service.id===id)?.installed))throw new Error('De Windows-runtime ontbreekt of is onvolledig. Open Installatie en klik op Nu installeren.');for(const id of order){const s=this.state.services.find(x=>x.id===id)!;if(s.installed||this.state.settings.simulationMode){const active=this.state.settings.simulationMode?s.status==='running':this.hasProcess(id);if(active!==start)await this.toggleService(id);if(!start){clearTimeout(this.restartTimers.get(id));this.restartTimers.delete(id)}this.serviceIntent[id]=start}}this.persist();return this.snapshot()}
+ async resumeWorkspace(){
+  if(!this.state.settings.resumeLastServices||this.state.settings.runtimeMode!=='application'||this.state.crashRecovery.uncleanShutdownDetected||this.state.settings.simulationMode)return;
+  const desired=this.state.settings.resumeSitesOnly
+    ?new Set(this.state.projects.flatMap(project=>this.servicesForProject(project.id)))
+    :undefined;
+  for(const id of ['mysql','php','apache','phpmyadmin','mail','redis'] as const){
+   if(this.closing)break;
+   const service=this.state.services.find(s=>s.id===id);
+   if(service&&service.installed&&(service.status==='stopped'||service.status==='error'&&!this.hasProcess(id))&&(desired?desired.has(id):this.serviceIntent[id])){
+    try{await this.commands.run(id,true,async()=>service.status==='running'?this.snapshot():this.toggleService(id))}
+    catch(error){this.log('error','Werkruimte',String(error))}
+   }
+  }
+ }
+ setLocalDomain(id:string,domain:string){
+  const project=this.state.projects.find(p=>p.id===id);
+  if(!project||!validProjectDomain(domain))throw Error('Ongeldig project of domein.');
+  if(domain.endsWith('.local')&&project.localAliases?.length)throw Error('Dit project gebruikt al een eigen .local-koppeling. Gebruik Project hernoemen.');
+  if(this.state.projects.some(p=>(p.id!==id&&p.domain===domain)||p.localAliases?.some(a=>a.domain===domain)))throw Error('Dit domein bestaat al.');
+  project.domain=domain;
+  this.persist();
+ }
+  setServiceIntent(id:ServiceId,running:boolean){this.serviceIntent[id]=running;this.persist();return this.snapshot()}
  setAllServiceIntent(running:boolean){for(const service of this.state.services)this.serviceIntent[service.id]=running;this.persist();return this.snapshot()}
  beginSession(){writeFileSync(this.sessionFile,JSON.stringify({sessionId:this.state.crashRecovery.sessionId,startedAt:new Date().toISOString(),cleanExit:false,desiredServices:this.serviceIntent},null,2));return this.snapshot()}
- async recoverFromCrash(){if(!this.state.crashRecovery.uncleanShutdownDetected||!this.state.settings.restoreServicesAfterCrash||!this.state.settings.autoRestart){this.state.crashRecovery={...this.state.crashRecovery,status:'clean',detail:this.state.crashRecovery.uncleanShutdownDetected?'Automatisch herstel is uitgeschakeld.':'Geen crashherstel nodig.',checkedAt:new Date().toISOString()};return this.snapshot()}this.state.crashRecovery={...this.state.crashRecovery,status:'recovering',detail:'Eerdere servicestatus wordt veilig hersteld.',checkedAt:new Date().toISOString()};const recovered:ServiceId[]=[];try{await this.refreshServiceStates();for(const service of this.state.services)if(this.serviceIntent[service.id]&&service.status!=='running'&&(service.installed||this.state.settings.simulationMode)){if(this.state.settings.runtimeMode==='application'||this.state.settings.simulationMode){await this.toggleService(service.id);recovered.push(service.id)}}this.state.crashRecovery={...this.state.crashRecovery,status:'recovered',recoveredServices:recovered,detail:recovered.length?`${recovered.length} service(s) na de onverwachte afsluiting hersteld.`:'Alle gewenste services draaiden al.',checkedAt:new Date().toISOString()}}catch(error){this.state.crashRecovery={...this.state.crashRecovery,status:'failed',recoveredServices:recovered,detail:error instanceof Error?error.message:String(error),checkedAt:new Date().toISOString()};this.log('error','Crashherstel',this.state.crashRecovery.detail)}this.emit('change',this.snapshot());return this.snapshot()}
- async shutdown(){
+ async recoverFromCrash(){
+  const {uncleanShutdownDetected}=this.state.crashRecovery;
+  if(!uncleanShutdownDetected||!this.state.settings.restoreServicesAfterCrash||!this.state.settings.autoRestart){
+   this.state.crashRecovery={...this.state.crashRecovery,status:'clean',detail:uncleanShutdownDetected?'Automatisch herstel is uitgeschakeld.':'Geen crashherstel nodig.',checkedAt:new Date().toISOString()};
+   return this.snapshot();
+  }
+  this.state.crashRecovery={...this.state.crashRecovery,status:'recovering',detail:'Eerdere servicestatus wordt veilig hersteld.',checkedAt:new Date().toISOString()};
+  const recovered:ServiceId[]=[];
+  try{
+   const failures:string[]=[];
+   this.invalidatePortInspection();
+   // Reuse the same serialized start path as manual actions. Verify the prior
+   // process before the first status scan, and isolate unrelated conflicts.
+   for(const id of ['mysql','php','apache','phpmyadmin','mail','redis'] as const){
+    if(this.closing)break;
+    const service=this.state.services.find(item=>item.id===id);
+    if(!service||!this.serviceIntent[id]||service.status==='running'||!service.installed&&!this.state.settings.simulationMode)continue;
+    if(this.state.settings.runtimeMode==='application'||this.state.settings.simulationMode){
+     try{
+      await this.commands.run(id,true,async()=>{
+       if(this.closing||!this.serviceIntent[id]||service.status==='running'||this.hasProcess(id))return this.snapshot();
+       return this.toggleService(id);
+      });
+      if(this.state.services.some(item=>item.id===id&&item.status==='running'))recovered.push(id);
+     }catch(error){failures.push(error instanceof Error?error.message:String(error))}
+    }
+   }
+   await this.refreshServiceStates();
+   if(failures.length)throw Error(failures.join(' · '));
+   this.state.crashRecovery={...this.state.crashRecovery,status:'recovered',recoveredServices:recovered,detail:recovered.length?recovered.length+' service(s) na de onverwachte afsluiting hersteld.':'Alle gewenste services draaiden al.',checkedAt:new Date().toISOString()};
+  }catch(error){
+   this.state.crashRecovery={...this.state.crashRecovery,status:'failed',recoveredServices:recovered,detail:error instanceof Error?error.message:String(error),checkedAt:new Date().toISOString()};
+   this.log('error','Crashherstel',this.state.crashRecovery.detail);
+  }
+  this.emit('change',this.snapshot());return this.snapshot();
+ }
+ async shutdown(progress?:(stage:string)=>void){
   if(this.changesInFlight.size)throw new Error('Wacht tot de lopende servicewijziging is afgerond en sluit LocalDeck opnieuw af.');
   this.closing=true;
+  let drainedWeb=false;
   try{
    for(const timer of this.restartTimers.values())clearTimeout(timer);
    this.restartTimers.clear();
    // Check MySQL first so a refused shutdown leaves the running website intact.
    const services=new Map(this.state.services.map(service=>[service.id,service]));
+   const stopWeb=async()=>{
+    if(!this.hasProcess('apache'))return;
+    progress?.('Apache');
+    await this.stopNativeProcess(services.get('apache')!,this.processes.get('apache'));
+    drainedWeb=true;
+    progress?.('MySQL');
+   };
    for(const id of ['mysql','apache','phpmyadmin','mail','redis'] as const){
     const child=this.processes.get(id);
-    if(child)await this.stopNativeProcess(services.get(id)!,child);
+    if(this.hasProcess(id)){
+     progress?.(services.get(id)!.name);
+     await this.stopNativeProcess(services.get(id)!,child,id==='mysql'&&this.hasProcess('apache')?stopWeb:undefined);
+    }
    }
+   if(this.phpProcesses.size||this.resumedServices.has('php'))progress?.('PHP');
+   if(this.resumedServices.has('php'))await this.stopNativeProcess(services.get('php')!);
    const phpService=services.get('php');if(phpService){phpService.status='stopped';phpService.health='unknown';delete phpService.pid}const pools=[...this.phpProcesses.values()];this.phpProcesses.clear();for(const child of pools)this.terminateProcess(child);for(const child of this.workerProcesses.values())this.terminateProcess(child);this.workerProcesses.clear();for(const worker of this.state.workers){worker.status='stopped';delete worker.pid;worker.stoppedAt=new Date().toISOString()}writeFileSync(this.sessionFile,JSON.stringify({sessionId:this.state.crashRecovery.sessionId,cleanExit:true,closedAt:new Date().toISOString(),desiredServices:this.serviceIntent},null,2));this.persist()
   }catch(error){
    this.closing=false;
+   if(drainedWeb&&this.hasProcess('mysql')&&!this.hasProcess('apache')&&this.state.settings.runtimeMode==='application'){
+    try{await this.toggleService('apache')}catch{this.log('warning','Apache','Controleer de webserver na de onderbroken afsluiting.')}
+   }
    this.log('error','Afsluiten',error instanceof Error?error.message:String(error));
    throw error;
   }
@@ -439,13 +778,21 @@ export class RuntimeManager extends EventEmitter{
  }
  private async observeServices(){
   this.invalidatePortInspection();
-  const owners=await this.listenerSnapshot();
+  let owners=await this.listenerSnapshot();
+  if([...this.runningPorts].some(([id,port])=>!this.changesInFlight.has(id)&&!this.ownedListener(id,owners.get(port)))){
+   // CIM can be temporarily unavailable while Windows is starting. Retry
+   // once before reporting a conflict or retiring a recovered process.
+   this.invalidatePortInspection();
+   owners=await this.listenerSnapshot();
+  }
   await Promise.all(this.state.services.map(async service=>{
    const id=service.id,port=service.port,launchPort=this.runningPorts.get(id)??port;
    if(this.closing||this.changesInFlight.has(id)||this.stopping.has(id))return;
    const child=id==='php'?this.phpProcesses.get(this.state.settings.defaultPhpVersion):this.processes.get(id);
    const owner=owners.get(launchPort);
    const mine=this.ownedListener(id,owner);
+   const resumed=id==='mysql'?this.resumedMysql:this.resumedServices.get(id)?.[0];
+   if(mine&&(id==='phpmyadmin'||id==='php'&&!this.hasProcess('apache'))&&owner?.connected)this.noteWorkspaceActivity();
    const before=service.status;
    let detail:string|undefined;
    let status:ServiceState['status']='stopped';
@@ -454,7 +801,7 @@ export class RuntimeManager extends EventEmitter{
     status='running';
     if(launchPort!==port)detail=service.name+' draait op poort '+launchPort+', ingesteld is '+port+'. Stop en start de service om de nieuwe poort toe te passen.';
     else if(!healthy)detail=service.name+' reageert niet correct op poort '+port+'. Controleer het logboek en herstart de service.';
-    if(healthy&&id==='php')for(const [version] of this.phpProcesses){
+    if(healthy&&id==='php')for(const version of this.resumedServices.get(id)?.map(x=>x.version!)??this.phpProcesses.keys()){
      if(version===this.state.settings.defaultPhpVersion)continue;
      const poolPort=this.phpPort(version);
      if(!this.ownedListener('php',owners.get(poolPort),version)||!await probeService('php',poolPort)){
@@ -467,6 +814,19 @@ export class RuntimeManager extends EventEmitter{
     status='error';detail=service.name+' draait, maar luistert niet op poort '+port+'. Controleer het logboek.';
    }
    if(this.closing||this.changesInFlight.has(id)||this.stopping.has(id)||service.port!==port||before!==service.status)return;
+   if(resumed&&resumed===(id==='mysql'?this.resumedMysql:this.resumedServices.get(id)?.[0])&&!mine){
+    // A reconnected process has no ChildProcess exit event.
+    const replaced=owner&&(owner.pid!==resumed.pid||owner.creationTicks&&owner.creationTicks!==resumed.creationTicks);
+    if(replaced||status==='stopped'){
+     if(id==='mysql')this.resumedMysql=undefined;
+     else this.resumedServices.delete(id);
+     this.runningPorts.delete(id);
+     if(status==='stopped'){
+      status='error';detail='Proces onverwacht gestopt.';
+      this.scheduleRestart(service);
+     }
+    }
+   }
    if(status==='stopped'&&before==='error'&&this.serviceIntent[id])return;
    if(detail&&detail!==service.error)this.log('warning',service.name,detail);
    service.status=status;service.health=detail?'unreachable':status==='running'?'healthy':'unknown';
@@ -476,9 +836,9 @@ export class RuntimeManager extends EventEmitter{
   await this.pollDatabases();
   this.emit('change',this.snapshot());return this.snapshot();
  }
- async validateServicePort(id:ServiceId,port:number){if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Een poort moet tussen 1 en 65535 liggen.');const service=this.state.services.find(item=>item.id===id);if(!service)throw new Error('Onbekende service');const reserved=[{port:443,label:'Apache HTTPS'},{port:this.sharedHttpsPort,label:'Apache HTTPS'}, ...this.state.services.filter(item=>item.id!==id).map(item=>({port:item.port,label:item.name})),{port:this.state.settings.webControlPort,label:'Webbeheer'},{port:this.state.settings.smtpPort,label:'Mailpit SMTP'},...this.state.projects.flatMap(project=>[{port:project.profile?.httpPort,label:`${project.name} HTTP`},{port:project.profile?.httpsPort,label:`${project.name} HTTPS`}])].find(item=>item.port===port);if(reserved)throw new Error(`Poort ${port} is gereserveerd voor ${reserved.label}.`);if(port!==service.port&&!await this.portFree(port))throw new Error(`Poort ${port} is al in gebruik door een ander programma. Kies een andere poort of gebruik Port Autopilot.`);return true}
- updateServicePort(id:ServiceId,port:number,allowObservedExternal=false){if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Een poort moet tussen 1 en 65535 liggen.');const s=this.state.services.find(x=>x.id===id);if(!s)throw new Error('Onbekende service');if(port===443||port===this.sharedHttpsPort)throw new Error('Poort '+port+' is gereserveerd voor Apache HTTPS.');const conflict=this.state.services.find(x=>x.id!==id&&x.port===port);if(conflict)throw new Error(`Poort ${port} wordt al gebruikt door ${conflict.name}.`);if(this.changesInFlight.has(id)||this.processes.has(id)||id==='php'&&this.phpProcesses.size||s.status==='running'&&!allowObservedExternal)throw new Error(`Stop ${s.name} voordat je de poort wijzigt.`);const old=s.port;if(old===port)return this.snapshot();s.port=port;s.status='stopped';s.health='unknown';s.error=undefined;delete s.pid;this.invalidatePortInspection();if(id==='apache'||id==='phpmyadmin')this.writeVhosts();if(!this.state.settings.simulationMode&&id==='php')this.replaceConfig(path.join(this.dataDirectory,'apache','conf','httpd-localdeck.conf'),/proxy:fcgi:\/\/127\.0\.0\.1:\d+\/?/g,`proxy:fcgi://127.0.0.1:${port}/`);if(id==='mysql')this.syncMysqlPort(port);this.writeLandingMetadata();this.persist();this.log('success',s.name,`Poort gewijzigd van ${old} naar ${port}.`);return this.snapshot()}
- async autoPort(id:ServiceId){const service=this.state.services.find(s=>s.id===id);if(!service)throw new Error('Onbekende service');if(service.status==='running')throw new Error(`Stop ${service.name} voordat je de poort wijzigt.`);for(let candidate=service.port;candidate<Math.min(65535,service.port+1000);candidate++){try{await this.validateServicePort(id,candidate);return this.updateServicePort(id,candidate)}catch{}}throw new Error('Er is geen vrije, ongereserveerde poort gevonden.')}
+ async validateServicePort(id:ServiceId,port:number){if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Een poort moet tussen 1 en 65535 liggen.');const service=this.state.services.find(item=>item.id===id);if(!service)throw new Error('Onbekende service');const separate=await this.separateProcess(id);if(separate)throw Error(separate);const reserved=[{port:443,label:'Apache HTTPS'},{port:this.sharedHttpsPort,label:'Apache HTTPS'}, ...this.state.services.filter(item=>item.id!==id).map(item=>({port:item.port,label:item.name})),{port:this.state.settings.webControlPort,label:'Webbeheer'},{port:this.state.settings.smtpPort,label:'Mailpit SMTP'},...this.state.projects.flatMap(project=>[{port:project.profile?.httpPort,label:`${project.name} HTTP`},{port:project.profile?.httpsPort,label:`${project.name} HTTPS`}])].find(item=>item.port===port);if(reserved)throw new Error(`Poort ${port} is gereserveerd voor ${reserved.label}.`);if(port!==service.port&&!await this.portFree(port))throw new Error(`Poort ${port} is al in gebruik door een ander programma. Kies een andere poort of gebruik Port Autopilot.`);return true}
+ updateServicePort(id:ServiceId,port:number,allowObservedExternal=false){if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Een poort moet tussen 1 en 65535 liggen.');const s=this.state.services.find(x=>x.id===id);if(!s)throw new Error('Onbekende service');if(port===443||port===this.sharedHttpsPort)throw new Error('Poort '+port+' is gereserveerd voor Apache HTTPS.');const conflict=this.state.services.find(x=>x.id!==id&&x.port===port);if(conflict)throw new Error(`Poort ${port} wordt al gebruikt door ${conflict.name}.`);if(this.changesInFlight.has(id)||this.hasProcess(id)||id==='php'&&this.phpProcesses.size||s.status==='running'&&!allowObservedExternal)throw new Error(`Stop ${s.name} voordat je de poort wijzigt.`);const old=s.port;if(old===port)return this.snapshot();s.port=port;s.status='stopped';s.health='unknown';s.error=undefined;delete s.pid;this.invalidatePortInspection();if(id==='apache'||id==='phpmyadmin')this.writeVhosts();if(!this.state.settings.simulationMode&&id==='php')this.replaceConfig(path.join(this.dataDirectory,'apache','conf','httpd-localdeck.conf'),/proxy:fcgi:\/\/127\.0\.0\.1:\d+\/?/g,`proxy:fcgi://127.0.0.1:${port}/`);if(id==='mysql')this.syncMysqlPort(port);this.writeLandingMetadata();this.persist();this.log('success',s.name,`Poort gewijzigd van ${old} naar ${port}.`);return this.snapshot()}
+ async autoPort(id:ServiceId){const service=this.state.services.find(s=>s.id===id);if(!service)throw new Error('Onbekende service');if(service.status==='running')throw new Error(`Stop ${service.name} voordat je de poort wijzigt.`);const separate=await this.separateProcess(id);if(separate)throw Error(separate);for(let candidate=service.port;candidate<Math.min(65535,service.port+1000);candidate++){try{await this.validateServicePort(id,candidate);return this.updateServicePort(id,candidate)}catch{}}throw new Error('Er is geen vrije, ongereserveerde poort gevonden.')}
  async inspectPort(id:ServiceId){const service=this.state.services.find(item=>item.id===id);if(!service)throw new Error('Onbekende service');const inspectedPort=service.port,occupancy=await this.portOccupancy(inspectedPort),occupied=occupancy.occupied,ownerPid=occupancy.owner?.pid,ownerName=occupancy.owner?.name,ownerPath=occupancy.owner?.path;
   const owned=occupied&&this.ownedListener(id,occupancy.owner);
   let suggested=inspectedPort;for(let candidate=occupied?Math.min(65535,inspectedPort+1):Math.max(1,inspectedPort);candidate<Math.min(65536,inspectedPort+1000);candidate++)if(!this.state.services.some(item=>item.id!==id&&item.port===candidate)&&await this.portFree(candidate)){suggested=candidate;break}const info:PortConflictInfo={serviceId:id,serviceName:service.name,port:inspectedPort,status:owned?'localdeck':occupied?'occupied':'free',ownerPid,ownerName,ownerPath,suggestedPort:suggested,checkedAt:new Date().toISOString()};if(service.port===inspectedPort)this.state.portConflicts=[...this.state.portConflicts.filter(item=>item.serviceId!==id),info];this.emit('change',this.snapshot());return info}
@@ -494,6 +854,7 @@ export class RuntimeManager extends EventEmitter{
   this.state.databaseSync={checkedAt:new Date().toISOString(),failed:false};
  }
  // Synchronous callers (e.g. removal previews) require a fresh snapshot before continuing.
+ applicationPhp(version:string){return path.join(this.phpDirectory(version),'php.exe')}
  refreshDatabases(){
   if(!this.state.settings.simulationMode){
    const port=this.state.services.find(s=>s.id==='mysql')!.port;
@@ -503,7 +864,7 @@ export class RuntimeManager extends EventEmitter{
  }
  private catalogReady(){
   const mysql=this.state.services.find(s=>s.id==='mysql');
-  return !this.closing&&!this.state.settings.simulationMode&&!this.stopping.has('mysql')&&!this.changesInFlight.has('mysql')
+  return !this.renaming&&!this.closing&&!this.state.settings.simulationMode&&!this.stopping.has('mysql')&&!this.changesInFlight.has('mysql')
    &&mysql?.status==='running'&&mysql.health==='healthy'&&mysql.pid?mysql:undefined;
  }
  private async pollDatabases(force=false){
@@ -578,8 +939,8 @@ export class RuntimeManager extends EventEmitter{
  deleteMailAddress(id:string){const item=this.state.mailAddresses.find(m=>m.id===id);this.state.mailAddresses=this.state.mailAddresses.filter(m=>m.id!==id);this.persist();if(item)this.log('warning','Mailpit',`${item.address} verwijderd uit het adresboek.`);return this.snapshot()}
  private refreshPhpExtensions(){const phpDir=existsSync(path.join(this.dataDirectory,`php-${this.state.settings.defaultPhpVersion}`))?path.join(this.dataDirectory,`php-${this.state.settings.defaultPhpVersion}`):path.join(this.dataDirectory,'php');const ini=path.join(phpDir,'php.ini'),content=existsSync(ini)?readFileSync(ini,'utf8'):'';this.state.phpExtensions=PHP_EXTENSIONS.map(ext=>{const dll=path.join(phpDir,'ext',`php_${ext.id}.dll`);const available=existsSync(dll)||['mysqli','pdo_mysql','mbstring','openssl','curl','zip'].includes(ext.id);const enabled=new RegExp(`^\\s*extension\\s*=\\s*(?:php_)?${ext.id}(?:\\.dll)?\\s*$`,'mi').test(content)||ext.id==='xdebug'&&/^\s*zend_extension\s*=.*xdebug/mi.test(content);return{...ext,available,enabled}})}
  togglePhpExtension(id:string){const extension=PHP_EXTENSIONS.find(e=>e.id===id);if(!extension)throw new Error('PHP-extensie niet gevonden.');const versionDirectory=path.join(this.dataDirectory,`php-${this.state.settings.defaultPhpVersion}`),phpDir=existsSync(versionDirectory)?versionDirectory:path.join(this.dataDirectory,'php'),ini=path.join(phpDir,'php.ini');let content=readTextIfPresent(ini);if(content===undefined)throw new Error('Installeer eerst de PHP-runtime.');const dll=path.join(phpDir,'ext',`php_${id}.dll`);if(!existsSync(dll)&&id==='xdebug')throw new Error('De Xdebug-DLL ontbreekt voor deze PHP-versie. Installeer eerst een passende Xdebug-build.');const line=id==='xdebug'?`zend_extension="${dll.replace(/\\/g,'/')}"`:`extension=${id}`,active=id==='xdebug'?/^\s*zend_extension\s*=.*xdebug.*$/mi:new RegExp(`^\\s*extension\\s*=\\s*(?:php_)?${id}(?:\\.dll)?\\s*$`,'mi');if(active.test(content))content=content.replace(active,match=>`;${match}`);else{const disabled=id==='xdebug'?/^\s*;\s*zend_extension\s*=.*xdebug.*$/mi:new RegExp(`^\\s*;\\s*extension\\s*=\\s*(?:php_)?${id}(?:\\.dll)?\\s*$`,'mi');content=disabled.test(content)?content.replace(disabled,line):`${content.trimEnd()}\r\n${line}\r\n`}writeFileSync(ini,content);this.refreshPhpExtensions();this.log('success','PHP',`${extension.label} is ${this.state.phpExtensions.find(e=>e.id===id)?.enabled?'ingeschakeld':'uitgeschakeld'}.`);return this.snapshot()}
- async runComposer(projectId:string,command:'install'|'update'|'audit'){const project=this.state.projects.find(p=>p.id===projectId);if(!project)throw new Error('Project niet gevonden.');const php=path.join(this.phpDirectory(project.phpVersion),'php.exe'),composer=path.join(this.dataDirectory,'composer.phar');if(!existsSync(php)||!existsSync(composer))throw new Error(`PHP ${project.phpVersion} of Composer ontbreekt.`);this.log('info','Composer',`${command} gestart voor ${project.name} met PHP ${project.phpVersion}.`);const args=[composer,command,'--no-interaction'];if(command==='audit')args.push('--format=plain');return new Promise<AppState>((resolve,reject)=>{const child=spawn(php,args,{cwd:project.path,windowsHide:true,shell:false,stdio:['ignore','pipe','pipe'],env:{...process.env,...project.profile?.env,LOCALDECK_PHP_VERSION:project.phpVersion}});child.stdout.on('data',d=>this.log('info','Composer',String(d).trim()));child.stderr.on('data',d=>this.log('warning','Composer',String(d).trim()));child.once('error',reject);child.on('exit',code=>{if(code===0){this.log('success','Composer',`${command} voor ${project.name} is voltooid.`);resolve(this.snapshot())}else reject(new Error(`Composer ${command} stopte met code ${code}.`))})})}
- addProject(input:Omit<Project,'id'|'createdAt'>,managedSiteData=false){const domain=input.domain.trim().toLowerCase(),projectPath=path.resolve(input.path),documentRoot=path.resolve(input.documentRoot||projectPath);if(!/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:localhost|test)$/.test(domain))throw new Error('Gebruik een geldig lokaal .localhost- of .test-domein.');if(!existsSync(projectPath)||!existsSync(documentRoot))throw new Error('De projectmap of document root bestaat niet.');if(!this.state.phpVersions.some(item=>item.version===input.phpVersion))throw new Error('Deze PHP-versie wordt niet ondersteund.');if(this.state.projects.some(p=>p.domain===domain))throw new Error('Dit domein bestaat al');let httpPort=this.localTest&&!this.sharedProjectPorts?14080:10080;const used=new Set([...this.state.services.map(service=>service.port),...this.state.projects.flatMap(project=>[project.profile?.httpPort,project.profile?.httpsPort])].filter((port):port is number=>Boolean(port)));while(used.has(httpPort)||used.has(httpPort+1))httpPort+=2;const requestedHttp=input.profile?.httpPort??httpPort,requestedHttps=input.profile?.httpsPort??httpPort+1;for(const port of[requestedHttp,requestedHttps])if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('Geïsoleerde projectpoorten moeten tussen 1024 en 65535 liggen.');if(requestedHttp===requestedHttps||used.has(requestedHttp)||used.has(requestedHttps))throw new Error('Kies twee vrije, verschillende projectpoorten.');const p=normalizeProject({...input,linkedDatabases:undefined,localAliases:undefined,siteDataDirectory:managedSiteData===true?input.siteDataDirectory:undefined,path:projectPath,domain,documentRoot,id:crypto.randomUUID(),createdAt:new Date().toISOString(),lastOpenedAt:new Date().toISOString(),profile:{isolated:!this.sharedProjectPorts,...input.profile,httpPort:requestedHttp,httpsPort:requestedHttps}as ProjectProfile});this.state.projects.push(p);try{this.writeProjectManifest(p.id);this.writeVhosts();this.refreshBlueprints();this.refreshComponents();this.runProjectDoctor(p.id);this.persist()}catch(error){this.state.projects=this.state.projects.filter(item=>item.id!==p.id);throw error}this.log('success','Projecten',`${p.name} toegevoegd op ${p.certificate?.status==='active'?'https':'http'}://${domain}.`);return this.snapshot()}
+ async runComposer(projectId:string,command:'install'|'update'|'audit'){const project=this.state.projects.find(p=>p.id===projectId);if(!project)throw new Error('Project niet gevonden.');const php=path.join(this.phpDirectory(project.phpVersion),'php.exe'),composer=path.join(this.dataDirectory,'composer.phar');if(!existsSync(php)||!existsSync(composer))throw new Error(`PHP ${project.phpVersion} of Composer ontbreekt.`);this.log('info','Composer',`${command} gestart voor ${project.name} met PHP ${project.phpVersion}.`);const args=[composer,command,'--no-interaction'];if(command==='audit')args.push('--format=plain');return new Promise<AppState>((resolve,reject)=>{const child=spawn(php,args,{cwd:project.path,windowsHide:true,shell:false,stdio:['ignore','pipe','pipe'],env:{...process.env,...project.profile?.env,...this.projectPhpEnv(project.id),LOCALDECK_PHP_VERSION:project.phpVersion}});child.stdout.on('data',d=>this.log('info','Composer',String(d).trim()));child.stderr.on('data',d=>this.log('warning','Composer',String(d).trim()));child.once('error',reject);child.on('exit',code=>{if(code===0){this.log('success','Composer',`${command} voor ${project.name} is voltooid.`);resolve(this.snapshot())}else reject(new Error(`Composer ${command} stopte met code ${code}.`))})})}
+ addProject(input:Omit<Project,'id'|'createdAt'>,managedSiteData=false,installation?:{id:string;item:import('./types.js').InstalledApplication}){const domain=input.domain.trim().toLowerCase(),projectPath=path.resolve(input.path),documentRoot=path.resolve(input.documentRoot||projectPath);if(!validProjectDomain(domain))throw new Error('Gebruik een geldig .local-, .localhost- of .test-domein.');if(!existsSync(projectPath)||!existsSync(documentRoot))throw new Error('De projectmap of document root bestaat niet.');if(!this.state.phpVersions.some(item=>item.version===input.phpVersion))throw new Error('Deze PHP-versie wordt niet ondersteund.');if(this.state.projects.some(p=>p.domain===domain||p.localAliases?.some(a=>a.domain===domain)))throw new Error('Dit domein bestaat al');let httpPort=this.localTest&&!this.sharedProjectPorts?14080:10080;const used=new Set([...this.state.services.map(service=>service.port),...this.state.projects.flatMap(project=>[project.profile?.httpPort,project.profile?.httpsPort])].filter((port):port is number=>Boolean(port)));while(used.has(httpPort)||used.has(httpPort+1))httpPort+=2;const requestedHttp=input.profile?.httpPort??httpPort,requestedHttps=input.profile?.httpsPort??httpPort+1;for(const port of[requestedHttp,requestedHttps])if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('Geïsoleerde projectpoorten moeten tussen 1024 en 65535 liggen.');if(requestedHttp===requestedHttps||used.has(requestedHttp)||used.has(requestedHttps))throw new Error('Kies twee vrije, verschillende projectpoorten.');const p=normalizeProject({...input,phpConfig:undefined,phpHistory:undefined,phpFollow:input.phpFollow===true,phpVersion:input.phpFollow===true?this.state.settings.defaultPhpVersion:input.phpVersion,installedApps:installation?[installation.item]:undefined,linkedDatabases:undefined,localAliases:undefined,siteDataDirectory:managedSiteData===true?input.siteDataDirectory:undefined,path:projectPath,domain,documentRoot,id:installation?.id??crypto.randomUUID(),createdAt:new Date().toISOString(),lastOpenedAt:new Date().toISOString(),profile:{isolated:!this.sharedProjectPorts,...input.profile,httpPort:requestedHttp,httpsPort:requestedHttps}as ProjectProfile});this.state.projects.push(p);try{this.writeProjectManifest(p.id);this.writeVhosts();this.refreshBlueprints();this.refreshComponents();this.runProjectDoctor(p.id);this.persist()}catch(error){this.state.projects=this.state.projects.filter(item=>item.id!==p.id);throw error}this.log('success','Projecten',`${p.name} toegevoegd op ${p.certificate?.status==='active'?'https':'http'}://${domain}.`);return this.snapshot()}
  discoverFolderProjects(){
   if(!this.syncFolderProjects())return false;
   this.writeVhosts();this.persist();this.runProjectDoctor();this.emit('change',this.snapshot());return true;
@@ -701,7 +1062,7 @@ export class RuntimeManager extends EventEmitter{
   if(this.state.settings.simulationMode||!db||!suffix)return;
   const leaf=path.basename(project.path),absolute=path.resolve(project.path).toLowerCase();
   const isolated=project.template==='wordpress'&&project.domain==='test-'+suffix+'.localhost'&&absolute===path.join(this.dataDirectory,'branches','time-machine',db).toLowerCase();
-  const managed=/^[a-z][a-z0-9-]{0,60}[a-z0-9]$/.test(leaf)&&project.domain===leaf+'.localhost'&&absolute===path.resolve(this.state.settings.projectsDirectory,leaf).toLowerCase();
+  const managed=/^[a-z][a-z0-9-]{0,60}[a-z0-9]$/.test(leaf)&&[leaf+'.localhost',leaf+'.local'].includes(project.domain)&&absolute===path.resolve(this.state.settings.projectsDirectory,leaf).toLowerCase();
   if(!isolated&&!managed)return;
   const username='ldu'+suffix;
   const ownership=this.mysql(['-N','-e',"SELECT JSON_UNQUOTE(JSON_EXTRACT(ATTRIBUTE,'$.localdeckTimeMachine')) FROM information_schema.USER_ATTRIBUTES WHERE USER='"+username+"' AND HOST='127.0.0.1'"]).trim();
@@ -709,6 +1070,60 @@ export class RuntimeManager extends EventEmitter{
   const grants=this.mysql(['-N','-e',"SHOW GRANTS FOR '"+username+"'@'127.0.0.1'"]).trim().split(/\r?\n/);
   if(grants.some(line=>!line.startsWith('GRANT USAGE ON *.* TO ')&&!line.includes(' ON `'+db+'`.* TO ')))return;
   return username;
+ }
+ registerApplication(projectId:string,expectedRoot:string,item:import('./types.js').InstalledApplication){
+  const p=this.state.projects.find(p=>p.id===projectId);
+  if(!p||path.resolve(p.documentRoot||p.path)!==expectedRoot||p.installedApps?.some(a=>a.slug===item.slug))
+    throw Error('Het project is gewijzigd. Controleer de installatie.');
+  const db=item.database;
+  if(db&&!this.state.databases.some(d=>d.id===db.id&&d.name===db.name))throw Error('Databasekoppeling ontbreekt.');
+  const apps=p.installedApps,links=p.linkedDatabases;
+  p.installedApps=[item,...(apps||[])];
+  if(db)p.linkedDatabases=[...(links||[]),db];
+  const routes=routed(item.kind);
+  try{if(routes)this.writeVhosts();this.persist()}catch(e){
+   p.installedApps=apps;p.linkedDatabases=links;
+   if(routes)this.writeVhosts();
+   throw e;
+  }
+ }
+ checkApplicationOwner(projectId:string,slug:string){
+  const project=this.state.projects.find(p=>p.id===projectId),entry=project?.installedApps?.find(a=>a.slug===slug),db=entry?.database;
+  if(!project||!entry||!db||this.state.services.find(s=>s.id==='mysql')?.health!=='healthy')return false;
+  for(const p of this.state.projects){
+   if(p.profile?.databaseName===db.name&&(p!==project||!entry.root))return false;
+   if(p!==project&&p.linkedDatabases?.some(d=>d.name===db.name))return false;
+   if(p.installedApps?.some(other=>other!==entry&&other.database?.name===db.name))return false;
+  }
+  return this.ownedApplicationUsers({...project,installedApps:[entry]}).length===1;
+ }
+ detachApplication(id:string,slug:string){
+  const project=this.state.projects.find(p=>p.id===id),app=project?.installedApps?.find(a=>a.slug===slug);
+  if(!project||!app||app.root)throw Error('Geen zelfstandige toepassing.');
+  const db=app.database;
+  if(db&&!this.checkApplicationOwner(id,slug))throw Error('De database wordt gedeeld of niet beheerd door deze toepassing.');
+  const users=db?this.ownedApplicationUsers({...project,installedApps:[app]}):[];
+  if(db)this.deleteDatabase(db.id,false);
+  project.installedApps=project.installedApps?.filter(a=>a!==app);
+  if(db)project.linkedDatabases=project.linkedDatabases?.filter(d=>d.id!==db.id);
+  this.persist();this.writeVhosts();
+  for(const user of users)this.deleteDatabaseUser(user);
+ }
+ private ownedApplicationUsers(p:Project){
+  if(this.state.settings.simulationMode)return [];
+  const users:string[]=[];
+  for(const entry of p.installedApps||[]){
+   const db=entry.database;
+   if(!db||!/^(?:wp|ld)[a-z0-9]{1,16}[0-9a-f]{16}$/.test(db.name)||!/^[a-f0-9-]{36}$/.test(db.id)||
+      p.profile?.databaseName!==db.name&&!p.linkedDatabases?.some(x=>x.id===db.id&&x.name===db.name)||
+      !this.state.databases.some(x=>x.id===db.id&&x.name===db.name))continue;
+   const user=(db.name.startsWith('wp')?'ldwp':'ldsa')+db.name.slice(-16);
+   const marker=this.mysql(['-N','-e',"SELECT JSON_UNQUOTE(JSON_EXTRACT(ATTRIBUTE,'$.localdeckApp')) FROM information_schema.USER_ATTRIBUTES WHERE USER='"+user+"' AND HOST='127.0.0.1'"]).trim();
+   if(marker!==db.id)continue;
+   const grants=this.mysql(['-N','-e',"SHOW GRANTS FOR '"+user+"'@'127.0.0.1'"]).trim().split(/\r?\n/);
+   if(grants.every(g=>g.startsWith('GRANT USAGE ON *.* TO ')||g.includes(' ON '+String.fromCharCode(96)+db.name+String.fromCharCode(96)+'.* TO ')))users.push(user);
+  }
+  return users;
  }
  removeProject(id:string,confirmation:string,signature?:string){
   const {plan,preview,folders,identities,files}=this.removalDetails(id);
@@ -722,6 +1137,7 @@ export class RuntimeManager extends EventEmitter{
    this.refreshDatabases();
   }
   const copyAccounts=plan.projects.map(project=>this.ownedTimeMachineUser(project)).filter((user):user is string=>!!user);
+  copyAccounts.push(...plan.projects.flatMap(project=>this.ownedApplicationUsers(project)));
   // Never delete a replacement directory after a user confirmed a missing site.
   const targets=folders.filter(file=>existsSync(file));
   if(this.projectRemovalPreview(id).signature!==preview.signature)throw new Error('De website is gewijzigd. Open het verwijderoverzicht opnieuw.');
@@ -755,9 +1171,9 @@ export class RuntimeManager extends EventEmitter{
   this.state.securityFindings=this.state.securityFindings.filter(item=>!item.projectId||!plan.projectIds.has(item.projectId));this.state.portBindings=this.state.portBindings.filter(item=>![...plan.projectIds].some(projectId=>item.id.startsWith(`project-${projectId}-`)));
   this.state.projects=this.state.projects.filter(item=>!plan.projectIds.has(item.id));this.state.branchEnvironments=this.state.branchEnvironments.filter(item=>!plan.projectIds.has(item.projectId)&&!plan.projectIds.has(item.childProjectId));this.state.projectHealth=this.state.projectHealth.filter(item=>!plan.projectIds.has(item.projectId));this.state.productionParity=this.state.productionParity.filter(item=>!plan.projectIds.has(item.projectId));this.state.preflightReports=this.state.preflightReports.filter(item=>!plan.projectIds.has(item.projectId));this.state.testLabReports=this.state.testLabReports.filter(item=>!plan.projectIds.has(item.projectId));this.state.engineeringReports=this.state.engineeringReports.filter(item=>!item.projectId||!plan.projectIds.has(item.projectId));this.state.inspectorEvents=this.state.inspectorEvents.filter(item=>!item.projectId||!plan.projectIds.has(item.projectId));this.state.mailAddresses=this.state.mailAddresses.filter(item=>!item.projectId||!plan.projectIds.has(item.projectId));this.state.tasks=this.state.tasks.filter(item=>!item.projectId||!plan.projectIds.has(item.projectId));this.state.workers=this.state.workers.filter(item=>!plan.projectIds.has(item.projectId));this.state.shares=this.state.shares.filter(item=>!plan.projectIds.has(item.projectId));this.state.replayCaptures=this.state.replayCaptures.filter(item=>!item.projectId||!plan.projectIds.has(item.projectId));const workspaces=this.state.apiWorkspaces.filter(item=>item.projectId&&plan.projectIds.has(item.projectId)).map(item=>item.id);this.state.apiWorkspaces=this.state.apiWorkspaces.filter(item=>!item.projectId||!plan.projectIds.has(item.projectId));this.state.apiRuns=this.state.apiRuns.filter(item=>!workspaces.includes(item.workspaceId));this.state.startProfiles=this.state.startProfiles.map(item=>({...item,projectIds:item.projectIds.filter(projectId=>!plan.projectIds.has(projectId))}));this.state.actionOperations=this.state.actionOperations.filter(item=>!item.projectId||!plan.projectIds.has(item.projectId));this.state.safeChanges=this.state.safeChanges.filter(item=>!plan.projectIds.has(item.targetId));this.state.snapshots=this.state.snapshots.filter(item=>!plan.projectIds.has(item.projectId));this.vaultRecords=this.vaultRecords.filter(item=>!item.projectId||!plan.projectIds.has(item.projectId));this.saveVault();this.refreshBackups();this.writeVhosts();this.refreshBlueprints();this.refreshComponents();this.refreshRuntimeLifecycle();this.persist();this.log('warning','Projecten',`${plan.project.name} volledig verwijderd: ${plan.projects.length} projectmap(pen), ${plan.databaseNames.length} database(s), SSL, snapshots en gekoppelde LocalDeck-gegevens.`);return this.snapshot()
  }
- importXampp(xamppDirectory:string){const root=path.resolve(xamppDirectory),htdocs=path.join(root,'htdocs');if(!existsSync(htdocs)||!existsSync(path.join(root,'xampp-control.exe')))throw new Error('Dit lijkt geen geldige XAMPP-map te zijn.');const reserved=new Set(['dashboard','xampp','webalizer','img']);let added=0;for(const name of readdirSync(htdocs)){const projectPath=path.join(htdocs,name);if(reserved.has(name.toLowerCase())||!statSync(projectPath).isDirectory())continue;const files=readdirSync(projectPath);if(!files.some(file=>['index.php','composer.json','wp-config.php'].includes(file.toLowerCase())))continue;let slug=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||`xampp-${added+1}`,domain=this.localDomain(slug),suffix=2;while(this.state.projects.some(project=>project.domain===domain))domain=this.localDomain(`${slug}-${suffix++}`);const isFramework=existsSync(path.join(projectPath,'public','index.php'));this.state.projects.push({id:crypto.randomUUID(),name,domain,path:projectPath,documentRoot:isFramework?path.join(projectPath,'public'):projectPath,phpVersion:this.state.settings.defaultPhpVersion,secure:true,createdAt:new Date().toISOString(),template:existsSync(path.join(projectPath,'wp-config.php'))?'wordpress':existsSync(path.join(projectPath,'artisan'))?'laravel':existsSync(path.join(projectPath,'bin','console'))?'symfony':'custom'});added++}this.writeVhosts();this.runProjectDoctor();this.persist();this.log(added?'success':'warning','XAMPP',added?`${added} projecten uit XAMPP geïmporteerd. Exporteer databases als SQL en importeer ze via Databases.`:'Geen geschikte projecten in XAMPP\\htdocs gevonden.');return this.snapshot()}
+ importXampp(xamppDirectory:string){const root=path.resolve(xamppDirectory),htdocs=path.join(root,'htdocs');if(!existsSync(htdocs)||!existsSync(path.join(root,'xampp-control.exe')))throw new Error('Dit lijkt geen geldige XAMPP-map te zijn.');const reserved=new Set(['dashboard','xampp','webalizer','img']);let added=0;for(const name of readdirSync(htdocs)){const projectPath=path.join(htdocs,name);if(reserved.has(name.toLowerCase())||!statSync(projectPath).isDirectory())continue;const files=readdirSync(projectPath);if(!files.some(file=>['index.php','composer.json','wp-config.php'].includes(file.toLowerCase())))continue;let slug=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||`xampp-${added+1}`,domain=this.localDomain(slug),suffix=2;while(this.state.projects.some(project=>project.domain===domain||project.localAliases?.some(a=>a.domain===domain)))domain=this.localDomain(`${slug}-${suffix++}`);const isFramework=existsSync(path.join(projectPath,'public','index.php'));this.state.projects.push({id:crypto.randomUUID(),name,domain,path:projectPath,documentRoot:isFramework?path.join(projectPath,'public'):projectPath,phpVersion:this.state.settings.defaultPhpVersion,secure:true,createdAt:new Date().toISOString(),template:existsSync(path.join(projectPath,'wp-config.php'))?'wordpress':existsSync(path.join(projectPath,'artisan'))?'laravel':existsSync(path.join(projectPath,'bin','console'))?'symfony':'custom'});added++}this.writeVhosts();this.runProjectDoctor();this.persist();this.log(added?'success':'warning','XAMPP',added?`${added} projecten uit XAMPP geïmporteerd. Exporteer databases als SQL en importeer ze via Databases.`:'Geen geschikte projecten in XAMPP\\htdocs gevonden.');return this.snapshot()}
  private writeVhosts(){
-  const defaultPort=this.state.services.find(service=>service.id==='apache')?.port??80,file=path.join(this.dataDirectory,'apache','conf','localdeck-vhosts.conf'),baseConfig=path.join(this.dataDirectory,'apache','conf','httpd-localdeck.conf');mkdirSync(path.dirname(file),{recursive:true});const content=readTextIfPresent(baseConfig);if(content!==undefined){let updated=reconcileApacheListen(content,defaultPort);if(!/^LogFormat\s+.*\scombined\s*$/m.test(updated))updated=updated.replace(/^ServerName\s+/m,'LogFormat "%h %l %u %t \\"%r\\" %>s %b" combined\r\nServerName ');if(!/^LogFormat\s+.*\slocaldeck\s*$/m.test(updated))updated=updated.replace(/^ServerName\s+/m,'LogFormat "%h %l %u %t \\"%r\\" %>s %b %D" localdeck\r\nServerName ');if(!/^LoadModule actions_module /m.test(updated))updated=updated.replace(/^LoadModule dir_module/m,'LoadModule actions_module modules/mod_actions.so\r\nLoadModule cgi_module modules/mod_cgi.so\r\nLoadModule dir_module');updated=updated.replace(/\r?\n<FilesMatch "\\\.php\$">[\s\S]*?<\/FilesMatch>/,'');if(updated!==content)writeFileSync(baseConfig,updated)}
+  const defaultPort=this.state.services.find(service=>service.id==='apache')?.port??80,file=path.join(this.dataDirectory,'apache','conf','localdeck-vhosts.conf'),baseConfig=path.join(this.dataDirectory,'apache','conf','httpd-localdeck.conf');mkdirSync(path.dirname(file),{recursive:true});const content=readTextIfPresent(baseConfig);if(content!==undefined){let updated=reconcileApacheListen(content,defaultPort);if(!/^LogFormat\s+.*\scombined\s*$/m.test(updated))updated=updated.replace(/^ServerName\s+/m,'LogFormat "%h %l %u %t \\"%r\\" %>s %b" combined\r\nServerName ');if(!/^LogFormat\s+.*\slocaldeck\s*$/m.test(updated))updated=updated.replace(/^ServerName\s+/m,'LogFormat "%h %l %u %t \\"%r\\" %>s %b %D" localdeck\r\nServerName ');if(!/^LoadModule env_module /m.test(updated)&&!updated.includes('!env_module')&&existsSync(path.join(this.dataDirectory,'apache','modules','mod_env.so')))updated=updated.replace(/^LoadModule dir_module/m,'<IfModule !env_module>\r\n LoadModule env_module modules/mod_env.so\r\n</IfModule>\r\nLoadModule dir_module');if(!/^LoadModule actions_module /m.test(updated))updated=updated.replace(/^LoadModule dir_module/m,'LoadModule actions_module modules/mod_actions.so\r\nLoadModule cgi_module modules/mod_cgi.so\r\nLoadModule dir_module');updated=updated.replace(/\r?\n<FilesMatch "\\\.php\$">[\s\S]*?<\/FilesMatch>/,'');if(updated!==content)writeFileSync(baseConfig,updated)}
   const www=this.webRootDirectory.replace(/\\/g,'/'),logs=path.join(this.dataDirectory,'logs').replace(/\\/g,'/'),extraPorts=new Set<number>();mkdirSync(path.join(this.dataDirectory,'logs'),{recursive:true});
   const phpHandler=(version:string)=>{const directory=this.phpDirectory(version).replace(/\\/g,'/'),handler=`localdeck-php-${version.replace(/\./g,'-')}`;return`ScriptAlias /__localdeck_php__/ "${directory}/"\n <Directory "${directory}">\n  Options ExecCGI\n  Require all granted\n </Directory>\n AddHandler ${handler} .php\n Action ${handler} "/__localdeck_php__/php-cgi.exe"`};
   const homeTls=this.homeCertificate();
@@ -769,15 +1185,23 @@ export class RuntimeManager extends EventEmitter{
   const home=`<VirtualHost *:${defaultPort}>\n ${homeConfig}\n</VirtualHost>`;
   // Put the loopback host first, including for IP requests without TLS SNI.
   const secureHome=homeTls?`<VirtualHost *:${this.sharedHttpsPort}>\n ${homeConfig}\n SSLEngine on\n SSLCertificateFile "${homeTls.certificate}"\n SSLCertificateKeyFile "${homeTls.key}"\n</VirtualHost>`:'';
-  const projects=this.state.projects.filter(project=>{if(!this.managedSites||this.state.settings.simulationMode)return true;try{return !!statSync(plainPath(project.path),{throwIfNoEntry:false})?.isDirectory()&&!!statSync(plainPath(project.documentRoot||project.path),{throwIfNoEntry:false})?.isDirectory()}catch{return false}}).map(project=>{const root=(project.documentRoot||project.path).replace(/\\/g,'/'),profile={...DEFAULT_PROFILE,...project.profile},httpPort=profile.isolated&&profile.httpPort?profile.httpPort:defaultPort,httpsPort=profile.isolated&&profile.httpsPort?profile.httpsPort:this.sharedHttpsPort,phpPort=this.phpPort(project.phpVersion),certificate=this.certificatePaths(project),cert=certificate.certificateFile.replace(/\\/g,'/'),key=certificate.keyFile.replace(/\\/g,'/'),httpsReady=project.secure&&existsSync(certificate.certificateFile)&&existsSync(certificate.keyFile);if(httpPort!==defaultPort)extraPorts.add(httpPort);if(httpsReady&&httpsPort!==defaultPort)extraPorts.add(httpsPort);const devDirectory=path.join(this.dataDirectory,'dev-pages',project.id);mkdirSync(devDirectory,{recursive:true});const devPath=devDirectory.replace(/\\/g,'/'),payload=JSON.stringify({project:project.name,domain:project.domain,php:project.phpVersion,phpPort,database:profile.databaseName||null,databaseEngine:profile.databaseEngine,environment:profile.environment,mail:profile.mailMode,branch:project.branch||null},null,2).replace(/</g,'\\u003c');writeFileSync(path.join(devDirectory,'index.php'),`<?php header('Content-Type: text/html; charset=utf-8'); $data = json_decode(<<<'JSON'\n${payload}\nJSON, true); ?><!doctype html><meta charset="utf-8"><title>LocalDeck · <?=htmlspecialchars($data['project'])?></title><style>body{font:15px system-ui;background:#0b0d12;color:#e9ecf3;padding:40px}main{max-width:720px;margin:auto;background:#151923;border:1px solid #34305b;border-radius:18px;padding:30px}b{color:#8f83ff}pre{background:#090b10;padding:18px;border-radius:10px;overflow:auto}a{color:#69dbca}</style><main><b>LOCALDECK DEVELOPER PAGE</b><h1><?=htmlspecialchars($data['project'])?></h1><p>Geïsoleerd projectprofiel en actuele ontwikkelgegevens.</p><pre><?=htmlspecialchars(json_encode($data, JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES))?></pre><a href="/">Terug naar project</a></main>`);const common=`ServerName ${project.domain}\n DocumentRoot "${root}"\n DirectoryIndex index.php index.html\n <Directory "${root}">\n  AllowOverride All\n  Require all granted\n  <FilesMatch "^\\.">\n   Require all denied\n  </FilesMatch>\n </Directory>\n <LocationMatch "(?i)(?:^|/)\\.(?!well-known(?:/|$))">\n  Require all denied\n </LocationMatch>\n ${phpHandler(project.phpVersion)}\n ErrorLog "${logs}/${project.id}-error.log"\n CustomLog "${logs}/${project.id}-access.log" localdeck${profile.debugToolbar?`\n Alias "/__localdeck" "${devPath}"\n <Directory "${devPath}">\n  AllowOverride None\n  Require all granted\n </Directory>`:''}`;const http=`<VirtualHost *:${httpPort}>\n ${common}\n</VirtualHost>`,https=httpsReady?`<VirtualHost *:${httpsPort}>\n ${common}\n SSLEngine on\n SSLCertificateFile "${cert}"\n SSLCertificateKeyFile "${key}"\n</VirtualHost>`:'';return`${http}\n${https}`});
-  const configured=new Set([...content?.matchAll(/^\s*Listen[ \t]+(?:\S+:)?(\d+)\b/gim)??[]].map(match=>Number(match[1])));
+  const phpTargets=this.state.phpVersions.filter(v=>v.installed).map(v=>({version:v.version,dir:this.phpDirectory(v.version)}));
+  const dynamic=!this.state.settings.simulationMode&&phpTargets.length>0;
+  const projects=this.state.projects.filter(project=>{if(!this.managedSites||this.state.settings.simulationMode)return true;try{return !!statSync(plainPath(project.path),{throwIfNoEntry:false})?.isDirectory()&&!!statSync(plainPath(project.documentRoot||project.path),{throwIfNoEntry:false})?.isDirectory()}catch{return false}}).map(project=>{const root=(project.documentRoot||project.path).replace(/\\/g,'/'),profile={...DEFAULT_PROFILE,...project.profile},httpPort=profile.isolated&&profile.httpPort?profile.httpPort:defaultPort,httpsPort=profile.isolated&&profile.httpsPort?profile.httpsPort:this.sharedHttpsPort,phpPort=this.phpPort(project.phpVersion),certificate=this.certificatePaths(project),cert=certificate.certificateFile.replace(/\\/g,'/'),key=certificate.keyFile.replace(/\\/g,'/'),httpsReady=project.secure&&existsSync(certificate.certificateFile)&&existsSync(certificate.keyFile);if(httpPort!==defaultPort)extraPorts.add(httpPort);if(httpsReady&&httpsPort!==defaultPort)extraPorts.add(httpsPort);const devDirectory=path.join(this.dataDirectory,'dev-pages',project.id);mkdirSync(devDirectory,{recursive:true});const devPath=devDirectory.replace(/\\/g,'/'),payload=JSON.stringify({project:project.name,domain:project.domain,php:project.phpVersion,phpPort,database:profile.databaseName||null,databaseEngine:profile.databaseEngine,environment:profile.environment,mail:profile.mailMode,branch:project.branch||null},null,2).replace(/</g,'\\u003c');writeFileSync(path.join(devDirectory,'index.php'),`<?php header('Content-Type: text/html; charset=utf-8'); $data = json_decode(<<<'JSON'\n${payload}\nJSON, true); ?><!doctype html><meta charset="utf-8"><title>LocalDeck · <?=htmlspecialchars($data['project'])?></title><style>body{font:15px system-ui;background:#0b0d12;color:#e9ecf3;padding:40px}main{max-width:720px;margin:auto;background:#151923;border:1px solid #34305b;border-radius:18px;padding:30px}b{color:#8f83ff}pre{background:#090b10;padding:18px;border-radius:10px;overflow:auto}a{color:#69dbca}</style><main><b>LOCALDECK DEVELOPER PAGE</b><h1><?=htmlspecialchars($data['project'])?></h1><p>Geïsoleerd projectprofiel en actuele ontwikkelgegevens.</p><pre><?=htmlspecialchars(json_encode($data, JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES))?></pre><a href="/">Terug naar project</a></main>`);const common=`ServerName ${project.domain}\n DocumentRoot "${root}"\n DirectoryIndex index.php index.html\n <Directory "${root}">\n  AllowOverride All\n  Require all granted\n  <FilesMatch "^\\.">\n   Require all denied\n  </FilesMatch>\n </Directory>\n <LocationMatch "(?i)(?:^|/)\\.(?!well-known(?:/|$))">\n  Require all denied\n </LocationMatch>\n ${dynamic?installSiteHandlers(this.dataDirectory,this.effectiveProject(project),phpTargets):phpHandler(project.phpVersion)}\n ErrorLog "${logs}/${project.id}-error.log"\n CustomLog "${logs}/${project.id}-access.log" localdeck${profile.debugToolbar?`\n Alias "/__localdeck" "${devPath}"\n <Directory "${devPath}">\n  AllowOverride None\n  Require all granted\n </Directory>`:''}`;const http=`<VirtualHost *:${httpPort}>\n ${common}\n</VirtualHost>`,https=httpsReady?`<VirtualHost *:${httpsPort}>\n ${common}\n SSLEngine on\n SSLCertificateFile "${cert}"\n SSLCertificateKeyFile "${key}"\n</VirtualHost>`:'';return`${http}\n${https}`});
 
-  const listens=[...extraPorts].filter(port=>!configured.has(port)).sort((a,b)=>a-b).map(loopbackListeners).join('\n');
-  writeFileSync(file,[listens,home,secureHome,...projects].filter(Boolean).join('\n\n'))
+  const listens=additionalListeners(readTextIfPresent(baseConfig)??'',path.dirname(file),extraPorts);
+  // Drupal's fallback /index.php points outside a nested installation.
+  const rewrite=this.state.projects.some(p=>p.installedApps?.some(a=>routed(a.kind)))
+   ?'<IfModule !rewrite_module>\n LoadModule rewrite_module modules/mod_rewrite.so\n</IfModule>\n<IfModule !access_compat_module>\n LoadModule access_compat_module modules/mod_access_compat.so\n</IfModule>':'';
+  writeFileSync(file,[rewrite,listens,home,secureHome,...projects].filter(Boolean).join('\n\n'))
  }
  private writeLandingMetadata(){if(!existsSync(this.webRootDirectory))return;const port=(id:ServiceId,fallback:number)=>this.state.services.find(s=>s.id===id)?.port??fallback;writeFileSync(path.join(this.webRootDirectory,'localdeck-runtime.json'),JSON.stringify({language:this.state.settings.language,apache:port('apache',80),php:port('php',9000),mysql:port('mysql',3306),phpmyadmin:port('phpmyadmin',8080)},null,2))}
  async repairRuntime(){mkdirSync(this.webRootDirectory,{recursive:true});mkdirSync(this.projectsDirectory,{recursive:true});mkdirSync(path.join(this.dataDirectory,'backups'),{recursive:true});this.syncFolderProjects();this.configurePhpMyAdminAutoLogin();this.writeVhosts();this.writeLandingMetadata();this.refreshPhpExtensions();this.refreshBackups();await this.runDiagnostics();this.persist();this.log('success','Herstel','Configuraties, startpagina en statusgegevens zijn opnieuw opgebouwd.');return this.snapshot()}
- exportDiagnostics(file:string){const report={generatedAt:new Date().toISOString(),version:APP_VERSION,platform:`${process.platform} ${process.arch}`,installation:this.state.installation,services:this.state.services.map(({pid,...service})=>service),diagnostics:this.state.diagnostics,settings:{...this.state.settings,dataDirectory:'[lokaal pad verwijderd]',updateFeedUrl:this.state.settings.updateFeedUrl?'[ingesteld]':''},recentLogs:this.state.logs.slice(0,100).map(log=>({...log,message:log.message.replace(/[A-Z]:\\[^\s]+/gi,'[pad]')}))};writeFileSync(file,JSON.stringify(report,null,2));this.log('success','Diagnose',`Veilig diagnoserapport opgeslagen in ${file}.`);return this.snapshot()}
+ exportDiagnostics(file:string){
+  writeFileSync(file,JSON.stringify(privateReport(this.state,APP_VERSION),null,2));
+  this.log('success','Diagnose','Diagnoserapport opgeslagen.');
+  return this.snapshot()
+ }
 
  private snapshotDirectory(){const directory=path.join(this.dataDirectory,'snapshots');mkdirSync(directory,{recursive:true});return directory}
  refreshSnapshots(){const directory=this.snapshotDirectory(),items:SnapshotInfo[]=[];for(const file of readdirSync(directory).filter(name=>name.endsWith('.snapshot.json'))){try{const item=JSON.parse(readFileSync(path.join(directory,file),'utf8'))as SnapshotInfo;if(existsSync(item.file))items.push(item)}catch{}}this.state.snapshots=items.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));return this.snapshot()}
@@ -806,9 +1230,9 @@ export class RuntimeManager extends EventEmitter{
  scanSecurity(){const findings:SecurityFinding[]=[];const add=(finding:Omit<SecurityFinding,'id'|'resolved'>)=>findings.push({...finding,id:crypto.randomUUID(),resolved:false});if(!this.runtimeComplete())add({severity:'critical',category:'Runtime',title:'Runtime ontbreekt of is onvolledig',detail:'Installeer of herstel de onderdelen via de pagina Installatie.',fixable:false});if(!this.state.settings.requireSignedUpdates)add({severity:'warning',category:'Updates',title:'Ondertekende updates zijn nog niet verplicht',detail:'Schakel dit in zodra een officieel LocalDeck-codecertificaat beschikbaar is.',fixable:true});if(this.state.settings.webControlEnabled)add({severity:'info',category:'Netwerk',title:'Webbeheer is alleen lokaal bereikbaar',detail:`127.0.0.1:${this.state.settings.webControlPort}`,fixable:false});for(const project of this.state.projects){const certificate=this.certificatePaths(project),certificateReady=existsSync(certificate.certificateFile)&&existsSync(certificate.keyFile);if(!certificateReady&&!this.localHttpsConfigured)add({severity:'info',category:'HTTPS',title:project.name+': lokaal HTTP',detail:'HTTPS is optioneel via Websites → Lokaal HTTPS.',fixable:false,projectId:project.id});else if(!project.secure||!certificateReady)add({severity:'warning',category:'HTTPS',title:!project.secure?`${project.name} gebruikt geen HTTPS`:`Eigen SSL-certificaat ontbreekt voor ${project.name}`,detail:project.domain,fixable:true,projectId:project.id});if(existsSync(path.join(project.documentRoot||project.path,'.env')))add({severity:'info',category:'Project',title:`Bescherm .env voor ${project.name}`,detail:'LocalDeck blokkeert dotfiles in de gegenereerde Apache-vhost.',fixable:false,projectId:project.id});if(!existsSync(path.join(project.path,'composer.lock'))&&existsSync(path.join(project.path,'composer.json')))add({severity:'warning',category:'Dependencies',title:`Composer-lock ontbreekt voor ${project.name}`,detail:'Reproduceerbare dependencyversies zijn niet vastgelegd.',fixable:false,projectId:project.id})}this.state.securityFindings=findings;this.emit('change',this.snapshot());this.log(findings.some(item=>item.severity==='critical')?'warning':'success','Beveiliging',`${findings.length} beveiligingscontroles afgerond.`);return this.snapshot()}
  fixSecurity(id:string){const finding=this.state.securityFindings.find(item=>item.id===id);if(!finding||!finding.fixable)throw new Error('Deze bevinding kan niet automatisch worden hersteld.');if(finding.category==='Updates')this.state.settings.requireSignedUpdates=true;else if(finding.category==='HTTPS'&&finding.projectId){const project=this.state.projects.find(item=>item.id===finding.projectId);if(project)project.secure=true}else if(finding.category==='Runtime')throw new Error('Gebruik Runtime installeren om ontbrekende onderdelen veilig te herstellen.');finding.resolved=true;this.writeVhosts();this.persist();return this.scanSecurity()}
 
- async repairAll(){this.invalidatePortInspection();const actions:RepairAction[]=[];const record=(label:string,status:RepairAction['status'],detail:string)=>actions.push({id:crypto.randomUUID(),label,status,detail});for(const directory of['www','backups','snapshots','downloads']){mkdirSync(path.join(this.dataDirectory,directory),{recursive:true});record(`Map ${directory}`,'ok','Aanwezig')}for(const service of this.state.services){if(!service.installed){record(service.name,'warning','Onderdeel ontbreekt');continue}const info=await this.inspectPort(service.id);if(this.runningPorts.has(service.id)&&this.runningPorts.get(service.id)!==service.port){record(service.name,'warning','Actief op '+this.runningPorts.get(service.id)+', ingesteld op '+service.port+'. Stop en start de service om de instelling toe te passen.');continue}if(info.status==='occupied'){try{const old=service.port;this.updateServicePort(service.id,info.suggestedPort,true);record(`${service.name}-poort`,'fixed',`${old} → ${service.port}; extern conflict omzeild`)}catch(error){record(`${service.name}-poort`,'failed',error instanceof Error?error.message:String(error))}}else record(`${service.name}-poort`,'ok',info.status==='localdeck'?`${service.port} · actief via LocalDeck`:String(service.port))}try{if(!this.processes.has('mysql'))this.syncMysqlPort(this.state.services.find(service=>service.id==='mysql')!.port);this.configurePhpMyAdminAutoLogin();this.writeVhosts();this.writeLandingMetadata();for(const project of this.state.projects)this.writeProjectManifest(project.id);record('Configuraties','fixed','Vhosts, phpMyAdmin, metadata en projectprofielen opnieuw opgebouwd')}catch(error){record('Configuraties','failed',error instanceof Error?error.message:String(error))}this.refreshPhpExtensions();this.refreshBackups();this.refreshSnapshots();await this.runDiagnostics();this.scanSecurity();this.state.repairActions=actions;this.persist();this.log('success','Automatisch herstel',`${actions.filter(item=>item.status==='fixed').length} onderdelen hersteld.`);return this.snapshot()}
+ async repairAll(){this.invalidatePortInspection();const actions:RepairAction[]=[];const record=(label:string,status:RepairAction['status'],detail:string)=>actions.push({id:crypto.randomUUID(),label,status,detail});for(const directory of['www','backups','snapshots','downloads']){mkdirSync(path.join(this.dataDirectory,directory),{recursive:true});record(`Map ${directory}`,'ok','Aanwezig')}for(const service of this.state.services){if(!service.installed){record(service.name,'warning','Onderdeel ontbreekt');continue}const separate=await this.separateProcess(service.id);if(separate){record(service.name,'warning',separate);continue}const info=await this.inspectPort(service.id);if(this.runningPorts.has(service.id)&&this.runningPorts.get(service.id)!==service.port){record(service.name,'warning','Actief op '+this.runningPorts.get(service.id)+', ingesteld op '+service.port+'. Stop en start de service om de instelling toe te passen.');continue}if(info.status==='occupied'){try{const old=service.port;this.updateServicePort(service.id,info.suggestedPort,true);record(`${service.name}-poort`,'fixed',`${old} → ${service.port}; extern conflict omzeild`)}catch(error){record(`${service.name}-poort`,'failed',error instanceof Error?error.message:String(error))}}else record(`${service.name}-poort`,'ok',info.status==='localdeck'?`${service.port} · actief via LocalDeck`:String(service.port))}try{if(!this.hasProcess('mysql')&&!await this.separateProcess('mysql'))this.syncMysqlPort(this.state.services.find(service=>service.id==='mysql')!.port);this.configurePhpMyAdminAutoLogin();this.writeVhosts();this.writeLandingMetadata();for(const project of this.state.projects)this.writeProjectManifest(project.id);record('Configuraties','fixed','Vhosts, phpMyAdmin, metadata en projectprofielen opnieuw opgebouwd')}catch(error){record('Configuraties','failed',error instanceof Error?error.message:String(error))}this.refreshPhpExtensions();this.refreshBackups();this.refreshSnapshots();await this.runDiagnostics();this.scanSecurity();this.state.repairActions=actions;this.persist();this.log('success','Automatisch herstel',`${actions.filter(item=>item.status==='fixed').length} onderdelen hersteld.`);return this.snapshot()}
 
- runProjectDoctor(projectId?:string){const selected=projectId?this.state.projects.filter(project=>project.id===projectId):this.state.projects,reports:ProjectHealthReport[]=selected.map(project=>{const checks:ProjectHealthCheck[]=[],add=(id:string,label:string,status:ProjectHealthCheck['status'],detail:string,fixable=false)=>checks.push({id,label,status,detail,fixable}),root=project.path,documentRoot=project.documentRoot||root,vhosts=path.join(this.dataDirectory,'apache','conf','localdeck-vhosts.conf');add('root','Projectmap',existsSync(root)?'ok':'error',existsSync(root)?root:'De projectmap bestaat niet.');add('document-root','Document root',existsSync(documentRoot)?'ok':'error',existsSync(documentRoot)?documentRoot:'De ingestelde document root ontbreekt.',true);const entry=['index.php','index.html'].some(file=>existsSync(path.join(documentRoot,file)));add('entrypoint','Startbestand',entry?'ok':'warning',entry?'index.php of index.html gevonden.':'Geen index.php of index.html in de document root.');const php=existsSync(path.join(this.phpDirectory(project.phpVersion),'php-cgi.exe'));add('php','PHP-runtime',php?'ok':'error',php?`PHP ${project.phpVersion} is aanwezig.`:`PHP ${project.phpVersion} ontbreekt.`);const vhost=existsSync(vhosts)&&readFileSync(vhosts,'utf8').includes(`ServerName ${project.domain}`);add('vhost','Apache-vhost',vhost?'ok':'warning',vhost?'Vhost is gegenereerd.':'Vhost ontbreekt of is verouderd.',true);const localHost=project.domain.endsWith('.localhost');add('domain','Lokaal domein',localHost?'ok':project.domain.endsWith('.test')?'warning':'error',localHost?'Werkt zonder hosts-bestandswijziging.':project.domain.endsWith('.test')?'.test vereist hosts-sync of LocalDeck DNS.':'Geen ondersteund lokaal domein.',project.domain.endsWith('.test'));if(existsSync(path.join(root,'composer.json')))add('composer-lock','Composer lock',existsSync(path.join(root,'composer.lock'))?'ok':'warning',existsSync(path.join(root,'composer.lock'))?'Dependencyversies zijn vastgezet.':'composer.lock ontbreekt.');if(existsSync(path.join(root,'package.json')))add('node-lock','Node lock',readdirSync(root).some(file=>['package-lock.json','pnpm-lock.yaml','yarn.lock'].includes(file))?'ok':'warning','Controle op reproduceerbare Node-dependencies.');if(project.profile?.databaseName)add('database','Database',this.state.databases.some(item=>item.name===project.profile?.databaseName)?'ok':'warning',this.state.databases.some(item=>item.name===project.profile?.databaseName)?`${project.profile.databaseName} is bekend.`:`${project.profile.databaseName} is nog niet aangemaakt.`);if(project.secure){const certificate=this.certificatePaths(project),certificateReady=existsSync(certificate.certificateFile)&&existsSync(certificate.keyFile);if(certificateReady||this.localHttpsConfigured)add('https','HTTPS-certificaat',certificateReady?'ok':'warning',certificateReady?`Eigen certificaat voor ${project.domain} aanwezig.`:`Eigen certificaat voor ${project.domain} ontbreekt.`,true)}let writable=false;try{accessSync(root,constants.W_OK);writable=true}catch{}add('writable','Schrijfrechten',writable?'ok':'error',writable?'Projectmap is schrijfbaar.':'LocalDeck kan niet naar de projectmap schrijven.');const errors=checks.filter(check=>check.status==='error').length,warnings=checks.filter(check=>check.status==='warning').length,score=Math.max(0,100-errors*25-warnings*8),status=errors?'error':warnings?'warning':'ok';return{projectId:project.id,projectName:project.name,domain:project.domain,score,status,checkedAt:new Date().toISOString(),checks} satisfies ProjectHealthReport});this.state.projectHealth=projectId?[...this.state.projectHealth.filter(report=>report.projectId!==projectId),...reports]:reports;this.emit('change',this.snapshot());return this.snapshot()}
+ runProjectDoctor(projectId?:string){const selected=projectId?this.state.projects.filter(project=>project.id===projectId):this.state.projects,reports:ProjectHealthReport[]=selected.map(project=>{const checks:ProjectHealthCheck[]=[],add=(id:string,label:string,status:ProjectHealthCheck['status'],detail:string,fixable=false)=>checks.push({id,label,status,detail,fixable}),root=project.path,documentRoot=project.documentRoot||root,vhosts=path.join(this.dataDirectory,'apache','conf','localdeck-vhosts.conf');add('root','Projectmap',existsSync(root)?'ok':'error',existsSync(root)?root:'De projectmap bestaat niet.');add('document-root','Document root',existsSync(documentRoot)?'ok':'error',existsSync(documentRoot)?documentRoot:'De ingestelde document root ontbreekt.',true);const entry=['index.php','index.html'].some(file=>existsSync(path.join(documentRoot,file)));add('entrypoint','Startbestand',entry?'ok':'warning',entry?'index.php of index.html gevonden.':'Geen index.php of index.html in de document root.');const php=existsSync(path.join(this.phpDirectory(project.phpVersion),'php-cgi.exe'));add('php','PHP-runtime',php?'ok':'error',php?`PHP ${project.phpVersion} is aanwezig.`:`PHP ${project.phpVersion} ontbreekt.`);const vhost=existsSync(vhosts)&&readFileSync(vhosts,'utf8').includes(`ServerName ${project.domain}`);add('vhost','Apache-vhost',vhost?'ok':'warning',vhost?'Vhost is gegenereerd.':'Vhost ontbreekt of is verouderd.',true);const localHost=project.domain.endsWith('.localhost'),managed=/\.(?:test|local)$/.test(project.domain),ready=localHost||managed&&projectDomainConfigured(project.domain,this.state.settings.dnsMode);add('domain','Lokaal domein',ready?'ok':managed?'warning':'error',localHost?'Werkt zonder hosts-bestandswijziging.':ready?'Lokaal domein ingesteld.':managed?'Synchroniseer de lokale domeinen.':'Geen ondersteund lokaal domein.',managed&&!ready);if(existsSync(path.join(root,'composer.json')))add('composer-lock','Composer lock',existsSync(path.join(root,'composer.lock'))?'ok':'warning',existsSync(path.join(root,'composer.lock'))?'Dependencyversies zijn vastgezet.':'composer.lock ontbreekt.');if(existsSync(path.join(root,'package.json')))add('node-lock','Node lock',readdirSync(root).some(file=>['package-lock.json','pnpm-lock.yaml','yarn.lock'].includes(file))?'ok':'warning','Controle op reproduceerbare Node-dependencies.');if(project.profile?.databaseName)add('database','Database',this.state.databases.some(item=>item.name===project.profile?.databaseName)?'ok':'warning',this.state.databases.some(item=>item.name===project.profile?.databaseName)?`${project.profile.databaseName} is bekend.`:`${project.profile.databaseName} is nog niet aangemaakt.`);if(project.secure){const certificate=this.certificatePaths(project),certificateReady=existsSync(certificate.certificateFile)&&existsSync(certificate.keyFile);if(certificateReady||this.localHttpsConfigured)add('https','HTTPS-certificaat',certificateReady?'ok':'warning',certificateReady?`Eigen certificaat voor ${project.domain} aanwezig.`:`Eigen certificaat voor ${project.domain} ontbreekt.`,true)}let writable=false;try{accessSync(root,constants.W_OK);writable=true}catch{}add('writable','Schrijfrechten',writable?'ok':'error',writable?'Projectmap is schrijfbaar.':'LocalDeck kan niet naar de projectmap schrijven.');const errors=checks.filter(check=>check.status==='error').length,warnings=checks.filter(check=>check.status==='warning').length,score=Math.max(0,100-errors*25-warnings*8),status=errors?'error':warnings?'warning':'ok';return{projectId:project.id,projectName:project.name,domain:project.domain,score,status,checkedAt:new Date().toISOString(),checks} satisfies ProjectHealthReport});this.state.projectHealth=projectId?[...this.state.projectHealth.filter(report=>report.projectId!==projectId),...reports]:reports;this.emit('change',this.snapshot());return this.snapshot()}
  repairProject(projectId:string){const project=this.state.projects.find(item=>item.id===projectId);if(!project)throw new Error('Project niet gevonden.');if(!existsSync(project.path))throw new Error('De projectmap ontbreekt en kan niet automatisch worden hersteld.');if(!existsSync(project.documentRoot||project.path)){const detected=this.detectProject(project.path);project.documentRoot=detected.documentRoot;project.template=detected.template}this.writeProjectManifest(projectId);this.writeVhosts();this.writeLandingMetadata();this.persist();this.runProjectDoctor(projectId);this.log('success','Product Doctor',`${project.name}: veilige configuratie opnieuw opgebouwd.`);return this.snapshot()}
  runProductionParity(projectId:string){const project=this.state.projects.find(item=>item.id===projectId);if(!project)throw new Error('Project niet gevonden.');this.refreshBlueprints();const capsuleFile=path.join(project.path,'.localdeck.yml');let manifest:any=this.projectManifest(project);try{if(existsSync(capsuleFile))manifest=parseYaml(readFileSync(capsuleFile,'utf8'))}catch(error){throw new Error(`Project Capsule is geen geldige YAML: ${error instanceof Error?error.message:String(error)}`)}const expected=manifest?.production??{},profile={...DEFAULT_PROFILE,...project.profile},checks:ProductionParityReport['checks']=[],add=(id:string,label:string,local:string,wanted:string,status:'ok'|'warning'|'error',detail:string)=>checks.push({id,label,local,expected:wanted,status,detail}),expectedPhp=String(expected.php||project.phpVersion),expectedDatabase=String(expected.database||`${profile.databaseEngine}:${profile.databaseVersion}`),expectedWeb=String(expected.webServer||profile.webServer),requiredEnv=Array.isArray(expected.requiredEnv)?expected.requiredEnv.map(String):[];project.production={php:expectedPhp,database:expectedDatabase,webServer:expectedWeb as ProjectProfile['webServer'],requiredEnv};add('php','PHP-versie',project.phpVersion,expectedPhp,project.phpVersion===expectedPhp?'ok':'error',project.phpVersion===expectedPhp?'Lokale en productieversie zijn gelijk.':'Pas de projectruntime of het productieprofiel aan.');const localDatabase=`${profile.databaseEngine}:${profile.databaseVersion}`;add('database','Database-engine',localDatabase,expectedDatabase,localDatabase===expectedDatabase?'ok':'error',localDatabase===expectedDatabase?'Database-engine en hoofdversie sluiten aan.':'Databasegedrag kan tussen lokaal en productie verschillen.');add('webserver','Webserver',profile.webServer,expectedWeb,profile.webServer===expectedWeb?'ok':'warning',profile.webServer===expectedWeb?'De webserver is gelijk.':'Controleer rewrites, headers en cachegedrag extra.');const envKeys=new Set([...Object.keys(profile.env||{}),...this.vaultRecords.filter(item=>!item.projectId||item.projectId===project.id).map(item=>item.key)]),missing=requiredEnv.filter((key:string)=>!envKeys.has(key));add('environment','Vereiste omgevingssleutels',`${requiredEnv.length-missing.length}/${requiredEnv.length}`,String(requiredEnv.length),missing.length?'error':'ok',missing.length?`Ontbreekt: ${missing.join(', ')}`:'Alle vereiste sleutelnamen zijn aanwezig; waarden blijven geheim.');const composerNeeded=existsSync(path.join(project.path,'composer.json')),composerLocked=existsSync(path.join(project.path,'composer.lock'));if(composerNeeded)add('composer-lock','Composer lock',composerLocked?'aanwezig':'ontbreekt','aanwezig',composerLocked?'ok':'error',composerLocked?'PHP-dependencies zijn reproduceerbaar.':'Maak composer.lock voordat je publiceert.');const nodeNeeded=existsSync(path.join(project.path,'package.json')),nodeLocked=['package-lock.json','pnpm-lock.yaml','yarn.lock'].some(file=>existsSync(path.join(project.path,file)));if(nodeNeeded)add('node-lock','Node lock',nodeLocked?'aanwezig':'ontbreekt','aanwezig',nodeLocked?'ok':'warning',nodeLocked?'Node-dependencies zijn reproduceerbaar.':'Leg de frontend-dependencies vast.');const blueprint=this.state.blueprints.find(item=>item.projectId===project.id);add('capsule-lock','Capsule-integriteit',blueprint?.locked?'geldig':'gewijzigd','geldig',blueprint?.locked?'ok':'warning',blueprint?.locked?'Project Capsule komt overeen met de lockfile.':'Schrijf de capsule opnieuw nadat je bewuste wijzigingen hebt gecontroleerd.');const errors=checks.filter(check=>check.status==='error').length,warnings=checks.filter(check=>check.status==='warning').length,report:ProductionParityReport={projectId:project.id,projectName:project.name,score:Math.max(0,100-errors*25-warnings*8),status:errors?'error':warnings?'warning':'ok',checkedAt:new Date().toISOString(),checks};this.state.productionParity=[...this.state.productionParity.filter(item=>item.projectId!==project.id),report];this.persist();this.emit('change',this.snapshot());this.log(report.status==='ok'?'success':'warning','Productiepariteit',`${project.name}: score ${report.score}/100.`);return this.snapshot()}
  async runPreflight(projectId:string){const project=this.state.projects.find(item=>item.id===projectId);if(!project)throw new Error('Project niet gevonden.');const startedAt=new Date().toISOString(),steps:PreflightReport['steps']=[],add=(id:string,label:string,status:'ok'|'warning'|'error',detail:string,durationMs:number)=>steps.push({id,label,status,detail,durationMs}),run=(id:string,label:string,command:string,args:string[],required=false)=>{const started=Date.now(),result=spawnSync(command,args,{cwd:project.path,encoding:'utf8',windowsHide:true,timeout:120_000,maxBuffer:8*1024*1024,env:{...process.env,...this.publicEnvironment(project.profile?.env),...this.runtimeEnvironment(project.id)}}),missing=result.error&&'code'in result.error&&result.error.code==='ENOENT',status=missing&&!required?'warning':result.status===0?'ok':'error',detail=missing?'Hulpprogramma niet geïnstalleerd.':result.status===0?(result.stdout.trim().split(/\r?\n/).slice(-2).join(' ')||'Geslaagd.'):(result.stderr||result.stdout||result.error?.message||`Stopcode ${result.status}`).trim().slice(0,700);add(id,label,status,detail,Date.now()-started)};const php=path.join(this.phpDirectory(project.phpVersion),'php.exe');if(existsSync(php)){const phpFiles=readdirSync(project.documentRoot||project.path).filter(file=>file.toLowerCase().endsWith('.php')).slice(0,30);if(phpFiles.length)for(const file of phpFiles)run(`php-lint-${file}`,`PHP lint · ${file}`,php,['-l',path.join(project.documentRoot||project.path,file)],true);else add('php-lint','PHP syntaxcontrole','warning','Geen PHP-bestanden in de document root gevonden.',0)}else add('php-runtime','PHP-runtime','error',`PHP ${project.phpVersion} ontbreekt.`,0);if(existsSync(path.join(project.path,'composer.json'))){const composer=path.join(this.dataDirectory,'composer.phar');if(existsSync(php)&&existsSync(composer)){run('composer-validate','Composer validate',php,[composer,'validate','--no-check-publish'],true);run('composer-audit','Composer audit',php,[composer,'audit','--format=plain'],false)}else add('composer','Composercontrole','warning','Composer of de project-PHP-runtime ontbreekt.',0)}if(existsSync(path.join(project.path,'package.json'))){const npm=spawnSync('where.exe',['npm.cmd'],{encoding:'utf8',windowsHide:true});if(npm.status===0)run('npm-test','Frontend tests',npm.stdout.trim().split(/\r?\n/)[0],['test','--','--run'],false);else add('npm-test','Frontend tests','warning','npm is niet geïnstalleerd.',0)}this.runProductionParity(projectId);const parity=this.state.productionParity.find(item=>item.projectId===projectId);add('production-parity','Productiepariteit',parity?.status??'warning',parity?`${parity.score}/100`:'Niet beschikbaar.',0);const status:PreflightReport['status']=steps.some(step=>step.status==='error')?'error':steps.some(step=>step.status==='warning')?'warning':'ok',report:PreflightReport={projectId:project.id,projectName:project.name,status,startedAt,finishedAt:new Date().toISOString(),steps};this.state.preflightReports=[...this.state.preflightReports.filter(item=>item.projectId!==project.id),report];this.emit('change',this.snapshot());this.log(status==='ok'?'success':'warning','Lokale CI',`${project.name}: ${steps.filter(step=>step.status==='ok').length}/${steps.length} controles geslaagd.`);return this.snapshot()}
@@ -826,7 +1250,7 @@ export class RuntimeManager extends EventEmitter{
  importOfflineRuntime(source:string){if(!existsSync(source))throw new Error('Offline pakketmap bestaat niet.');const target=path.join(this.dataDirectory,'downloads'),allowed=/\.(zip|exe|phar|json)$/i;mkdirSync(target,{recursive:true});let copied=0;for(const file of readdirSync(source)){if(!allowed.test(file))continue;copyFileSync(path.join(source,file),path.join(target,file));copied++}if(!copied)throw new Error('Geen LocalDeck-runtimepakketten gevonden in deze map.');this.refreshOfflineRuntime();this.log('success','Offline runtime',`${copied} pakketten geïmporteerd.`);return this.snapshot()}
  exportOfflineRuntime(target:string){this.refreshOfflineRuntime();const source=this.state.offlineRuntime.directory||path.join(this.dataDirectory,'downloads'),allowed=/\.(zip|exe|phar|json)$/i;mkdirSync(target,{recursive:true});let copied=0;if(existsSync(source))for(const file of readdirSync(source)){if(!allowed.test(file))continue;copyFileSync(path.join(source,file),path.join(target,file));copied++}if(!copied)throw new Error('Er zijn geen ingebouwde runtimepakketten om te exporteren.');this.log('success','Offline runtime',`${copied} pakketten geëxporteerd.`);return this.snapshot()}
 
- importLegacy(rootDirectory:string,kind:'xampp'|'wamp'|'laragon'){const root=path.resolve(rootDirectory),marker=kind==='xampp'?'xampp-control.exe':kind==='wamp'?'wampmanager.exe':'laragon.exe',candidates=kind==='xampp'?[path.join(root,'htdocs')]:kind==='wamp'?[path.join(root,'www')]:[path.join(root,'www')];if(!existsSync(path.join(root,marker)))throw new Error(`Dit lijkt geen geldige ${kind}-map te zijn.`);let added=0;for(const projectsRoot of candidates){if(!existsSync(projectsRoot))continue;for(const name of readdirSync(projectsRoot)){const projectPath=path.join(projectsRoot,name);if(!statSync(projectPath).isDirectory())continue;const files=readdirSync(projectPath);if(!files.some(file=>['index.php','composer.json','wp-config.php'].includes(file.toLowerCase())))continue;let slug=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||`${kind}-${added+1}`,domain=this.localDomain(slug),suffix=2;while(this.state.projects.some(project=>project.domain===domain))domain=this.localDomain(`${slug}-${suffix++}`);const publicRoot=existsSync(path.join(projectPath,'public','index.php'))?path.join(projectPath,'public'):projectPath;this.state.projects.push(normalizeProject({id:crypto.randomUUID(),name,domain,path:projectPath,documentRoot:publicRoot,phpVersion:this.state.settings.defaultPhpVersion,secure:true,createdAt:new Date().toISOString(),template:existsSync(path.join(projectPath,'wp-config.php'))?'wordpress':existsSync(path.join(projectPath,'artisan'))?'laravel':existsSync(path.join(projectPath,'bin','console'))?'symfony':'custom'}));added++}}this.writeVhosts();for(const project of this.state.projects.slice(-added))this.writeProjectManifest(project.id);this.runProjectDoctor();this.persist();this.log(added?'success':'warning','Migratie',added?`${added} projecten uit ${kind} geïmporteerd.`:`Geen geschikte projecten in ${kind} gevonden.`);return this.snapshot()}
+ importLegacy(rootDirectory:string,kind:'xampp'|'wamp'|'laragon'){const root=path.resolve(rootDirectory),marker=kind==='xampp'?'xampp-control.exe':kind==='wamp'?'wampmanager.exe':'laragon.exe',candidates=kind==='xampp'?[path.join(root,'htdocs')]:kind==='wamp'?[path.join(root,'www')]:[path.join(root,'www')];if(!existsSync(path.join(root,marker)))throw new Error(`Dit lijkt geen geldige ${kind}-map te zijn.`);let added=0;for(const projectsRoot of candidates){if(!existsSync(projectsRoot))continue;for(const name of readdirSync(projectsRoot)){const projectPath=path.join(projectsRoot,name);if(!statSync(projectPath).isDirectory())continue;const files=readdirSync(projectPath);if(!files.some(file=>['index.php','composer.json','wp-config.php'].includes(file.toLowerCase())))continue;let slug=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||`${kind}-${added+1}`,domain=this.localDomain(slug),suffix=2;while(this.state.projects.some(project=>project.domain===domain||project.localAliases?.some(a=>a.domain===domain)))domain=this.localDomain(`${slug}-${suffix++}`);const publicRoot=existsSync(path.join(projectPath,'public','index.php'))?path.join(projectPath,'public'):projectPath;this.state.projects.push(normalizeProject({id:crypto.randomUUID(),name,domain,path:projectPath,documentRoot:publicRoot,phpVersion:this.state.settings.defaultPhpVersion,secure:true,createdAt:new Date().toISOString(),template:existsSync(path.join(projectPath,'wp-config.php'))?'wordpress':existsSync(path.join(projectPath,'artisan'))?'laravel':existsSync(path.join(projectPath,'bin','console'))?'symfony':'custom'}));added++}}this.writeVhosts();for(const project of this.state.projects.slice(-added))this.writeProjectManifest(project.id);this.runProjectDoctor();this.persist();this.log(added?'success':'warning','Migratie',added?`${added} projecten uit ${kind} geïmporteerd.`:`Geen geschikte projecten in ${kind} gevonden.`);return this.snapshot()}
 
  togglePlugin(id:string){const plugin=this.state.plugins.find(item=>item.id===id);if(!plugin)throw new Error('Plugin niet gevonden.');plugin.enabled=!plugin.enabled;this.persist();this.log('info','Catalogus',`${plugin.name} ${plugin.enabled?'ingeschakeld':'uitgeschakeld'}.`);return this.snapshot()}
  collectServiceLogs(){const sources=[['Apache',path.join(this.dataDirectory,'apache-error.log')],['MySQL',path.join(this.dataDirectory,'mysql-data',`${process.env.COMPUTERNAME||''}.err`)],['PHP',path.join(this.dataDirectory,'php-error.log')]]as const;for(const[source,file]of sources){if(!existsSync(file))continue;const lines=readFileSync(file,'utf8').replace(/\r/g,'').split('\n').filter(Boolean).slice(-80);for(const line of lines.reverse())if(!this.state.logs.some(item=>item.source===source&&item.message===line.slice(0,3000)))this.state.logs.unshift({id:crypto.randomUUID(),at:new Date().toISOString(),level:/error|fatal|denied/i.test(line)?'error':/warn/i.test(line)?'warning':'info',source,message:line.slice(0,3000)})}this.state.logs=this.state.logs.slice(0,500);this.emit('change',this.snapshot());return this.snapshot()}
@@ -836,7 +1260,51 @@ export class RuntimeManager extends EventEmitter{
  refreshComponents(){const system=(command:string)=>{const result=spawnSync('where.exe',[command],{encoding:'utf8',windowsHide:true});return result.status===0?result.stdout.trim().split(/\r?\n/)[0]:undefined},runtimeManifest=existsSync(path.join(this.dataDirectory,'runtime.json'));const component=(item:Omit<RuntimeComponent,'installed'|'active'|'verified'>,file?:string,active=false):RuntimeComponent=>{const installed=file?existsSync(file):false;return{...item,path:file,installed,active,verified:installed&&(runtimeManifest||item.category==='tool')}};this.state.components=[component({id:'apache',name:'Apache',category:'webserver',version:'2.4.71',required:true,description:'Standaard Windows-webserver.'},path.join(this.dataDirectory,'apache','bin','httpd.exe'),true),...['8.2','8.3','8.4','8.5','8.6'].map(version=>component({id:`php-${version}`,name:`PHP ${version}`,category:'language',version,required:version===this.state.settings.defaultPhpVersion,description:'Geïsoleerde FastCGI-pool per project.'},path.join(this.phpDirectory(version),'php.exe'),this.state.projects.some(project=>project.phpVersion===version)||this.state.settings.defaultPhpVersion===version)),component({id:'mysql',name:'MySQL',category:'database',version:'8.4.13',required:true,description:'Standaard relationele database.'},path.join(this.dataDirectory,'mysql','bin','mysqld.exe'),true),component({id:'mariadb',name:'MariaDB',category:'database',version:'11.x',required:false,description:'Optionele compatibele database-engine.'},path.join(this.dataDirectory,'mariadb','bin','mariadbd.exe')),component({id:'postgresql',name:'PostgreSQL',category:'database',version:'17.x',required:false,description:'Optionele PostgreSQL-engine.'},path.join(this.dataDirectory,'postgresql','bin','postgres.exe')),component({id:'phpmyadmin',name:'phpMyAdmin',category:'tool',version:'5.2.3',required:true,description:'Webgebaseerd MySQL-beheer.'},path.join(this.dataDirectory,'phpmyadmin','index.php'),true),component({id:'mailpit',name:'Mailpit',category:'service',version:'1.34.0',required:true,description:'Lokale SMTP-capture en inbox.'},path.join(this.dataDirectory,'mailpit','mailpit.exe'),true),component({id:'redis',name:'Redis',category:'service',version:'8.10.3',required:true,description:'Cache, sessies en queues.'},path.join(this.dataDirectory,'redis','redis-server.exe'),true),component({id:'composer',name:'Composer',category:'tool',version:'2.11.2',required:true,description:'PHP-dependencybeheer.'},path.join(this.dataDirectory,'composer.phar'),true),component({id:'git',name:'Git',category:'tool',version:'system',required:false,description:'Klonen en branchomgevingen.'},system('git.exe')),component({id:'node',name:'Node.js',category:'language',version:'system',required:false,description:'Frontend builds en npm-taken.'},system('node.exe')),component({id:'vscode',name:'Visual Studio Code',category:'tool',version:'system',required:false,description:'Projecteditor.'},system('code.cmd'))];return this.snapshot()}
  refreshResources(){const items:{id:string;name:string;pid?:number;memoryMb:number}[]=[];const add=(id:string,name:string,pid?:number)=>{let memoryMb=0;if(pid){const result=spawnSync('tasklist.exe',['/fi',`PID eq ${pid}`,'/fo','csv','/nh'],{encoding:'utf8',windowsHide:true});const match=result.stdout.match(/"([\d.,]+)\s+K"/i);if(match)memoryMb=Math.round(Number(match[1].replace(/[.,]/g,''))/1024)}items.push({id,name,pid,memoryMb})};for(const service of this.state.services)if(service.pid)add(service.id,service.name,service.pid);for(const[version,child]of this.phpProcesses)if(child.pid&&!items.some(item=>item.pid===child.pid))add(`php-${version}`,`PHP ${version}`,child.pid);const appMemoryMb=Math.round(process.memoryUsage().rss/1024/1024),serviceMemoryMb=items.reduce((sum,item)=>sum+item.memoryMb,0);this.state.resourceUsage={capturedAt:new Date().toISOString(),appMemoryMb,serviceMemoryMb,totalMemoryMb:appMemoryMb+serviceMemoryMb,processes:items};return this.snapshot()}
  touchProject(id:string){const project=this.state.projects.find(item=>item.id===id);if(project){project.lastOpenedAt=new Date().toISOString();this.persist()}return this.snapshot()}
- async applyResourcePolicy(){this.refreshResources();const minutes=this.state.settings.idleStopMinutes;if(!this.state.settings.resourceSaver||!minutes||this.state.settings.runtimeMode!=='application'||!this.state.services.some(service=>service.status==='running'))return this.snapshot();const cutoff=Date.now()-minutes*60_000,recent=this.state.projects.some(project=>new Date(project.lastOpenedAt||project.createdAt).getTime()>cutoff);if(!recent){await this.toggleAll(false);this.log('info','Eco-modus',`Services automatisch gestopt na ${minutes} minuten zonder projectactiviteit.`)}return this.snapshot()}
+ private maySleep(minutes:number){
+  const cutoff=Date.now()-minutes*60_000;
+  return this.state.settings.resourceSaver&&this.state.settings.idleStopMinutes===minutes&&Number.isInteger(minutes)&&minutes>0&&
+   this.state.settings.runtimeMode==='application'&&!this.state.settings.simulationMode&&!this.closing&&!this.renaming&&
+   this.loadSession()?.sessionId===this.state.crashRecovery.sessionId&&!this.changesInFlight.size&&!this.stopping.size&&
+   this.workspaceTouchedAt<=cutoff&&!this.state.projects.some(project=>new Date(project.lastOpenedAt||project.createdAt).getTime()>cutoff)&&
+   !this.workerProcesses.size&&!this.state.shares.some(share=>share.status==='active')&&
+   !this.state.actionOperations.some(job=>job.status==='running'||job.status==='queued')&&this.state.installation.status!=='installing';
+ }
+ async applyResourcePolicy(){
+  this.refreshResources();
+  const minutes=this.state.settings.idleStopMinutes;
+  if(this.ecoInProgress||!this.maySleep(minutes))return this.snapshot();
+  const id=idleTargets(this.state.services)[0];
+  if(!id||!this.hasProcess(id)||this.commands.pending(id))return this.snapshot();
+  this.ecoInProgress=true;
+  try{
+   await this.commands.run(id,false,async()=>{
+    const service=this.state.services.find(item=>item.id===id)!;
+    const eligible=()=>this.maySleep(minutes)&&this.hasProcess(id)&&idleTargets(this.state.services).includes(id);
+    if(!eligible())return;
+    // Do not probe a service here: our own probe could mask a real client.
+    // Two fresh TCP snapshots protect a session opened near the idle deadline.
+    for(let i=0;i<2;i++){
+     this.invalidatePortInspection();
+     const owners=await this.listenerSnapshot();
+     if(!eligible()||!this.endpoints(service).every(endpoint=>{
+      const owner=owners.get(endpoint.port);
+      return owner?.connected===false&&this.ownedListener(id,owner,endpoint.version);
+     })){this.noteWorkspaceActivity();return}
+     if(i===0)await new Promise(resolve=>setTimeout(resolve,300));
+    }
+    // Preserve the user's explicit startup profile and never sleep a database.
+    this.changesInFlight.add(id);
+    try{
+     await this.toggleNative(service);
+     this.log('info','Eco-modus',service.name+' slaapt na '+minutes+' minuten inactiviteit. Open de functie om opnieuw te starten.');
+    }finally{this.changesInFlight.delete(id);this.invalidatePortInspection()}
+   });
+  }catch{
+   this.noteWorkspaceActivity();
+   this.log('warning','Eco-modus','Slaapstand overgeslagen: service kon niet veilig worden gestopt.');
+  }finally{this.ecoInProgress=false}
+  return this.snapshot();
+ }
  private detectProject(projectPath:string){const exists=(...parts:string[])=>existsSync(path.join(projectPath,...parts));const template:NonNullable<Project['template']>=exists('wp-config.php')||exists('wp-content')?'wordpress':exists('artisan')?'laravel':exists('bin','console')?'symfony':exists('web','core')||exists('core','lib','Drupal.php')?'drupal':'custom',documentRoot=['laravel','symfony','drupal'].includes(template)&&exists('public','index.php')?path.join(projectPath,'public'):projectPath;return{template,documentRoot,composer:exists('composer.json'),node:exists('package.json')}}
  async cloneProject(repositoryUrl:string,parentDirectory:string,name?:string){const url=repositoryUrl.trim();if(!/^(https:\/\/|ssh:\/\/|git@)[^\s]+$/i.test(url))throw new Error('Gebruik een geldige HTTPS- of SSH-Git-URL.');if(!existsSync(parentDirectory))throw new Error('De gekozen doelmap bestaat niet.');const repositoryName=(name?.trim()||path.basename(url).replace(/\.git$/i,'')).replace(/[^a-zA-Z0-9._-]+/g,'-'),target=path.join(parentDirectory,repositoryName);if(existsSync(target))throw new Error('De doelmap bestaat al.');const git=spawnSync('where.exe',['git.exe'],{encoding:'utf8',windowsHide:true});if(git.status!==0){if(!this.state.settings.simulationMode)throw new Error('Git is niet geïnstalleerd. Installeer Git via de catalogus.');mkdirSync(target,{recursive:true});writeFileSync(path.join(target,'index.php'),'<?php echo "LocalDeck Git-simulatie";');}else{this.log('info','Git',`${url} klonen…`);const result=spawnSync(git.stdout.trim().split(/\r?\n/)[0],['clone','--depth','1','--',url,target],{encoding:'utf8',windowsHide:true,maxBuffer:16*1024*1024});if(result.status!==0)throw new Error(result.stderr||'Git clone is mislukt.')}const detected=this.detectProject(target),slug=repositoryName.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'project',state=this.addProject({name:repositoryName,path:target,documentRoot:detected.documentRoot,domain:this.localDomain(slug),phpVersion:this.state.settings.defaultPhpVersion,secure:true,template:detected.template,repositoryUrl:url,branch:'main'});this.log('success','Git',`${repositoryName} is gekloond en als LocalDeck-project toegevoegd.`);return state}
  async bootstrapProject(projectId:string){const project=this.state.projects.find(item=>item.id===projectId);if(!project)throw new Error('Project niet gevonden.');const detected=this.detectProject(project.path),databaseName=project.profile?.databaseName||project.name.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^\d/,'db_$&').slice(0,48)||'localdeck';if(!this.state.databases.some(database=>database.name===databaseName)){if(!this.state.settings.simulationMode&&this.state.services.find(service=>service.id==='mysql')?.status!=='running')throw new Error('Start MySQL voordat je dit project automatisch inricht.');this.createDatabase(databaseName)}project.template=detected.template;project.documentRoot=detected.documentRoot;project.profile={...DEFAULT_PROFILE,...project.profile,databaseName,env:{...DEFAULT_PROFILE.env,...this.publicEnvironment(project.profile?.env),DATABASE_URL:`mysql://root@127.0.0.1:${this.state.services.find(service=>service.id==='mysql')?.port??3306}/${databaseName}`,DB_DATABASE:databaseName,MAIL_HOST:'127.0.0.1',MAIL_PORT:String(this.state.settings.smtpPort)}};const publicEnv=this.publicEnvironment(project.profile.env);writeFileSync(path.join(project.path,'.env.localdeck'),`${Object.entries(publicEnv).map(([key,value])=>`${key}=${value}`).join('\r\n')}\r\n# Geheime waarden worden tijdens processen veilig uit Windows Secret Vault toegevoegd.\r\n`);this.writeProjectManifest(projectId);if(!this.state.settings.simulationMode&&detected.composer)await this.runComposer(projectId,'install');if(!this.state.settings.simulationMode&&detected.node){const task=this.state.tasks.find(item=>item.id==='npm-install');if(task)await this.runTask(projectId,task.id)}this.persist();this.log('success','Project setup',`${project.name} is via de Project Capsule ingericht zonder geheime waarden of migraties automatisch uit te voeren.`);return this.snapshot()}
@@ -873,7 +1341,7 @@ export class RuntimeManager extends EventEmitter{
   const profile=project.profile,env=profile?.env||{},needed:ServiceId[]=['apache'];
   const local=(host?:string)=>!host||['127.0.0.1','localhost','::1'].includes(host.trim().toLowerCase());
   const usesMysql=profile?.databaseName||env.DB_DATABASE||['wordpress','laravel','drupal'].includes(project.template||'');
-  if(usesMysql&&local(env.DB_HOST)&&(env.DB_CONNECTION||profile?.databaseEngine||'mysql')==='mysql')needed.push('mysql');
+  if(project.linkedDatabases?.length||project.installedApps?.some(a=>a.database)||usesMysql&&local(env.DB_HOST)&&(env.DB_CONNECTION||profile?.databaseEngine||'mysql')==='mysql')needed.push('mysql');
   if(local(env.REDIS_HOST)&&(env.REDIS_HOST||[env.QUEUE_CONNECTION,env.CACHE_DRIVER,env.CACHE_STORE,env.SESSION_DRIVER].includes('redis')))needed.push('redis');
   if(profile?.mailMode==='capture'&&local(env.MAIL_HOST)&&(env.MAIL_HOST||env.MAIL_MAILER==='smtp'||this.state.mailAddresses.some(address=>address.projectId===projectId)))needed.push('mail');
   return this.expandServiceSelection(needed);
@@ -919,6 +1387,6 @@ export class RuntimeManager extends EventEmitter{
 
  setUpdate(update:Partial<UpdateState>){this.state.update={...this.state.update,...update,currentVersion:APP_VERSION,history:update.history?.length?update.history:this.state.update.history};this.persist();this.emit('change',this.snapshot());return this.snapshot()}
  dismissUpdate(){return this.setUpdate({showPopup:false})}
- updateSettings(patch:Partial<AppState['settings']>){if(patch.language!==undefined&&!['nl','en'].includes(patch.language))throw new Error('Kies Nederlands of Engels als interfacetaal.');if(patch.webControlPort!==undefined&&(!Number.isInteger(patch.webControlPort)||patch.webControlPort<1024||patch.webControlPort>65535))throw new Error('De webbeheerpoort moet tussen 1024 en 65535 liggen.');if(patch.smtpPort!==undefined&&(!Number.isInteger(patch.smtpPort)||patch.smtpPort<1||patch.smtpPort>65535))throw new Error('De SMTP-poort moet tussen 1 en 65535 liggen.');if(patch.mailMaxMessages!==undefined&&(!Number.isInteger(patch.mailMaxMessages)||patch.mailMaxMessages<50||patch.mailMaxMessages>100000))throw new Error('Bewaar tussen 50 en 100.000 e-mails.');if(patch.mailMaxAgeDays!==undefined&&(!Number.isInteger(patch.mailMaxAgeDays)||patch.mailMaxAgeDays<0||patch.mailMaxAgeDays>3650))throw new Error('De e-mailretentie moet tussen 0 en 3650 dagen liggen.');if(patch.localDomainSuffix!==undefined&&!['localhost','test'].includes(patch.localDomainSuffix))throw new Error('Kies .localhost of .test als lokaal domein.');if(patch.idleStopMinutes!==undefined&&(!Number.isInteger(patch.idleStopMinutes)||patch.idleStopMinutes<0||patch.idleStopMinutes>1440))throw new Error('De inactiviteitsduur moet tussen 0 en 1440 minuten liggen.');if(patch.defaultPhpVersion!==undefined){if(!this.state.phpVersions.some(item=>item.version===patch.defaultPhpVersion))throw new Error('Deze PHP-versie wordt niet ondersteund.');if(this.state.services.find(item=>item.id==='php')?.status==='running')throw new Error('Stop PHP eerst voordat je de standaardversie wijzigt.');if(!this.state.settings.simulationMode&&!existsSync(path.join(this.phpDirectory(patch.defaultPhpVersion),'php-cgi.exe')))throw new Error(`PHP ${patch.defaultPhpVersion} is nog niet geïnstalleerd.`)}if(patch.updateChannel!==undefined&&patch.updateFeedUrl===undefined&&[OFFICIAL_STABLE_UPDATE_FEED,OFFICIAL_BETA_UPDATE_FEED].includes(this.state.settings.updateFeedUrl))patch={...patch,updateFeedUrl:patch.updateChannel==='beta'?OFFICIAL_BETA_UPDATE_FEED:OFFICIAL_STABLE_UPDATE_FEED};this.state.settings={...this.state.settings,...patch,dataDirectory:this.dataDirectory,projectsDirectory:this.projectsDirectory,folderMode:this.folderMode};this.state.phpVersions.forEach(v=>v.active=v.version===this.state.settings.defaultPhpVersion);const phpService=this.state.services.find(service=>service.id==='php');if(phpService)phpService.version=this.state.settings.defaultPhpVersion;if(patch.defaultPhpVersion){this.refreshPhpExtensions();this.refreshComponents();this.writeVhosts()}if(patch.language)this.writeLandingMetadata();this.assessReleaseReadiness();this.persist();this.log('info','Instellingen','Instellingen opgeslagen.');return this.snapshot()}
+ updateSettings(patch:Partial<AppState['settings']>){if(patch.language!==undefined&&!['nl','en'].includes(patch.language))throw new Error('Kies Nederlands of Engels als interfacetaal.');if(patch.webControlPort!==undefined&&(!Number.isInteger(patch.webControlPort)||patch.webControlPort<1024||patch.webControlPort>65535))throw new Error('De webbeheerpoort moet tussen 1024 en 65535 liggen.');if(patch.smtpPort!==undefined&&(!Number.isInteger(patch.smtpPort)||patch.smtpPort<1||patch.smtpPort>65535))throw new Error('De SMTP-poort moet tussen 1 en 65535 liggen.');if(patch.mailMaxMessages!==undefined&&(!Number.isInteger(patch.mailMaxMessages)||patch.mailMaxMessages<50||patch.mailMaxMessages>100000))throw new Error('Bewaar tussen 50 en 100.000 e-mails.');if(patch.mailMaxAgeDays!==undefined&&(!Number.isInteger(patch.mailMaxAgeDays)||patch.mailMaxAgeDays<0||patch.mailMaxAgeDays>3650))throw new Error('De e-mailretentie moet tussen 0 en 3650 dagen liggen.');if(patch.localDomainSuffix!==undefined&&!['local','localhost','test'].includes(patch.localDomainSuffix))throw new Error('Kies .local, .localhost of .test als lokaal domein.');if(patch.idleStopMinutes!==undefined&&(!Number.isInteger(patch.idleStopMinutes)||patch.idleStopMinutes<0||patch.idleStopMinutes>1440))throw new Error('De inactiviteitsduur moet tussen 0 en 1440 minuten liggen.');if(patch.defaultPhpVersion!==undefined){if(this.phpTrials.size)throw Error('Rond eerst de PHP-proef af.');if(patch.defaultPhpVersion.split('.').length!==2)throw Error('Gebruik een geïmporteerde PHP-versie per website.');if(!this.state.phpVersions.some(item=>item.version===patch.defaultPhpVersion))throw new Error('Deze PHP-versie wordt niet ondersteund.');if(this.state.services.find(item=>item.id==='php')?.status==='running')throw new Error('Stop PHP eerst voordat je de standaardversie wijzigt.');if(!this.state.settings.simulationMode&&!existsSync(path.join(this.phpDirectory(patch.defaultPhpVersion),'php-cgi.exe')))throw new Error(`PHP ${patch.defaultPhpVersion} is nog niet geïnstalleerd.`)}if(patch.updateChannel!==undefined&&patch.updateFeedUrl===undefined&&[OFFICIAL_STABLE_UPDATE_FEED,OFFICIAL_BETA_UPDATE_FEED].includes(this.state.settings.updateFeedUrl))patch={...patch,updateFeedUrl:patch.updateChannel==='beta'?OFFICIAL_BETA_UPDATE_FEED:OFFICIAL_STABLE_UPDATE_FEED};this.state.settings={...this.state.settings,...patch,dataDirectory:this.dataDirectory,projectsDirectory:this.projectsDirectory,folderMode:this.folderMode};this.state.phpVersions.forEach(v=>v.active=v.version===this.state.settings.defaultPhpVersion);const phpService=this.state.services.find(service=>service.id==='php');if(phpService)phpService.version=this.state.settings.defaultPhpVersion;if(patch.defaultPhpVersion){for(const p of this.state.projects)if(p.phpFollow){p.phpVersion=patch.defaultPhpVersion;if(p.phpConfig)p.phpConfig.version=p.phpVersion}this.refreshPhpExtensions();this.refreshComponents();this.writeVhosts()}if(patch.language)this.writeLandingMetadata();this.assessReleaseReadiness();this.persist();this.log('info','Instellingen','Instellingen opgeslagen.');return this.snapshot()}
  clearLogs(){this.state.logs=[];this.log('info','Systeem','Logboek gewist.');return this.snapshot()}
 }

@@ -45,6 +45,7 @@ $releaseDir=Join-Path $root "downloads/$version"
 $names=@("LocalDeck-$version-Windows-Setup-x64.exe","LocalDeck-$version-Windows-x64.zip")
 $siteFiles=@('LocalDeck-Website/downloads/releases.json','LocalDeck-Website/downloads/windows.json','LocalDeck-Website/inc/bootstrap.php')
 $publicBase="https://localdeck.nl/downloads/releases/$version"
+$manualOnly=$info.Contains('manualOnly') -and $info.manualOnly
 $blocked=($info.localOnly -isnot [bool] -or $info.localOnly -ne $false -or $notes.channel -cne 'stable' -or
           $manifestText -match '(?i)\blokale test\b|\blocal test\b|geen publieke uitgave|not a public release')
 function Invoke-Checked([string]$Exe,[string[]]$Arguments){
@@ -114,7 +115,8 @@ Push-Location -LiteralPath $root
 try{
  if($Action -eq 'Plan'){
   $catalog=Get-Content -LiteralPath (Join-Path $site 'downloads/windows.json') -Raw|ConvertFrom-Json
-  [pscustomobject]@{version=$version;channel=$notes.channel;localOnly=$blocked;websiteVersion=$catalog.version;artifactsExist=(Test-Path -LiteralPath $releaseDir);files=$names;mode='Plan';network=$false;changes=$false}
+  if($manualOnly){$names+='SHA256SUMS.txt'}
+  [pscustomobject]@{version=$version;channel=$notes.channel;localOnly=$blocked;manualOnly=$manualOnly;websiteVersion=$catalog.version;artifactsExist=(Test-Path -LiteralPath $releaseDir);files=$names;mode='Plan';network=$false;changes=$false}
   return
  }
  if($Action -eq 'Validate'){Test-Source;return}
@@ -122,6 +124,7 @@ try{
   if(!$NextVersion -or [version]$NextVersion -le [version]$version -or (Test-Path -LiteralPath (Join-Path $root "downloads/$NextVersion"))){throw 'Kies een nieuw, hoger versienummer dat nog niet bestaat.'}
   if(!$PSCmdlet.ShouldProcess("LocalDeck $version","Lokale testversie voorbereiden: $NextVersion")){return}
   $info.localOnly=$true
+  $info.Remove('manualOnly')
   $notes.version=$NextVersion;$notes.title="LocalDeck $NextVersion · Lokale test";$notes.titleEn="LocalDeck $NextVersion · Local test"
   $notes.publishedAt=[DateTimeOffset]::Now.ToString('o')
   $notes.notes='Lokale testversie. Werk de releasenotities bij vóór publicatie.';$notes.notesEn='Local test. Review release notes before publication.'
@@ -139,6 +142,7 @@ try{
   return
  }
  if($blocked){throw 'Lokale test: bouwen en publiceren zijn geblokkeerd. Geef eerst in een afzonderlijk beoordeelde wijziging de definitieve metadata vrij (localOnly: false).'}
+ if($manualOnly){throw 'Geen automatische feed voor handmatige downloads. Volg docs/RELEASE-CHECKLIST.md.'}
  if(!$notes.notes -or !$notes.notesEn -or !$notes.changes.Count -or !$notes.changesEn.Count){throw 'Volledige tweetalige releasenotities zijn verplicht.'}
  . (Join-Path $root 'scripts/qa/ReleaseChecks.ps1')
  Assert-ReleaseMode $notes.channel ([bool]$AllowUnsigned) $version

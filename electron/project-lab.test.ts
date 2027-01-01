@@ -60,6 +60,8 @@ describe('Project Lab',()=>{
   it('limits WordPress browser routes to configured local domains and known pages',()=>{
     const state={services:[{id:'apache',port:8081}]} as AppState;
     expect(localAdminUrl(project,state,'admin')).toBe('http://test.localhost:8081/wp-admin/');
+    expect(localAdminUrl({...project,domain:'shop.local'},state,'admin')).toBe('http://shop.local:8081/wp-admin/');
+    expect(()=>localAdminUrl({...project,domain:'shop.local.other'},state,'admin')).toThrow();
     expect(()=>localAdminUrl({...project,domain:'test.invalid'},state,'admin')).toThrow();
     expect(()=>localAdminUrl(project,state,'//example.com')).toThrow();
   });
