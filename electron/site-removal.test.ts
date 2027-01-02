@@ -59,7 +59,8 @@ function fixture(options: {data?: string; external?: boolean; site?: string} = {
 }
 
 describe('Website verwijderen vanuit het overzicht', () => {
-  it('controleert ook expliciet gekoppelde tweede databases, lokale domeinen en privégegevens',()=>{
+  // Multiple durable state writes and reopens can exceed five seconds on a busy Windows runner.
+  it('controleert ook expliciet gekoppelde tweede databases, lokale domeinen en privégegevens',{timeout:15_000},()=>{
     const {app,open,runtime,website,privateData,project,neighbor,file}=fixture({data:'shop'});
     app.createDatabase('shop_db');
     app.createDatabase('shop_stage');

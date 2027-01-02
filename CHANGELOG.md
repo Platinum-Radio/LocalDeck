@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.0 — Je lokale werkruimte
+
+- Zoek op projectnaam, adres, PHP-versie of database en blader door de resultaten zonder je filters te verliezen.
+- Open een lege websitemap zonder eerst een indexbestand aan te maken. De tijdelijke welkomstpagina schrijft niets in je map. De configuratiecontrole van Apache helpt andere websites bereikbaar te houden.
+- LocalDeck controleert op beschadigde gegevens en gelijktijdige wijzigingen voordat het de werkruimte opslaat. De herstelkopie van de instellingen bevat geen websitebestanden of databases. Maak daarvan vóór de overstap een aparte back-up.
+- LocalDeck doet minder werk bij het opstarten en op de achtergrond. Veelvoorkomende fouten krijgen duidelijkere meldingen in het Nederlands en Engels.
+- Via **Check voor updates** vergelijk je alleen versienummers. Voor de nieuwste EXE of ZIP ga je naar [LocalDeck.nl](https://localdeck.nl/downloads.php?lang=nl) en voltooi je de menscontrole. De Windows-bestanden zijn niet ondertekend. Controleer de SHA-256 vóór gebruik.
+
 ## 2.4.0 — Workspace Edition
 
 - De compacte werkruimte brengt je websites, favorieten, adressen en servicestatus bij elkaar. Kies zelf Nederlands of Engels.

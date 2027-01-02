@@ -1,4 +1,5 @@
 import {PhpManager} from './php-manager.js';
+import {RuntimeStateError} from './runtime-state.js';
 import {installExtraPhp} from './php-packages.js';
 import {CronManager} from './cron-manager.js';
 import {technicalSiteUrl} from './site-address.js';
@@ -30,7 +31,8 @@ import {workbench, stopWorkbench} from './workbench.js';
 import {stopServer} from './workbench-servers.js';
 import {capsules} from './capsules.js';
 import {projectDomainConfigured as routeConfigured} from './alias-route.js';
-import {syncSiteHosts} from './site-hosts.js';
+import {syncSiteHosts,ensureSiteDns,readSiteHostsSnapshot,restoreSiteHostsSnapshot} from './site-hosts.js';
+import {activateRoutes,routeTargets,checkRoutes} from './apache-routes.js';
 import {ensureSiteLeaves,siteLeafReady} from './site-leaf.js';
 import {requiresHostsEntry,validProjectDomain} from './project-domain.js';
 import {newProjectFolder} from './project-folder.js';
@@ -191,38 +193,62 @@ function projectCertificateConfigured(id:string,domain:string,root:string){
 type RoutingState=ReturnType<RuntimeManager['snapshot']>;
 const syncHostNames=(state:RoutingState)=>syncSiteHosts(state,()=>runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',state.settings.dataDirectory,'-HostsOnly']));
 let pendingRoutes:Promise<void>=Promise.resolve();
-function configureProjectRouting(force=false,trustLocalHttps=false,restart=true){
- const task=pendingRoutes.then(()=>refreshProjectRouting(force,trustLocalHttps,restart));
+function configureProjectRouting(force=false,trustLocalHttps=false){
+ const task=pendingRoutes.then(()=>refreshProjectRouting(force,trustLocalHttps));
  pendingRoutes=task.then(()=>{},()=>{});
  return task;
 }
-async function refreshProjectRouting(force:boolean,trustLocalHttps:boolean,restart:boolean){
+async function refreshProjectRouting(force:boolean,trustLocalHttps:boolean){
  const before=runtime.snapshot();
  if(before.settings.simulationMode)return runtime.refreshProjectConfiguration();
  const root=before.settings.dataDirectory,https=localHttpsEnabled();
  const needsHosts=before.projects.some(p=>!routeConfigured(p.domain,before.settings.dnsMode));
  const needsLeaves=https&&before.projects.some(p=>p.secure&&!projectCertificateConfigured(p.id,p.domain,root));
- if(!force&&!needsHosts&&!needsLeaves&&!refreshRoutesOnOpen)return before;
- const wasRunning=before.services.some(s=>s.id==='apache'&&s.status==='running');
- refreshRoutesOnOpen=true;
- if(trustLocalHttps){
-  await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',root,...(force?['-ForceCertificates']:[]),...(trustLocalHttps?['-TrustLocalHttps']:[])]);
- }else{
-  if(needsLeaves)await ensureSiteLeaves(root,before.projects,force);
-  if(force||needsHosts)await syncHostNames(before);
+ if(!force&&!needsHosts&&!needsLeaves&&!refreshRoutesOnOpen&&!runtime.apacheRoutes.dirty){
+  await ensureSiteDns(before);
+  return before;
  }
- runtime.refreshProjectConfiguration();
- if(wasRunning&&restart){
+ const running=before.services.some(s=>s.id==='apache'&&s.status==='running');
+ const installed=before.installation.status==='installed';
+ const reload=async()=>{
   if(before.settings.runtimeMode==='windows-service')await serviceCommand('Refresh','apache');
-  else{await runtime.toggleService('apache');await runtime.toggleService('apache')}
- }
+  else await runtime.reloadApacheRoutes();
+ };
+ refreshRoutesOnOpen=true;
+ let hosts:ReturnType<typeof readSiteHostsSnapshot>;
+ await activateRoutes(runtime.apacheRoutes,{
+  prepare:async()=>{
+   if(trustLocalHttps){
+    hosts=readSiteHostsSnapshot(before);
+    await runPowerShell(installerScript('configure-hosts.ps1'),['-RuntimeDir',root,...(force?['-ForceCertificates']:[]),...(trustLocalHttps?['-TrustLocalHttps']:[])]);
+   }else if(needsLeaves)await ensureSiteLeaves(root,before.projects,force);
+   runtime.refreshProjectConfiguration();
+  },
+  validate:async()=>{if(installed)await runtime.checkApacheRoutes()},
+  register:async()=>{
+   if(!trustLocalHttps&&(force||needsHosts)){
+    hosts=readSiteHostsSnapshot(before);
+    await syncHostNames(before);
+   }else await ensureSiteDns(before);
+  },
+  undo:()=>restoreSiteHostsSnapshot(hosts),
+  reload:running?reload:undefined,
+  verify:async()=>{
+   const state=runtime.snapshot();
+   await checkRoutes(routeTargets(state,runtime.sharedHttpsPort));
+   await ensureSiteDns(state);
+  }
+ });
  refreshRoutesOnOpen=false;
  return runtime.snapshot();
 }
 async function ensureProjectDomain(domain:string){
  const state=runtime.snapshot(),project=state.projects.find(item=>item.domain===domain);
  if(!project)return state;
- if(!refreshRoutesOnOpen&&projectDomainConfigured(domain)&&(!project.secure||!localHttpsEnabled()||projectCertificateConfigured(project.id,domain,state.settings.dataDirectory)))return state;
+ if(!runtime.apacheRoutes.dirty&&!refreshRoutesOnOpen&&projectDomainConfigured(domain)&&(!project.secure||!localHttpsEnabled()||projectCertificateConfigured(project.id,domain,state.settings.dataDirectory))){
+  await ensureSiteDns(state,project.id);
+  return state;
+ }
  return configureProjectRouting();
 }
 
@@ -497,7 +523,8 @@ function registerIpc(){
    else{await runtime.toggleService(id);await runtime.toggleService(id)}
   };
   if(php)await restart('php');
-  await restart('apache');
+  refreshRoutesOnOpen=true;
+  await configureProjectRouting();
  };
  cron=new CronManager(runtime,async detail=>{
   if(closing||removing)return false;
@@ -534,7 +561,7 @@ function registerIpc(){
   try{
    installingApp=transfer240(runtime,req,{
     ensureMysql:()=>ensureService('mysql'),
-    route:async domain=>{await ensureProjectDomain(domain);await configureProjectRouting(false,false,false);await reloadForApps(true)}
+    route:async()=>{await reloadForApps(true)}
    });
    return await installingApp;
   }finally{removing=false;installingApp=undefined}
@@ -560,7 +587,7 @@ function registerIpc(){
    }
    const result=await handleApplicationTask(runtime,req);
    if(result.admin)await shell.openExternal(result.admin);
-   if(req.op==='clone')await configureProjectRouting(false,false,false);
+   // reloadForApps applies names and routes as one change.
    if(req.op==='clone'||req.op==='remove'&&routed(app.kind))await reloadForApps(false);
    return {message:result.message,next:runtime.snapshot()};
   };
@@ -599,7 +626,7 @@ function registerIpc(){
    try{await installApplication(runtime,request,phase,undefined,info=>{access=info})}
    catch(error){restore?.();throw error}
    if(fresh||restore||routed(request.kind)){
-    if(fresh)await configureProjectRouting(false,false,false);
+    // Include the new route in the same reload as the application handler.
     try{await reloadForApps(!!restore)}
     catch{if(!access)throw Error('Installatie opgeslagen. Start PHP en Apache opnieuw via Services.');return {next:runtime.snapshot(),access,restart:true}}
    }
@@ -1016,10 +1043,16 @@ app.whenReady().then(async()=>{
      }
     }).catch(()=>console.warn('Trust: scan unavailable.')),2500);
    }
-   runtime=new RuntimeManager(runtimeDirectory(),runtimeOptions());
+   try{runtime=new RuntimeManager(runtimeDirectory(),runtimeOptions())}
+   catch(error){
+    if(!(error instanceof RuntimeStateError))throw error;
+    dialog.showErrorBox('LocalDeck · Werkruimte / Workspace',error.message);
+    app.quit();return;
+   }
    runtime.beginSession();registerIpc();cron.start();createWindow();createTray();await startEmbeddedWebControl();
+   void ensureSiteDns(runtime.snapshot()).catch(err=>console.warn('Windows DNS:',err));
    try{await startEmbeddedDns()}catch(error){console.warn('Lokale DNS kon niet starten:',error)}
-   const managed=()=>runtime.snapshot().settings.runtimeMode==='windows-service';
+   const managed=()=>runtime.serviceObservation.mode==='windows-service';
    if(managed()&&runtime.snapshot().installation.status==='installed')void runtime.refreshServiceStates();
    else {
     await runtime.recoverFromCrash();
@@ -1028,7 +1061,7 @@ app.whenReady().then(async()=>{
    const visible=()=>win?.isVisible()&&!win.isMinimized();
    const observe=async()=>{
     try{
-     if(!closing&&!runtime.snapshot().settings.simulationMode){
+     if(!closing&&!runtime.serviceObservation.simulation){
       if(managed())runtime.reloadPersistedState();
       await runtime.refreshServiceStates();
      }
@@ -1038,7 +1071,7 @@ app.whenReady().then(async()=>{
    setTimeout(observe,managed()?3000:9500);
    win?.on('show',()=>{if(!closing)void runtime.refreshServiceStates().catch(()=>{})});
    runtime.detectDevDrive();
-   setInterval(()=>{if(!closing&&(visible()||runtime.snapshot().settings.resourceSaver))void runtime.applyResourcePolicy()},15_000);
+   setInterval(()=>{if(!closing&&(visible()||runtime.serviceObservation.saver))void runtime.applyResourcePolicy()},15_000);
    setTimeout(()=>void confirmHealthyStart().catch(err=>console.warn('Startcontrole:',err)),8000);
    if(runtime.snapshot().settings.securityScanOnStart)setTimeout(()=>{if(!closing)runtime.scanSecurity()},4500);
   });
@@ -1054,6 +1087,7 @@ app.whenReady().then(async()=>{
   void (async()=>{
    try {
     await waitForRename();
+    await pendingRoutes;
     await cron.stop();phpManager.finish();
     await installingApp?.catch(()=>{});
     if(checkpointJobs.size)throw Error('Er wordt nog een automatisch herstelpunt gemaakt. Sluit straks opnieuw af.');

@@ -1,3 +1,4 @@
+import {actionError} from './actionFeedback';
 import {useState} from 'react';
 import {CheckCircle2,Copy,Database,FileArchive,FolderOpen,LoaderCircle,ShieldCheck} from 'lucide-react';
 import {newProjectFolder} from '../electron/project-folder';
@@ -38,7 +39,7 @@ export function Transfer240({state,projectId,onDone,onCancel}:Props){
     if(next.routingPending)setDone(next);
     else onDone(next.next,next.projectId);
    }
-  }catch(e){fail(String(e instanceof Error?e.message:e).replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/,''))}
+  }catch(e){fail(actionError(e,locale))}
   finally{work(false)}
  };
  if(done?.next&&done.projectId)return <div className="transfer240">

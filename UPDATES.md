@@ -2,6 +2,14 @@
 
 This page highlights the most important user-facing changes. For the complete technical history, see the [changelog](CHANGELOG.md).
 
+## 2.5.0 — Your local workspace
+
+Find sites by name, address, PHP version or database and keep your filters while paging through results. Empty project folders have a temporary welcome page and a shortcut to the site folder. The app does less work at startup and checks for conflicting changes before saving a workspace.
+
+**Upgrading from 2.4.0:** back up your sites and databases, stop services and fully quit LocalDeck from the notification area. Use [LocalDeck.nl](https://localdeck.nl/downloads.php?lang=en) for the latest Windows x64 installer or ZIP. Complete the download check and compare the file's SHA-256 with the value on the page. Extract a ZIP into a new writable folder and keep the previous workspace until you have checked your projects and databases.
+
+The EXE and ZIP are unsigned and Windows may block them. Checking for updates does not install anything. GitHub hosts the source code, not the 2.5.0 Windows files.
+
 ## 2.4.0 — Workspace Edition
 
 Find sites quickly in a compact workspace, pin favorites and switch between English and Dutch. PHP Manager 2.0 lets you check compatibility, try a configuration and choose a different PHP version for each site. This release includes PHP 8.2.37, 8.3.38, 8.4.29, 8.5.14 and 8.6.1.

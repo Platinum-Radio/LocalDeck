@@ -1,12 +1,29 @@
 import {useEffect,useRef,useState} from 'react';
-import {projectDatabases} from './home240';
+import {type homeCopy,projectDatabases} from './home240';
 
 export interface SiteProbe{
- ok:boolean;healthy?:boolean;backend?:boolean;criticalErrors?:number;stack?:string[];
+ ok:boolean;healthy?:boolean;siteWelcome?:boolean;backend?:boolean;criticalErrors?:number;stack?:string[];
  https:boolean;ms:number;folder:boolean;database:boolean;php:boolean;status:number;
 }
 export interface SiteReport{probe?:SiteProbe;at:string;route:string}
 export const failedProbe=(result?:SiteReport)=>!!result&&!(result.probe?.healthy??result.probe?.ok);
+export const welcomeSite=(result?:SiteReport)=>!!result?.probe?.ok&&result.probe.status===200&&result.probe.siteWelcome===true;
+export const previewable=(result?:SiteReport)=>!!result?.probe?.ok&&!failedProbe(result)&&!welcomeSite(result);
+// A failed check is not proof that the user's site is down. Keep the
+// diagnosis specific to the signal we actually received, not raw IPC errors.
+export function siteAdvice(report:SiteReport|undefined,t:ReturnType<typeof homeCopy>){
+ if(!failedProbe(report))return '';
+ const site=report?.probe;
+ if(!site)return t('Probeer de controle opnieuw','Retry the check','Prüfung wiederholen','Réessayer la vérification','Reintenta la comprobación');
+ if(!site.folder||site.status===404)return t('Controleer de websitemap en startpagina','Check the site folder and index file','Ordner und Startseite prüfen','Vérifier le dossier et la page d’accueil','Revisa la carpeta y la página de inicio');
+ if(!site.ok&&site.status===403)return t('Controleer de toegangsrechten','Check access permissions','Zugriffsrechte prüfen','Vérifier les droits d’accès','Revisa los permisos');
+ if(!site.ok&&site.status===0)return t('Controleer het lokale adres en de poort','Check the local address and port','Lokale Adresse und Port prüfen','Vérifier l’adresse locale et le port','Revisa la dirección local y el puerto');
+ if(!site.php)return t('Controleer de PHP-versie en service','Check the PHP version and service','PHP-Version und Dienst prüfen','Vérifier la version et le service PHP','Revisa la versión y el servicio PHP');
+ if(!site.database)return t('Controleer de databasekoppeling','Check the database connection','Datenbankverbindung prüfen','Vérifier la connexion à la base','Revisa la conexión a la base');
+ if(site.backend===false)return t('Controleer de achtergrondtaak','Check the background task','Hintergrundaufgabe prüfen','Vérifier la tâche en arrière-plan','Revisa la tarea en segundo plano');
+ if(site.criticalErrors||site.status>=500)return t('Bekijk de recente fouten','Review recent errors','Letzte Fehler prüfen','Consulter les erreurs récentes','Revisa errores recientes');
+ return t('Bekijk de websitecontrole','View site checks','Websiteprüfung öffnen','Voir les vérifications','Ver las comprobaciones');
+}
 
 // At most two requests even when scanning an entire library. All-site checks
 // happen only on explicit request; normal dashboard cards check on visibility.
@@ -37,7 +54,7 @@ export function useSiteHealth(state:AppState,sites:Project[],missing:ReadonlySet
  const routes=new Map<string,string>();
  for(const p of sites){
   const dbs=projectDatabases(p);
-  routes.set(p.id,[servicesKey,p.siteUrl,p.domain,p.phpVersion,...dbs.map(name=>name+':'+allDatabases.has(name))].join('|'));
+  routes.set(p.id,[servicesKey,p.siteUrl,p.domain,p.documentRoot||p.path,p.phpVersion,...dbs.map(name=>name+':'+allDatabases.has(name))].join('|'));
  }
  current.current=new Set(enabled?sites.filter(p=>!missing.has(p.id)).map(p=>p.id):[]);
  const canCheck=(id:string)=>current.current.has(id);

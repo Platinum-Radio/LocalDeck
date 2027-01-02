@@ -35,7 +35,7 @@ async function loopback(hostname:string){
 async function request(url:URL,passive=false,checkGenerator=false){
  await loopback(url.hostname);
  const ssl=url.protocol==='https:';
- return new Promise<{status:number;location?:string;online?:boolean}>((resolve,reject)=>{
+ return new Promise<{status:number;location?:string;online?:boolean;siteWelcome?:boolean}>((resolve,reject)=>{
   const req=(ssl?https:http).get({hostname:'127.0.0.1',port:Number(url.port)||(ssl?443:80),path:url.pathname+url.search,
    method:passive?'HEAD':'GET',headers:{Host:url.host,Accept:checkGenerator?'application/json':'text/html','User-Agent':'LocalDeck/'+releaseInfo.release.version},agent:false,
    ...(ssl?{servername:url.hostname,ca:getCACertificates('system'),rejectUnauthorized:true}:{})},res=>{
@@ -50,14 +50,15 @@ async function request(url:URL,passive=false,checkGenerator=false){
      res.on('error',reject);res.on('aborted',()=>reject(Error('Status unavailable')));
      return;
     }
-    resolve({status:res.statusCode||0,location:res.headers.location});res.destroy()
+    resolve({status:res.statusCode||0,location:res.headers.location,
+     siteWelcome:res.statusCode===200&&url.pathname==='/'&&res.headers['x-localdeck-welcome']==='1'});res.destroy()
    });
   const timer=setTimeout(()=>req.destroy(Error('Time-out')),checkGenerator?2800:8000);
   req.on('close',()=>clearTimeout(timer));req.on('error',reject);
  });
 }
 async function measure(runtime:RuntimeManager,p:Project,address:string,origins:Set<string>,passive=false){
- let url=new URL(address),ok=false,error='',status=0;
+ let url=new URL(address),ok=false,error='',status=0,siteWelcome=false;
  const stackPromise=inspectStack(p).catch(():Stack=>({labels:[],imageGenerator:false,recipes:[]}));
  const pathTaken:string[]=[],start=performance.now();
  try{
@@ -66,6 +67,7 @@ async function measure(runtime:RuntimeManager,p:Project,address:string,origins:S
    pathTaken.push(url.origin);
    const result=await request(url,passive);
    status=result.status;
+   siteWelcome=result.siteWelcome===true;
    if([301,302,303,307,308].includes(status)&&result.location){
     url=new URL(result.location,url);continue
    }
@@ -106,7 +108,7 @@ async function measure(runtime:RuntimeManager,p:Project,address:string,origins:S
   database,php:version&&state.phpVersions.some(v=>v.version===p.phpVersion&&v.installed)&&state.services.some(s=>s.id==='php'&&s.health==='healthy')};
  const healthy=ok&&details.folder&&details.php&&database&&(!p.secure||details.https)&&backend!==false&&!criticalErrors;
  const rating=Math.max(0,score(details)-(backend===false?20:0)-(criticalErrors?10:0));
- return {...details,status,score:rating,error,pathTaken,databaseName:db,backend,criticalErrors,healthy,stack:stack.labels};
+ return {...details,status,siteWelcome,score:rating,error,pathTaken,databaseName:db,backend,criticalErrors,healthy,stack:stack.labels};
 }
 async function preview(p:Project,address:string,origins:Set<string>,closing:()=>boolean){
  const existing=active.get(p.id);

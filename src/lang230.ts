@@ -1,5 +1,11 @@
-import {labels} from './lang230-catalog';
-export {english230} from './lang230-catalog';
+export {english230} from './lang230-english';
+
+// Keep the offline DE/FR/ES dictionaries out of the NL/EN startup bundle.
+let labels:typeof import('./lang230-catalog').labels|undefined;
+export async function prepareLanguage(language:'nl'|'en'|ExtraLanguage){
+ if(language==='nl'||language==='en'||labels)return;
+ labels=(await import('./lang230-catalog')).labels;
+}
 
 export type ExtraLanguage='de'|'fr'|'es';
 const columns={de:0,fr:1,es:2} as const;
@@ -33,11 +39,11 @@ const templates: [RegExp,string,string,string][]=[
 ];
 export function localize(value:string, language:ExtraLanguage):string|undefined{
  const col=columns[language];
- if(Object.hasOwn(labels,value))return labels[value][col];
+ if(labels&&Object.hasOwn(labels,value))return labels[value][col];
  if(value.length>400)return;
  for(const [pattern,...choices]of templates){
    if(pattern.test(value))return value.replace(pattern,choices[col]);
  }
  // Only translate complete UI labels, not fragments of filenames, logs or URLs.
- if(value.endsWith(':')&&Object.hasOwn(labels,value.slice(0,-1)))return labels[value.slice(0,-1)][col]+(language==='fr'?' :':':');
+ if(labels&&value.endsWith(':')&&Object.hasOwn(labels,value.slice(0,-1)))return labels[value.slice(0,-1)][col]+(language==='fr'?' :':':');
 }

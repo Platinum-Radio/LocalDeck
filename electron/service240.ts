@@ -58,7 +58,7 @@ export function previousService(dir:string,endpoint:ServiceEndpoint,owner?:Windo
  }catch{/* No trustworthy launch receipt: leave the port alone. */}
 }
 
-// Open and pin all handles before stopping any service. CIM timestamps are
+// Open and pin all handles before signalling any service. CIM timestamps are
 // truncated to microseconds. Never taskkill a recovered PID or arbitrary tree.
 const pinTargets=[
  "$ErrorActionPreference='Stop'",
@@ -76,6 +76,50 @@ const pinTargets=[
  ' if($item.pid -ne $item.rootPid){Pin $item.pid $item.exe $item.creationTicks}',
  '}'
 ];
+
+// WinNT can report the parent as the listener even after a worker rollover.
+// Pin the old generation, signal its verified parent once, then require a new
+// direct child of the same executable. No service lookup, PID file or stop.
+const reloadApache=[
+ ...pinTargets,
+ '$parent=$handles[[int]$item.rootPid]',
+ 'function Workers {',
+ ' Get-CimInstance Win32_Process -Filter ("ParentProcessId = "+$item.rootPid) -Property ProcessId,ExecutablePath,CreationDate | Where-Object { $_.ExecutablePath -eq $item.exe }',
+ '}',
+ '$old=@(Workers)',
+ 'if(!$old.Count){throw "No Apache worker"}',
+ 'foreach($worker in $old){Pin $worker.ProcessId $item.exe ($worker.CreationDate.ToUniversalTime().Ticks)}',
+ '$eventHandle=[System.Threading.EventWaitHandle]::OpenExisting(("ap"+$item.rootPid+"_restart"))',
+ 'try{',
+ ' if($parent.HasExited -or $handles[[int]$item.pid].HasExited -or !$eventHandle.Set()){throw "Reload unavailable"}',
+ '}finally{$eventHandle.Dispose()}',
+ '$clock=[Diagnostics.Stopwatch]::StartNew()',
+ 'while(!$parent.HasExited -and $clock.ElapsedMilliseconds -lt 20000){',
+ ' Start-Sleep -Milliseconds 200',
+ ' foreach($worker in (Workers)){',
+ '  $number=[int]$worker.ProcessId',
+ '  if($handles.ContainsKey($number)){continue}',
+ '  Pin $number $item.exe ($worker.CreationDate.ToUniversalTime().Ticks)',
+ '  if(!$handles[$number].WaitForExit(250) -and !$parent.HasExited){Write-Output $number;exit 0}',
+ ' }',
+ '}',
+ 'throw "No new Apache worker"'
+].join('\n');
+
+export async function signalApacheReload(item:ResumedService,owner:WindowsPortOwner):Promise<number>{
+ if(process.platform!=='win32'||item.id!=='apache'||owner.address!=='127.0.0.1'||
+    !validPid(item.rootPid)||!validTicks(item.rootTicks)||!matchesReceipt(item,owner)){
+  throw Error('De Apache-eigenaar is niet bevestigd. Er is geen signaal verzonden.');
+ }
+ const ps=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+ try{
+  const {stdout}=await promisify(execFile)(ps,['-NoLogo','-NoProfile','-NonInteractive','-WindowStyle','Hidden','-Command',reloadApache],
+   {timeout:26000,windowsHide:true,env:{...process.env,LOCALDECK_RECOVERED_TARGETS:JSON.stringify([item])}});
+  const worker=Number(stdout.trim());
+  if(validPid(worker)&&worker!==item.rootPid&&worker!==item.pid)return worker;
+ }catch{/* A timeout after Set is indeterminate: never retry or terminate the server. */}
+ throw Error('De nieuwe Apache-worker kon niet worden bevestigd. Controleer het Apache-logboek.');
+}
 
 // Apache's WinNT MPM owns ap<PID>_shutdown (mpm_winnt.c, setup_signal_names).
 // Pin the verified parent through the signal and wait for it to drain workers

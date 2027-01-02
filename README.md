@@ -19,7 +19,7 @@
 <p align="center">
   <img alt="Windows 11; Windows 10 compatibility" src="https://img.shields.io/badge/Windows-11%20%7C%2010%20compatibility-1677ff?style=flat-square&logo=windows11&logoColor=white">
   <img alt="PHP 8.2 through 8.6" src="https://img.shields.io/badge/PHP-8.2%E2%80%938.6-777bb4?style=flat-square&logo=php&logoColor=white">
-  <img alt="LocalDeck 2.4.0 Windows x64" src="https://img.shields.io/badge/source-2.4.0-1677ff?style=flat-square">
+  <img alt="LocalDeck 2.5.0 Windows x64" src="https://img.shields.io/badge/source-2.5.0-1677ff?style=flat-square">
   <img alt="Offline-first" src="https://img.shields.io/badge/runtime-offline--first-18bfe8?style=flat-square">
   <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-2ea44f?style=flat-square"></a>
 </p>
@@ -28,7 +28,14 @@ LocalDeck brings a complete local web-development stack into one polished Window
 
 The complete runtime is included. The standard setup requires no LocalDeck account, license key, online activation, or separate component downloads.
 
-## What's new in 2.4.0
+## What's new in 2.5.0
+
+- Search the workspace by project name, address, PHP version or database. Keep your filters as you page through the results.
+- Open an empty website folder without adding an index file. LocalDeck shows a temporary welcome page without writing to the folder.
+- LocalDeck checks for damaged settings and conflicting edits before saving. Its recovery copy covers workspace settings only. Back up site files and databases separately.
+- LocalDeck does less work at startup and in the background. Common errors now have clearer messages in English and Dutch.
+
+### Also included from 2.4.0
 
 - Find projects in a compact workspace, pin favorites and switch between Dutch and English.
 - In PHP Manager, choose a PHP version per website, check compatibility and try a configuration before applying it.
@@ -97,8 +104,8 @@ Closing the main window can minimize LocalDeck to the Windows notification area,
 
 ## Quick start
 
-1. Open the [LocalDeck download page](https://localdeck.nl/downloads.php?lang=en) or the [official GitHub releases](https://github.com/Platinum-Radio/LocalDeck/releases/latest).
-2. Choose the **EXE installer** or the **ZIP extract-only package**.
+1. Open the [LocalDeck download page](https://localdeck.nl/downloads.php?lang=en). GitHub's source ZIP is not the Windows app.
+2. Choose the **EXE installer** or the **ZIP extract-only package**, complete the human check and compare the file's SHA-256 with the value on the page. Stop if it differs.
 3. Start LocalDeck, select app mode or Windows service mode and complete the built-in offline runtime setup.
 4. Select **Start all** or start only the services your project needs.
 5. Open `http://localhost`, your project domain, phpMyAdmin, or Web Management directly from the dashboard.
@@ -116,12 +123,12 @@ The installed app uses `%APPDATA%\LocalDeck\runtime\www` by default. For the ZIP
 - One-click project templates and XAMPP, WampServer, and Laragon migration tools
 - Project capsules, start profiles, task runners, queue workers, Xdebug tools, API testing, and webhook capture
 - English and Dutch interfaces across the desktop app, Web Management, Mail Management, and local start pages
-- Update notifications with SHA-256 verification and atomic rollback support
+- Manual version checks with a link to the official download page
 - Offline runtime installation with no hidden CMD or PowerShell windows during normal use
 
 ## Downloads
 
-The source version is **2.4.0**. The [manual Windows x64 build](UPDATES.md) is unsigned and is not an automatic update. Windows may block it. See [GitHub Releases](https://github.com/Platinum-Radio/LocalDeck/releases) for published files. Choose one format:
+The source version is **2.5.0**. [LocalDeck.nl](https://localdeck.nl/downloads.php?lang=en) offers only the latest published Windows x64 version. Downloads require a human check in your browser, not an account. The installer and LocalDeck.exe are unsigned. Windows may block them. Choose one format:
 
 | Download | Use it when… |
 | --- | --- |
@@ -130,7 +137,7 @@ The source version is **2.4.0**. The [manual Windows x64 build](UPDATES.md) is u
 
 Both formats include the offline runtime. Compare your download's SHA-256 hash with the matching value on the download page. Before upgrading, back up websites and databases, stop services and quit LocalDeck from the notification area. Do not extract the ZIP over an existing workspace or preview.
 
-Choose a published release by version number. GitHub Latest can refer to an older version because earlier clients use it as their update source. Older versions remain available from the [release archive](https://localdeck.nl/downloads.php?lang=en) or [GitHub](https://github.com/Platinum-Radio/LocalDeck/releases).
+GitHub provides the 2.5.0 source and the website link only. GitHub Latest can refer to an older version because earlier clients use it as their update source.
 
 For a concise, human-readable overview of every notable change, see [Latest updates](UPDATES.md).
 
@@ -150,7 +157,7 @@ See [Privacy](PRIVACY.md) for the exact network behavior of the desktop applicat
 
 LocalDeck is open-source software under the [Apache License 2.0](LICENSE). Contributions are welcome under the rules in [CONTRIBUTING.md](CONTRIBUTING.md). Bundled runtimes retain their own licenses and are documented in [Third-party notices](THIRD-PARTY-NOTICES.md) and the machine-readable runtime source lock.
 
-[LocalDeck Trust](docs/TRUST.md) verifies release metadata with a pinned public key. Both the setup and ZIP are checked against the signed sizes and SHA-256 digests. This is **not Windows Authenticode**: Windows can warn or block execution. The signed-only preference stays in force. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Security policy](SECURITY.md).
+The manual 2.5.0 downloads do not use Authenticode or a [LocalDeck Trust](docs/TRUST.md) receipt. A matching SHA-256 checks the file contents, not the publisher's identity. Earlier clients use a separate update channel. See the [Code signing policy](CODE_SIGNING_POLICY.md) and [Security policy](SECURITY.md).
 
 ## Development
 
@@ -175,7 +182,7 @@ The large redistributable runtime bundles are included in the official LocalDeck
 - [Documentation and troubleshooting](https://localdeck.nl/wiki.php?lang=en)
 - [Latest product updates](https://localdeck.nl/updates.php?lang=en)
 - [Questions, bug reports, and ideas](https://localdeck.nl/community.php?lang=en)
-- [Windows downloads and older releases](https://localdeck.nl/downloads.php?lang=en)
+- [Latest Windows downloads](https://localdeck.nl/downloads.php?lang=en)
 - [Privacy](PRIVACY.md), [security](SECURITY.md), and [support policy](SUPPORT.md)
 - [License](LICENSE), [contributing](CONTRIBUTING.md), and [code signing policy](CODE_SIGNING_POLICY.md)
 

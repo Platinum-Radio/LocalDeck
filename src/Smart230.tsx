@@ -1,3 +1,4 @@
+import {actionError} from './actionFeedback';
 import {PhpSwitch,PhpAdd} from './PhpSwitch';
 import {useEffect,useState} from 'react';
 import type {Stack} from '../electron/site-insights';
@@ -10,7 +11,7 @@ import './smart230.css';
 type Check={score:number;ms:number;ok:boolean;php:boolean;folder:boolean;database:boolean;https:boolean;error:string;databaseName?:string;status:number;pathTaken:string[];backend?:boolean;healthy:boolean;criticalErrors?:number};
 type SiteInfo=Stack&{plan?:{key:string;automatic:boolean;running:boolean;label:string}};
 type PHP={version:string;checked:number;errors:string[]};
-const errorText=(e:unknown)=>String(e).replace(/^Error: Error invoking remote method '[^']+': (Error: )?/,'');
+
 export function Smart230({state,selected,select,fix}:{state:AppState;selected:string;select:(id:string)=>void;fix:()=>void}){
  const p=state.projects.find(x=>x.id===selected)||state.projects[0];
  if(!p)return <section className="panel"><h3>PHP Manager 2.0</h3><p>{state.settings.language==='en'?'Create a website to configure PHP per site.':'Maak een website om PHP per website in te stellen.'}</p><PhpAdd state={state}/></section>;
@@ -38,7 +39,7 @@ function Tools({p,projects,fix,locale,http,simulated}:{p:Project;projects:Projec
    const output=await window.localdeck.smart230({kind,id:p.id,domain});
    if(kind==='probe')show(output);
    if(kind==='php')list(output);
-  }catch(e){fail(errorText(e))}finally{run('')}
+  }catch(e){fail(actionError(e,en?'en':'nl'))}finally{run('')}
  }
  const spinner=(kind:string)=>pending===kind?<LoaderCircle className="spin"/>:null;
  const address=p.siteUrl||technicalSiteUrl(p,http);
@@ -52,7 +53,7 @@ function Tools({p,projects,fix,locale,http,simulated}:{p:Project;projects:Projec
  <div className="sm230actions">
  <button className="primary" disabled={!!pending} onClick={()=>execute('probe')}>{spinner('probe')||<Globe2/>}Adres testen</button>
  <button className="ghost" disabled={!!pending} onClick={()=>execute('preview')}>{spinner('preview')||<RefreshCw/>}Live voorbeeld</button>
- <button className="ghost" disabled={!!pending} onClick={()=>void window.localdeck.openProject(p.id,'site').catch(e=>fail(errorText(e)))}><ExternalLink/>Openen</button>
+ <button className="ghost" disabled={!!pending} onClick={()=>void window.localdeck.openProject(p.id,'site').catch(e=>fail(actionError(e,en?'en':'nl')))}><ExternalLink/>Openen</button>
  </div>
  <p>Start zo nodig de lokale services. Het voorbeeld vernieuwt na opslaan.</p>
  </section>
@@ -105,7 +106,7 @@ function StackPanel({p,en}:{p:Project;en:boolean}){
  const plan=info?.plan;
  useEffect(()=>{
   let live=true;
-  const load=()=>{if(!document.hidden)void window.localdeck.smart230({kind:'insights',id:p.id}).then((data:SiteInfo)=>{if(live)setInfo(data)}).catch(e=>{if(live)fail(errorText(e))})};
+  const load=()=>{if(!document.hidden)void window.localdeck.smart230({kind:'insights',id:p.id}).then((data:SiteInfo)=>{if(live)setInfo(data)}).catch(e=>{if(live)fail(actionError(e,en?'en':'nl'))})};
   load();
   const timer=plan?window.setInterval(load,10000):0;
   return ()=>{live=false;window.clearInterval(timer)};
@@ -116,7 +117,7 @@ function StackPanel({p,en}:{p:Project;en:boolean}){
   try{
    const next=await window.localdeck.smart230({kind:action==='refresh'?'insights':'companion',id:p.id,action,key:selected?.key,port:port?Number(port):selected?.port});
    setInfo(next);if(action==='refresh'){choose('');setPort('')}
-  }catch(e){fail(errorText(e))}
+  }catch(e){fail(actionError(e,en?'en':'nl'))}
   finally{wait(false)}
  }
  return <section className="panel">
@@ -164,7 +165,7 @@ export function Zip230({state}:{state:AppState}){
   try{
    const result=await window.localdeck.smart230({kind:'zip',hash});
    if(result)show('✓ '+result.version+(result.checkedOnly?(en?' · ZIP checked. Nothing was installed.':' · ZIP gecontroleerd. Er is niets geïnstalleerd.'):''))
-  }catch(e){show(errorText(e))}finally{run(false)}
+  }catch(e){show(actionError(e,en?'en':'nl'))}finally{run(false)}
  }
  return <div className="sm230 panel"><h3><FileArchive/>{en?'Check a ZIP file':'ZIP-bestand controleren'}</h3>
  <p>{en?'In folder mode, check a newer ZIP against the SHA-256 on the official download page. This is not a digital signature. You install the update yourself.':'Controleer in mapmodus een nieuwere ZIP met de SHA-256 van de officiële downloadpagina. Dit is geen digitale handtekening. Je installeert de update zelf.'}</p>

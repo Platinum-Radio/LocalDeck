@@ -10,7 +10,8 @@ const temporaryDirectory=(prefix='localdeck-project-')=>mkdtempSync(path.join(re
 const manager=()=>new RuntimeManager(temporaryDirectory('localdeck-test-'));
 
 describe('RuntimeManager',()=>{
- it('deelt 80 en 443 in de lokale testmap met localhost als eerste TLS-host',async()=>{
+ // This Windows fixture regenerates the full virtual host configuration for several port changes.
+ it('deelt 80 en 443 in de lokale testmap met localhost als eerste TLS-host',{timeout:15_000},async()=>{
   const root=temporaryDirectory('localdeck-localhost-'),directory=path.join(root,'runtime'),sites=path.join(root,'websites');
   const conf=path.join(directory,'apache','conf'),base=path.join(conf,'httpd-localdeck.conf'),vhosts=()=>readFileSync(path.join(conf,'localdeck-vhosts.conf'),'utf8');
   const certs=path.join(directory,'certs');

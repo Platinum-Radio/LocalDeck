@@ -31,6 +31,30 @@ Expect-Rejection {Assert-Manual240Source '2.4.0' $manualInfo} 'Handmatige downlo
 $manualInfo.localOnly=$false
 $manualInfo.release.channel='preview'
 Expect-Rejection {Assert-Manual240Source '2.4.0' $manualInfo} 'Handmatige downloads'
+Expect-Rejection {Assert-ManualSource '2.5.0' $manualInfo -Manual250} 'Handmatige downloads'
+$manualInfo.release.version='2.5.0'
+Expect-Rejection {Assert-ManualSource '2.5.0' $manualInfo -Manual250} 'Handmatige downloads'
+$manualInfo.release.channel='stable'
+Assert-ManualSource '2.5.0' $manualInfo -Manual250
+Expect-Rejection {Assert-ManualSource '2.5.0' $manualInfo} 'Kies precies'
+Expect-Rejection {Assert-ManualSource '2.5.0' $manualInfo -Manual240 -Manual250} 'Kies precies'
+Expect-Rejection {Assert-Manual240Source '2.5.0' $manualInfo} 'Handmatige downloads'
+Expect-Rejection {Assert-FeedAllowed $manualInfo} 'Uitsluitend handmatige downloads'
+Expect-Rejection {Assert-ReleaseMode 'stable' $true '2.5.0'} 'Een stabiele release'
+foreach($invalid in '2.4.0','2.5.0-test','2.5.0.0','2.5.0 ','2.5.1'){
+  $manualInfo.release.version=$invalid
+  Expect-Rejection {Assert-ManualSource $invalid $manualInfo -Manual250} 'Handmatige downloads'
+  Expect-Rejection {Assert-ManualSource '2.5.0' $manualInfo -Manual250} 'Handmatige downloads'
+}
+$manualInfo.release.version='2.5.0'
+$manualInfo.release.changesEn=@()
+Expect-Rejection {Assert-ManualSource '2.5.0' $manualInfo -Manual250} 'Handmatige downloads'
+$manualInfo.release.changesEn=@('EN')
+$manualInfo.localOnly=$true
+Expect-Rejection {Assert-ManualSource '2.5.0' $manualInfo -Manual250} 'Handmatige downloads'
+$manualInfo.localOnly=$false
+$manualInfo.manualOnly=$false
+Expect-Rejection {Assert-ManualSource '2.5.0' $manualInfo -Manual250} 'Handmatige downloads'
 foreach($invalid in '2.0.0','2.0.2','2.0.1-test','2.0.1.0','2.0.1 ','2.0.1+other'){
   Expect-Rejection {Assert-ReleaseMode 'stable' $true $invalid} 'Een stabiele release'
 }
