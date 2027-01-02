@@ -1,4 +1,4 @@
-import {english230, localize, type ExtraLanguage} from './lang230';
+import {english230, localize, prepareLanguage, type ExtraLanguage} from './lang230';
 import {dynamic240,lang240} from './lang240';
 import {dynamicMore240,langMore240} from './langMore240';
 import {shutdownMessage} from '../electron/shutdown-language';
@@ -27,6 +27,7 @@ let activeLanguage:UiLanguage='nl';
 // Keep both controls in sync. Only change the rendered language after the
 // desktop process has persisted it and updated the local landing page.
 export async function saveUiLanguage(selected:UiLanguage){
+ await prepareLanguage(selected);
  const result=await window.localdeck.updateSettings({language:selected==='nl'?'nl':'en'});
  rememberLanguage(selected);
  return result;
@@ -165,6 +166,7 @@ function renderTextNode(node:CharacterData,language:UiLanguage){
 
 function renderAttributes(element:Element,language:UiLanguage){
  if(element.closest('[translate="no"],[data-no-translate]'))return;
+ if(!element.hasAttribute('title')&&!element.hasAttribute('aria-label')&&!element.hasAttribute('placeholder'))return;
  let remembered=attributeMemory.get(element);if(!remembered){remembered=new Map();attributeMemory.set(element,remembered)}
  for(const name of['title','aria-label','placeholder']){const current=element.getAttribute(name);if(current===null)continue;const known=remembered.get(name),source=known&&current===known.rendered?known.source:current,rendered=translateText(source,language);remembered.set(name,{source,rendered});if(current!==rendered)element.setAttribute(name,rendered)}
 }
@@ -181,11 +183,17 @@ function patchDialogs(){if(dialogsPatched)return;dialogsPatched=true;nativeConfi
 
 export function installDocumentTranslations(base:UiLanguage){
  let language=effectiveLanguage(base);
+ const observer=new MutationObserver(records=>{for(const record of records){if(record.type==='characterData')renderTextNode(record.target as CharacterData,language);else{for(const node of record.addedNodes)renderTree(node,language);if(record.type==='attributes')renderAttributes(record.target as Element,language)}}});
  const apply=()=>{
+  observer.disconnect();
+  const restore=activeLanguage!=='nl';
   activeLanguage=language;
   document.documentElement.lang=language;
   document.title='LocalDeck — '+(language==='nl'?'Windows-ontwikkeling':translateText('Windows development',language));
-  renderTree(document.body,language);
+  // Dutch is the native UI: restore a previous translation once but don't
+  // walk the DOM or observe every subsequent log/status update in this mode.
+  if(restore||language!=='nl')renderTree(document.body,language);
+  if(language!=='nl')observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['title','aria-label','placeholder']});
  };
  const change=(e:Event)=>{
   const next=(e as CustomEvent<UiLanguage>).detail;
@@ -193,7 +201,5 @@ export function installDocumentTranslations(base:UiLanguage){
  };
  patchDialogs();apply();
  window.addEventListener(languageEvent,change);
- const observer=new MutationObserver(records=>{for(const record of records){if(record.type==='characterData')renderTextNode(record.target as CharacterData,language);else{for(const node of record.addedNodes)renderTree(node,language);if(record.type==='attributes')renderAttributes(record.target as Element,language)}}});
- observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['title','aria-label','placeholder']});
  return()=>{observer.disconnect();window.removeEventListener(languageEvent,change)};
 }

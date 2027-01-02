@@ -1,7 +1,8 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {homeSections,orderedSites,matchesSite,moveSite} from '../src/home240Library';
 import {activeSiteIds,readSiteLibrary,readSiteView,saveSiteView} from '../src/deckPreferences';
-import {failedProbe,type SiteProbe} from '../src/home240Health';
+import {failedProbe,previewable,siteAdvice,welcomeSite,type SiteProbe} from '../src/home240Health';
+import {homeCopy} from '../src/home240';
 import type {Project} from './types';
 
 const projects=(count:number)=>Array.from({length:count},(_,i)=>({
@@ -45,6 +46,53 @@ describe('Smart home shelf',()=>{
  it('flags HTTP 200 with a failed dependent service but does not mislabel untested sites',()=>{
   expect(failedProbe(undefined)).toBe(false);
   expect(failedProbe({probe:{ok:true,healthy:false,backend:false} as SiteProbe,route:'local',at:''})).toBe(true);
+ });
+ it('combines case-insensitive search terms across domains, PHP versions and database names',()=>{
+  const all=projects(15);
+  expect(all.filter(p=>matchesSite(p,'  PHP 8.5   CUSTOMER13  '))).toEqual([all[13]]);
+  expect(matchesSite(all[13],'site 13 portal-13 8.4')).toBe(false);
+  expect(matchesSite(all[13],' \t ')).toBe(true);
+ });
+ it.each(['smart','compact','list','cards'] as const)('paginates without losing sites in %s view',view=>{
+  const all=projects(47),pinned=[all[4].id,all[21].id];
+  const first=homeSections(all,pinned,view);
+  const ids=first.highlighted.map(site=>site.id);
+  expect(first.pages).toBeGreaterThan(1);
+  for(let n=0;n<first.pages;n++){
+   const page=homeSections(all,pinned,view,false,n);
+   expect(page.page).toBe(n);
+   expect(page.highlighted).toEqual(first.highlighted);
+   expect(page.visible.length).toBeGreaterThan(0);
+   expect(page.visible.length).toBeLessThanOrEqual(6);
+   ids.push(...page.visible.map(site=>site.id));
+   expect(page.remaining).toBe(all.length-ids.length);
+  }
+  expect(ids.sort()).toEqual(all.map(s=>s.id).sort());
+  expect(homeSections(all.slice(0,1),pinned,view,false,first.pages).page).toBe(0);
+  expect(homeSections([],[],view,false,1)).toMatchObject({page:0,pages:1,remaining:0});
+ });
+ it('only treats a confirmed welcome response as an empty website, and skips expensive previews for it',()=>{
+  const site=(patch:Partial<SiteProbe>)=>({probe:{status:200,ok:true,healthy:true,...patch} as SiteProbe,route:'local',at:''});
+  expect(welcomeSite(site({siteWelcome:true}))).toBe(true);
+  expect(welcomeSite(site({status:404,siteWelcome:true}))).toBe(false);
+  expect(welcomeSite(site({}))).toBe(false);
+  expect(previewable(undefined)).toBe(false);
+  expect(previewable(site({siteWelcome:true}))).toBe(false);
+  expect(previewable(site({healthy:false}))).toBe(false);
+  expect(previewable(site({}))).toBe(true);
+ });
+ it('distinguishes an unavailable check from actual site failures in Dutch and English',()=>{
+  const nl=homeCopy('nl'),en=homeCopy('en');
+  const missing={route:'local',at:''};
+  const site=(patch:Partial<SiteProbe>)=>({...missing,probe:{folder:true,php:true,database:true,ok:false,status:404,...patch} as SiteProbe});
+  expect(siteAdvice(undefined,nl)).toBe('');
+  expect(siteAdvice(missing,en)).toBe('Retry the check');
+  expect(siteAdvice(site({}),nl)).toContain('websitemap');
+  expect(siteAdvice(site({status:403}),en)).toContain('permissions');
+  expect(siteAdvice(site({status:0}),nl)).toContain('lokale adres');
+  expect(siteAdvice(site({status:500}),en)).toContain('errors');
+  expect(siteAdvice(site({status:200,ok:true,healthy:false,database:false}),nl)).toContain('databasekoppeling');
+  expect(siteAdvice(site({status:200,ok:true,siteWelcome:true}),nl)).toBe('');
  });
 });
 

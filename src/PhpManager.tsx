@@ -1,3 +1,4 @@
+import {actionError} from './actionFeedback';
 import {useEffect,useRef,useState} from 'react';
 import {AlertCircle,ArrowRight,Check,CheckCircle2,ChevronRight,Clock3,Code2,FileArchive,History,LoaderCircle,Plus,RefreshCw,RotateCcw,Save,ScanSearch,Settings2,ShieldCheck,Timer,X} from 'lucide-react';
 import type {PhpConfig,PhpRequest,PhpResult,PhpScan} from '../electron/php-manager-types';
@@ -8,8 +9,7 @@ type Tab='version'|'settings'|'history'|'install';
 type Feedback={text:string;error?:boolean};
 type CheckResult={key:string;deep:boolean;report?:PhpScan;error?:string};
 type Copy=(nl:string,en:string)=>string;
-const clean=(e:unknown)=>String(e instanceof Error?e.message:e)
- .replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i,'').split(/\r?\n\s*at /)[0];
+
 const versionName=(version:string)=>/^PHP\s/i.test(version)?version:'PHP '+version;
 const valid=(n:number,min:number,max:number)=>Number.isInteger(n)&&n>=min&&n<=max;
 const allowed=(c:PhpConfig)=>valid(c.memory,32,4096)&&valid(c.upload,1,1024)&&valid(c.timeout,1,1800)&&c.ini.length<=2048;
@@ -74,7 +74,7 @@ export default function PhpManager({state,id,sync,close}:Props){
   const timer=window.setTimeout(()=>{
    void manager({op:'info',id}).then(info=>{
     if(live){setData(info);setDraft(info.current);tick(Date.now())}
-   }).catch(error=>{if(live)feedback({text:clean(error),error:true})});
+   }).catch(error=>{if(live)feedback({text:actionError(error,en?'en':'nl'),error:true})});
   },0);
   return ()=>{live=false;window.clearTimeout(timer)};
  },[id]);
@@ -87,7 +87,7 @@ export default function PhpManager({state,id,sync,close}:Props){
     if(info.scan)remember({version:draft.version,report:info.scan});
     display({key,deep,report:info.scan});
    }).catch(error=>{
-    if(live)display({key,deep,error:clean(error)});
+    if(live)display({key,deep,error:actionError(error,en?'en':'nl')});
    });
   },deep?0:320);
   return ()=>{live=false;window.clearTimeout(timer)};
@@ -107,7 +107,7 @@ export default function PhpManager({state,id,sync,close}:Props){
     setData(info);setDraft(info.current);scan(false);
     feedback({text:t('Proef beëindigd. De eerdere instellingen zijn teruggezet.','Trial finished. Previous settings restored.')});
     void window.localdeck.getState().then(sync).catch(()=>{});
-   }).catch(error=>{if(live)feedback({text:clean(error),error:true})});
+   }).catch(error=>{if(live)feedback({text:actionError(error,en?'en':'nl'),error:true})});
   },1200);
   return ()=>{live=false;window.clearTimeout(timer)};
  },[id,trialEnding,operation,refresh]);
@@ -137,7 +137,7 @@ export default function PhpManager({state,id,sync,close}:Props){
    const text=next.message||messages[op];
    if(text)feedback({text});
    if(op!=='info')await window.localdeck.getState().then(sync);
-  }catch(error){feedback({text:clean(error),error:true})}
+  }catch(error){feedback({text:actionError(error,en?'en':'nl'),error:true})}
   finally{locked.current=false;busy(undefined)}
  }
  const leave=()=>{if(!locked.current)close()};

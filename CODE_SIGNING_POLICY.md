@@ -11,13 +11,21 @@ This policy describes how LocalDeck release artifacts are built, reviewed, signe
 - Privacy policy: [PRIVACY.md](PRIVACY.md)
 - Third-party software: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
 
-## Manual Windows downloads: 2.4.0
+## Manual Windows downloads: 2.5.0
+
+The unsigned manual route is authorized for the Windows x64 installer and extract-only ZIP of **2.5.0** only. Neither the installer nor LocalDeck.exe is Authenticode-signed. Windows may block them. SHA-256 checks file integrity, not the publisher's identity. This release has no LocalDeck Trust receipt or automatic installation. Leave GitHub Latest, stable and beta feeds, revocations and recovery data unchanged.
+
+Follow the [release checklist](docs/RELEASE-CHECKLIST.md). Before publication the maintainer must review the clean source commit, successful source checks, filenames, byte counts and SHA-256 values for both packages and `SHA256SUMS.txt`, and the Windows test evidence for those exact files. Record and disclose untested scenarios. Headless checks do not constitute a clean Windows matrix. Approval to use this route is not approval of the files: obtain the maintainer's explicit approval of the exact SHA-256 of `SHA256SUMS.txt`. A rebuild requires fresh verification and approval.
+
+Distribute the approved files only through [LocalDeck.nl](https://localdeck.nl/downloads.php), from private storage outside the web root. Offer only the current release. Require the site's own human check before serving a package. It limits automated downloads, not all bots. On GitHub publish only the reviewed source and the website link, never release attachments, checksums or direct package URLs. The [manual version endpoint](https://localdeck.nl/api/version.php) carries only the schema and version number.
+
+## Historical manual Windows downloads: 2.4.0
 
 Only the Windows x64 installer and extract-only ZIP for **v2.4.0** may use the unsigned manual route. Neither the installer nor LocalDeck.exe has an Authenticode signature. Windows may block them. SHA-256 checks file integrity, not the publisher's identity. No Trust receipt, automatic installation, stable/beta feed change, rollback change or GitHub Latest promotion is authorized.
 
 Follow the [manual checklist](docs/RELEASE-CHECKLIST.md). The maintainer must review a clean source commit with successful source checks and the exact names, sizes, SHA-256 values and test evidence for both binaries and `SHA256SUMS.txt`. Explicitly record and disclose untested Windows scenarios. Do not equate headless checks with a clean Windows matrix. Approval binds this exact file set only; a rebuild requires fresh verification and approval. This exception does not change signing requirements for other releases.
 
-## Manual Windows downloads: 2.2.1
+## Historical manual Windows downloads: 2.2.1
 
 This is a separate, manual-only Windows x64 release route. It does not extend an earlier exception or authorize an automatic update. Before publishing, the maintainer must review the source commit, successful source checks, exact filenames, byte counts, SHA-256 digests and evidence for the actual files. Record any untested Windows scenarios explicitly. A rebuild requires fresh verification and approval. See the [release checklist](docs/RELEASE-CHECKLIST.md).
 

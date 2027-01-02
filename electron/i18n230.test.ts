@@ -1,10 +1,12 @@
-import {describe,expect,it,vi,afterEach} from 'vitest';
+import {describe,expect,it,vi,afterEach,beforeAll} from 'vitest';
+import {prepareLanguage} from '../src/lang230';
 import {interfaceLanguages,effectiveLanguage,localeFor,translateText} from '../src/i18n';
 import {labels} from '../src/lang230-catalog';
 
 afterEach(()=>vi.unstubAllGlobals());
 
 describe('Desktop languages 2.3',()=>{
+ beforeAll(async()=>{for(const lang of interfaceLanguages)await prepareLanguage(lang)});
  it('exposes five distinct Windows languages and locales',()=>{
   expect(interfaceLanguages.map(l=>localeFor(l))).toEqual(['nl-NL','en-US','de-DE','fr-FR','es-ES']);
   expect(interfaceLanguages.map(l=>translateText('Instellingen',l))).toEqual(['Instellingen','Settings','Einstellungen','Paramètres','Configuración']);

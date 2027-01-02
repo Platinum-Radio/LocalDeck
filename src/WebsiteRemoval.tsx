@@ -3,6 +3,7 @@ import {AlertTriangle,Archive,ArrowRight,Database,FolderOpen,HardDrive,LockKeyho
 import type {WebsiteIssue, WebsiteRemoval} from '../electron/types';
 import type {StateAction} from './ControlCenter';
 import {clearWebsiteCache} from './DeckHome';
+import {pollWebsites} from './workspaceFeed';
 import './website-removal.css';
 
 const issueKey=(issue:WebsiteIssue)=>issue.id+':'+JSON.stringify(issue.present);
@@ -13,19 +14,15 @@ export function useMissingWebsites(ready:boolean,paused:boolean){
  const [later,defer]=useState<string[]>([]);
  useEffect(()=>{
   if(!ready||paused)return;
-  let alive=true,timer=0;
-  async function check(first=false){
-   try{
-    const next=await window.localdeck.scanWebsites();
-    if(alive&&Array.isArray(next)){
-     setIssues(old=>JSON.stringify(next)===JSON.stringify(old)?old:next);
-     defer(old=>old.some(key=>!next.some(i=>issueKey(i)===key))?old.filter(key=>next.some(i=>issueKey(i)===key)):old);
-    }
-   }catch{/* Retry when a busy or temporarily unavailable folder can be read again. */}
-   finally{if(alive)timer=window.setTimeout(()=>void check(),first?1800:3500)}
-  }
-  void check(true);
-  return()=>{alive=false;window.clearTimeout(timer)};
+  let alive=true;
+  const stop=pollWebsites(document,async()=>{
+   const next=await window.localdeck.scanWebsites();
+   if(alive&&Array.isArray(next)){
+    setIssues(old=>JSON.stringify(next)===JSON.stringify(old)?old:next);
+    defer(old=>old.some(key=>!next.some(i=>issueKey(i)===key))?old.filter(key=>next.some(i=>issueKey(i)===key)):old);
+   }
+  });
+  return()=>{alive=false;stop()};
  },[ready,paused]);
  return {issues,visible:issues.filter(item=>!later.includes(issueKey(item))),dismiss:()=>defer(issues.map(issueKey))};
 }

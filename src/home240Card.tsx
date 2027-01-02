@@ -5,7 +5,7 @@ import {Activity,Archive,Camera,Code2,ChevronDown,Package,GripVertical,FolderArc
 import {homeCopy,projectDatabases} from './home240';
 import type {StateAction} from './ControlCenter';
 
-import {failedProbe,type HealthFeed} from './home240Health';
+import {failedProbe,siteAdvice,welcomeSite,type HealthFeed} from './home240Health';
 type Props={
  p:Project;state:AppState;action:StateAction;manage:(id:string)=>void;smart:(id:string)=>void;
  select:(tool:'time'|'editor'|'capsules',id:string)=>void;review:(p:Project)=>void;missing:boolean;
@@ -48,7 +48,11 @@ export function HomeCard({p,state,action,select,manage,smart,missing,review,comp
  const linked=dbs.map(name=>state.databases.find(db=>db.name===name)).filter(db=>!!db);
  const db=linked[0];
  const info=enabled?result?.probe:undefined;
+ const welcome=enabled&&welcomeSite(result);
+ const advice=enabled?siteAdvice(result,t):'';
+ const welcomeHint=t('Voeg index.php of index.html toe aan de websitemap.','Add index.php or index.html to the site folder.','index.php oder index.html im Website-Ordner hinzufügen.','Ajoutez index.php ou index.html au dossier du site.','Añade index.php o index.html a la carpeta del sitio.');
  const [saving,setSaving]=useState(false),[show,setShow]=useState(false);
+ const [below,setBelow]=useState(false);
  const menu=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null);
  useEffect(()=>{
   if(!show)return;
@@ -80,7 +84,10 @@ export function HomeCard({p,state,action,select,manage,smart,missing,review,comp
   privateMode?t('Privacy aan','Privacy on','Privatmodus','Mode privé','Modo privado'):
   state.settings.simulationMode?'Demo':!enabled?t('Apache niet actief','Apache inactive','Apache inaktiv','Apache inactif','Apache inactivo'):
   !result?t('Controleren…','Checking…','Prüfen…','Vérification…','Comprobando…'):
-  info?.ok&&failedProbe(result)?(en?'Review':'Controle'):info?.ok?t('Bereikbaar','Online','Erreichbar','Accessible','Disponible'):
+  !info?t('Niet getest','Not checked','Nicht geprüft','Non vérifié','Sin comprobar'):
+  info?.ok&&failedProbe(result)?t('Controle nodig','Needs review','Prüfung nötig','À vérifier','Revisar'):
+  welcome?t('Lege site','Empty site','Leere Website','Site vide','Sitio vacío'):
+  info?.ok?t('Bereikbaar','Online','Erreichbar','Accessible','Disponible'):
   info?.status?'HTTP '+info.status:t('Geen verbinding','Not connected','Keine Verbindung','Hors ligne','Sin conexión');
  const phpReady=!!info?.php&&state.phpVersions.some(v=>v.version===p.phpVersion&&v.installed);
  const dbReady=!!info?.database&&!!state.databaseSync?.checkedAt&&!state.databaseSync?.failed&&linked.length===dbs.length&&
@@ -94,13 +101,16 @@ export function HomeCard({p,state,action,select,manage,smart,missing,review,comp
   const status=ok===undefined?t('Niet getest','Not checked','Nicht geprüft','Non vérifié','Sin comprobar'):ok?'OK':t('Controle nodig','Needs review','Prüfung nötig','À vérifier','Revisar');
   return {'data-flag':ok===undefined?undefined:ok?'good':'warn',title:label+' · '+status,'aria-label':label+' · '+status};
  };
- return <article className="h24-card" ref={card} data-over={over&&!!dragging&&dragging!==p.id}
+ const folderLabel=t('Websitemap openen','Open site folder','Website-Ordner öffnen','Ouvrir le dossier du site','Abrir la carpeta del sitio');
+ const moreLabel=t('Meer acties','More actions','Mehr Aktionen','Autres actions','Más acciones');
+ return <article className="h24-card" ref={card} data-welcome={welcome} data-over={over&&!!dragging&&dragging!==p.id}
   onDragOver={e=>{if(dragging&&dragging!==p.id){e.preventDefault();setOver(true)}}}
   onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setOver(false)}}
   onDrop={e=>{if(dragging){e.preventDefault();setOver(false);drop(p.id)}}}>
   {!compact&&<div className="d13-image h24-thumb">
-   {image&&!privateMode?<img alt={title} src={image}/>:<span translate="no">{title.slice(0,2).toUpperCase()}</span>}
-   {!missing&&!privateMode&&<button disabled={busy} onClick={()=>capture()} title={t('Voorbeeld vernieuwen zonder scripts','Refresh preview without scripts','Vorschau ohne Skripte laden','Actualiser sans scripts','Actualizar sin scripts')}><Camera/>{t('Voorbeeld','Preview','Vorschau','Aperçu','Vista previa')}</button>}
+   {welcome?<div className="h25-welcome"><FolderOpen/>{welcomeHint}</div>
+    :image&&!privateMode&&!missing?<img alt={title} src={image}/>:<span translate="no">{title.slice(0,2).toUpperCase()}</span>}
+   {!welcome&&!missing&&!privateMode&&<button disabled={busy} onClick={()=>capture()} title={t('Voorbeeld vernieuwen zonder scripts','Refresh preview without scripts','Vorschau ohne Skripte laden','Actualiser sans scripts','Actualizar sin scripts')}><Camera/>{t('Voorbeeld','Preview','Vorschau','Aperçu','Vista previa')}</button>}
   </div>}
   <div className="h24-info">
    <div className="h24-name">
@@ -108,8 +118,8 @@ export function HomeCard({p,state,action,select,manage,smart,missing,review,comp
      onDragEnd={()=>onDrag('')} title={en?'Drag to reorder':'Sleep om te sorteren'}><GripVertical/></span>
     <h3 title={title} translate="no">{title}</h3>
     <button className="d13-pin" title={t('Favoriet','Favorite','Favorit','Favori','Favorito')} aria-pressed={pin} onClick={favorite}><Star fill={pin?'currentColor':'none'}/></button>
-    <button className="h24-health" disabled={!enabled||!result||checking} onClick={()=>void health.check(p.id,true)} data-flag={info&&!failedProbe(result)?'good':missing||enabled&&result?'warn':undefined}
-     title={[checks,problems,result?.at,info&&'HTTP '+info.status+' · '+info.ms+' ms'].filter(Boolean).join(' · ')}>
+    <button className="h24-health" disabled={!enabled||!result||checking} onClick={()=>void health.check(p.id,true)} data-flag={info&&!failedProbe(result)?(welcome?'welcome':'good'):missing||enabled&&result?'warn':undefined}
+     title={[enabled&&checks,welcome&&welcomeHint,problems,result?.at,info&&'HTTP '+info.status+' · '+info.ms+' ms'].filter(Boolean).join(' · ')||badge}>
       {enabled&&(!result||checking)?<LoaderCircle className="spin"/>:<RefreshCw/>}{badge}
     </button>
     <button className="h24-more" title={en?'Project details':'Projectdetails'} aria-expanded={details} onClick={()=>expand(!details)}><ChevronDown/></button>
@@ -123,15 +133,17 @@ export function HomeCard({p,state,action,select,manage,smart,missing,review,comp
   </div>
   {missing?<button className="ghost" onClick={()=>review(p)}>{t('Map ontbreekt · Controleren','Missing folder · Review','Ordner fehlt · Prüfen','Dossier absent · Vérifier','Falta la carpeta · Revisar')}</button>:
    <div className="h24-actions">
-    <button className="primary" onClick={()=>open('site')}><ExternalLink/>{t('Openen','Open','Öffnen','Ouvrir','Abrir')}</button>
-    <button className="ghost" title={t('Bestanden','Files','Dateien','Fichiers','Archivos')} onClick={()=>open('folder')}><FolderOpen/></button>
-    <button className="ghost" title="Editor" onClick={()=>select('editor',p.id)}><Code2/></button>
+    <button className="primary" onClick={()=>open('site')} title={title} aria-label={t('Open website','Open site','Website öffnen','Ouvrir le site','Abrir sitio')+' · '+title}><ExternalLink/>{t('Openen','Open','Öffnen','Ouvrir','Abrir')}</button>
+    <button className="ghost h25-folder" aria-label={folderLabel+' · '+title} title={welcome?folderLabel+' · '+welcomeHint:folderLabel} onClick={()=>open('folder')}><FolderOpen/></button>
+    <button className="ghost h25-editor" title="Editor" onClick={()=>select('editor',p.id)}><Code2/></button>
     <button className="ghost" title={'phpMyAdmin'+(db&&!privateMode?' · '+db.name:'')} onClick={()=>void action(()=>db?window.localdeck.openTool('phpmyadmin',db.id):window.localdeck.openTool('phpmyadmin'))}><Database/></button>
     <button className="ghost h24-backup" title={t('Back-up maken','Create backup','Sicherung erstellen','Créer une sauvegarde','Crear copia')} disabled={saving} onClick={()=>void backup()}>{saving?<LoaderCircle className="spin"/>:<Archive/>}</button>
     <div className="h24-extra" ref={menu}>
-     <button className="ghost" ref={trigger} title={t('Meer acties','More actions','Mehr Aktionen','Autres actions','Más acciones')} aria-expanded={show} onClick={()=>setShow(!show)}><Ellipsis/></button>
-     {show&&<div className="h24-menu" onClick={()=>setShow(false)}>
+     <button className="ghost" ref={trigger} title={moreLabel} aria-label={moreLabel+' · '+title} aria-expanded={show}
+      onClick={e=>{const box=e.currentTarget.getBoundingClientRect();setBelow(box.top<320&&box.bottom<window.innerHeight/2);setShow(!show)}}><Ellipsis/></button>
+     {show&&<div className="h24-menu" data-below={below} onClick={()=>setShow(false)}>
       <button onClick={()=>manage(p.id)}><Settings2/>{t('Website beheren','Manage site','Website verwalten','Gérer le site','Administrar sitio')}</button>
+      <button className="h25-menu-editor" onClick={()=>select('editor',p.id)}><Code2/>Editor</button>
       <button onClick={()=>smart(p.id)}><Activity/>{t('Domeinen & PHP','Domains & PHP','Domains & PHP','Domaines & PHP','Dominios y PHP')}</button>
       <CronShortcut state={state} project={p} menu/>
       <button onClick={()=>select('capsules',p.id)}><Package/>{en?'Project Passport':'Projectpaspoort'}</button>
@@ -144,12 +156,16 @@ export function HomeCard({p,state,action,select,manage,smart,missing,review,comp
      </div>}
     </div>
    </div>}
+  {advice&&<button className="h25-advice" onClick={()=>info?smart(p.id):void health.check(p.id,true)} disabled={!info&&checking}>
+   <Activity/>{advice}
+  </button>}
   {details&&<div className="h24-detail">
+   {welcome&&compact&&<span>{welcomeHint}</span>}
    {!privateMode&&<span translate="no">{p.path}</span>}
    {!privateMode&&dbs.length>0&&<span translate="no">{dbs.join(', ')}</span>}
    {info&&<span>HTTP {info.status} · {info.ms} ms{info.backend===true?' · Backend OK':''}{info.stack?.length?' · '+info.stack.join(', '):''}</span>}
    {problems&&<strong>{problems}</strong>}
-   {!missing&&<button className="ghost" onClick={()=>smart(p.id)}><Activity/>{en?'Health check':'Gezondheidscontrole'}</button>}
+   {!missing&&!privateMode&&!advice&&<button className="ghost" onClick={()=>smart(p.id)}><Activity/>{en?'Health check':'Gezondheidscontrole'}</button>}
   </div>}
  </article>;
 }

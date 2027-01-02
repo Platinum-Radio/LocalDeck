@@ -1,6 +1,9 @@
-LocalDeck 2.4.0 - Windows x64 - ZIP
+LocalDeck 2.5.0 - Windows x64 - ZIP
 
 Nederlands
+Deze Windows-uitgave is niet ondertekend. Windows kan het starten blokkeren.
+Controleer de SHA-256 van de ZIP op LocalDeck.nl voordat je deze uitpakt.
+
 1. Pak de hele ZIP uit in een nieuwe, beschrijfbare map. Start LocalDeck.exe
    vanuit die map. Je hebt de installatie-EXE niet nodig.
 2. Kies bij de eerste start de app-modus of Windows-services en klik op
@@ -12,7 +15,8 @@ Nederlands
 5. Klik zelf op Check voor updates om het versienummer te vergelijken.
    Bij een nieuwere versie kun je https://localdeck.nl/downloads.php openen.
    De app controleert niet automatisch en haalt geen updatebestanden op.
-   Download zelf via de browser en controleer de SHA-256 van het bestand.
+   Alleen de nieuwste versie staat daar. Voltooi de menscontrole in je
+   browser. De broncode-ZIP op GitHub is niet de Windows-versie.
 
 Bewaar localdeck-folder.json naast LocalDeck.exe: zo herkent de app de mapversie.
 Bij een upgrade: maak een back-up van je websites en databases, stop alle
@@ -22,6 +26,9 @@ een bestaande installatie of preview uit. Deel geen ingerichte programmamap:
 deze bevat ook privégegevens, sleutels en accountgebonden instellingen.
 
 English
+This Windows release is unsigned. Windows may block it. Compare the ZIP's
+SHA-256 with the value on LocalDeck.nl before extracting it.
+
 1. Extract the entire ZIP into a new writable folder and run LocalDeck.exe
    from that folder. You do not need the EXE installer.
 2. Choose app mode or Windows services and complete the built-in runtime
@@ -33,7 +40,8 @@ English
 5. Select Check for updates to compare version numbers. For a newer release
    you can open https://localdeck.nl/downloads.php in your browser.
    The app never checks automatically or downloads an update package.
-   Download the file yourself and compare its SHA-256 checksum.
+   Only the latest version is available there. Complete the human check
+   in your browser. GitHub's source ZIP is not the Windows package.
 
 Keep localdeck-folder.json next to LocalDeck.exe to enable folder mode.
 When upgrading, back up sites and databases, stop all services and quit

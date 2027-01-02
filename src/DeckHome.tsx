@@ -1,8 +1,8 @@
 import {lazy,Suspense,useEffect,useState,useRef,useCallback} from 'react';
 import {readSiteView,saveSiteView,readTheme,writePin,writeTheme,type SiteView} from './deckPreferences';
 import {homeSections,orderedSites,matchesSite,moveSite,useSiteLibrary} from './home240Library';
-import {useSiteHealth} from './home240Health';
-import {PanelsTopLeft,Star,SlidersHorizontal,LoaderCircle,Globe} from 'lucide-react';
+import {previewable,useSiteHealth} from './home240Health';
+import {ChevronLeft,PanelsTopLeft,Star,SlidersHorizontal,LoaderCircle,Globe} from 'lucide-react';
 import {homeCopy,readLayout,saveLayout,workspaceStatus,type LayoutEntry,type Widget} from './home240';
 import {HomeCard} from './home240Card';
 import {LayoutEditor} from './home240Layout';
@@ -98,6 +98,8 @@ export function DeckHome({state,action,select,navigate,theme,create,missing,revi
   return next;
  }),[]);
  const [query,search]=useState(''),[alerts,toggle]=useState(false),[busy,setBusy]=useState(''),[error,setError]=useState('');
+ const [requestedPage,goTo]=useState(0);
+ const searchBox=useRef<HTMLInputElement>(null);
  const [meter,setMeter]=useState<{readings:Record<number,Meter>;freeGB:number}>();
  const running=state.services.filter(s=>s.status==='running');
  const changing=summary.pending;
@@ -112,9 +114,11 @@ export function DeckHome({state,action,select,navigate,theme,create,missing,revi
  const projects=pool.filter(p=>!group||(group==='problems'?health.needsReview(p):group==='star'?pins.includes(p.id):
   group==='recent'?!!p.lastOpenedAt:library.assignment.get(p.id)===group));
  if(group==='recent')projects.sort((a,b)=>b.lastOpenedAt!.localeCompare(a.lastOpenedAt!));
- const {mode,highlighted,recent,visible,remaining}=homeSections(projects,pins,group==='recent'?'list':view,!!library.order.length);
+ const {mode,highlighted,recent,visible,page,pages}=homeSections(projects,pins,group==='recent'||(view==='smart'&&(filter||reviewing))?'list':view,!!library.order.length,requestedPage);
+ useEffect(()=>{if(initialized&&page!==requestedPage)goTo(page)},[initialized,page,requestedPage]);
+ useEffect(()=>{if(state.settings.privacyMode){search('');filterBy('');goTo(0)}},[state.settings.privacyMode]);
  const compact=mode==='list'||mode==='mixed';
- const reset=()=>{search('');filterBy('')};
+ const reset=()=>{search('');filterBy('');goTo(0);searchBox.current?.focus()};
  const drop=(id:string)=>{if(dragging&&dragging!==id)change({order:moveSite(order.map(p=>p.id),dragging,id)});drag('')};
  useEffect(()=>{
   if(!monitorShown&&(!servicesShown||compact))return;
@@ -132,7 +136,10 @@ export function DeckHome({state,action,select,navigate,theme,create,missing,revi
   catch(e){if(!silent)setError(t('Voorbeeld niet beschikbaar. Controleer Apache, de projectpoort en eventuele redirects.','Preview unavailable. Check Apache, the project port and redirects.','Vorschau nicht verfügbar. Apache, Port und Weiterleitungen prüfen.','Aperçu indisponible. Vérifiez Apache, le port et les redirections.','Vista previa no disponible. Revisa Apache, el puerto y las redirecciones.'))}finally{setBusy('')}
  };
  const apache=running.find(s=>s.id==='apache');
- const captureId=[...highlighted,...(!compact?visible:[])].find(p=>visibleIds.has(p.id)&&!missing.has(p.id)&&!previews.has(p.id)&&!attempted.current.has(p.id))?.id;
+ // Starting a browser for an empty or broken page only wastes resources.
+ // In resource saver mode the user can still explicitly request a preview.
+ const captureId=state.settings.resourceSaver?undefined:[...highlighted,...(!compact?visible:[])].find(p=>
+  visibleIds.has(p.id)&&!missing.has(p.id)&&!previews.has(p.id)&&!attempted.current.has(p.id)&&previewable(health.report(p.id)))?.id;
  useEffect(()=>{
   if(!apache){attempted.current.clear();return}
   if(!sitesShown||!captureId||busy||state.settings.privacyMode||!health.awake)return;
@@ -152,10 +159,15 @@ export function DeckHome({state,action,select,navigate,theme,create,missing,revi
    <div className="d13-title h24-sitebar">
     <h2>{names.sites} <span>{filter||group?projects.length+' / ':''}{all.length}</span></h2>
     <div className="d13-stat">
-     {!state.settings.privacyMode&&<label className="d13-search"><Search/><input placeholder={en?'Name, domain, PHP…':'Naam, domein, PHP…'} value={query} onChange={e=>search(e.target.value)}/>{query&&<button aria-label="Reset" onClick={()=>search('')}><X/></button>}</label>}
+     {!state.settings.privacyMode&&<div className="d13-search"><Search/><input ref={searchBox}
+      aria-label={en?'Search sites by name, domain, database or PHP version':'Zoek websites op naam, domein, database of PHP-versie'}
+      placeholder={en?'Site, database, PHP…':'Website, database, PHP…'} value={query}
+      onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing){search('');goTo(0)}}}
+      onChange={e=>{search(e.target.value);goTo(0)}}/>
+      {query&&<button aria-label={en?'Clear search':'Zoekopdracht wissen'} onClick={()=>{search('');goTo(0);searchBox.current?.focus()}}><X/></button>}</div>}
      <label className="d13-theme">
       <SlidersHorizontal/>
-      <select aria-label={en?'Filter sites':'Websites filteren'} value={group} onChange={e=>filterBy(e.target.value)}>
+      <select aria-label={en?'Filter sites':'Websites filteren'} value={group} onChange={e=>{filterBy(e.target.value);goTo(0)}}>
        <option value="">{en?'All sites':'Alle sites'}</option>
        <option value="star">{en?'Favorites':'Favorieten'}</option>
        <option value="recent">{en?'Recently opened':'Laatst geopend'}</option>
@@ -165,7 +177,7 @@ export function DeckHome({state,action,select,navigate,theme,create,missing,revi
      </label>
      <label className="d13-theme">
       <LayoutGrid/>
-      <select aria-label={en?'Site view':'Websiteweergave'} value={view} onChange={e=>{const value=e.target.value as SiteView;setView(value);saveSiteView(value)}}>
+      <select aria-label={en?'Site view':'Websiteweergave'} value={view} onChange={e=>{const value=e.target.value as SiteView;setView(value);saveSiteView(value);goTo(0)}}>
        <option value="smart">{en?'Smart':'Slim'}</option>
        <option value="cards">{en?'Cards':'Kaarten'}</option>
        <option value="compact">Compact</option>
@@ -183,19 +195,25 @@ export function DeckHome({state,action,select,navigate,theme,create,missing,revi
    {highlighted.length>0&&<>
     <h3 className="h24-section">{recent?<History/>:<Star/>}{recent?(library.order.length?(en?'Custom order':'Eigen volgorde'):(en?'Recent & new':'Recent & nieuw')):(en?'Favorites':'Favorieten')}</h3>
     <div className="h24-grid h24-mini">{highlighted.map(p=>card(p,false))}</div>
-    <h3 className="h24-section"><Globe/>{en?'Other sites':'Overige websites'}</h3>
    </>}
+   {(pages>1||highlighted.length>0)&&<div className="h25-pages">
+    {highlighted.length>0&&<h3 className="h24-section"><Globe/>{en?'Other sites':'Overige websites'}</h3>}
+    {pages>1&&<div role="group" aria-label={en?'Browse sites':'Blader door websites'}>
+     <button className="ghost" disabled={page===0} onClick={()=>goTo(page-1)} aria-label={en?'Previous page':'Vorige pagina'}><ChevronLeft/></button>
+     <span role="status">{en?'Page':'Pagina'} {page+1} {en?'of':'van'} {pages}</span>
+     <button className="ghost" disabled={page>=pages-1} onClick={()=>goTo(page+1)} aria-label={en?'Next page':'Volgende pagina'}><ChevronRight/></button>
+    </div>}
+   </div>}
    <div className={'h24-grid '+(compact?'h24-list':mode==='compact'?'h24-mini':'h24-large')}>
     {visible.map(p=>card(p,compact))}
     {!initialized&&<div className="d13-blank"><LoaderCircle className="spin"/></div>}
     {initialized&&!projects.length&&(!reviewing||!health.outstanding)&&<div className="d13-blank"><Layers/>
      <h3>{reviewing?(en?'No known issues':'Geen bekende problemen'):filter||group?(en?'No matching sites':'Geen zoekresultaten'):state.projects.length?(en?'All sites archived':'Alle websites gearchiveerd'):(en?'Create your first local site':'Maak je eerste lokale website')}</h3>
-     <button className="primary" onClick={filter||group?reset:state.projects.length?()=>navigate('projects'):create}>{filter||group?'Reset':state.projects.length?allSites:newProject}</button>
+     <button className="primary" onClick={filter||group?reset:state.projects.length?()=>navigate('projects'):create}>{filter||group?(en?'Clear filters':'Filters wissen'):state.projects.length?allSites:newProject}</button>
     </div>}
    </div>
-   {(remaining>0||library.archived.size>0)&&<div className="h24-more-sites">
-    <span>{remaining>0?'+'+remaining+(en?' more':' meer'):''} {library.archived.size>0?library.archived.size+(en?' archived':' in archief'):''}</span>
-    <button className="ghost" onClick={()=>navigate('projects')}>{en?'View all '+state.projects.length+' sites':'Alle '+state.projects.length+' websites bekijken'}<ChevronRight/></button>
+   {library.archived.size>0&&all.length>0&&<div className="h24-more-sites">
+    <button className="ghost" onClick={()=>navigate('projects')}><Archive/>{library.archived.size} {en?'archived':'in archief'}<ChevronRight/></button>
    </div>}
   </section>,
   services:<section className="d13-pulse h24-services">

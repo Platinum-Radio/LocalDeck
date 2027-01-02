@@ -4,6 +4,8 @@ import {newProjectFolder} from '../electron/project-folder';
 import {NewSitePhp,phpEvent} from './PhpSwitch';
 import {cronEvent} from './CronShortcut';
 import {lazy, Suspense, useEffect, useState, useRef} from 'react';
+import {actionError} from './actionFeedback';
+import {watchWorkspace} from './workspaceFeed';
 import releaseInfo from '../electron/release-info.json';
 import {
   Activity, AlertTriangle, Archive, Beaker, CheckCircle2, ChevronRight, Code2, Command,
@@ -12,10 +14,15 @@ import {
   Sparkles, Stethoscope, Terminal, Webhook, Wrench, X, Zap,
 } from 'lucide-react';
 import type {LucideIcon} from 'lucide-react';
-import {
-  ControlDashboard, ControlDatabases, ControlLogs, ControlMail, ControlProjects, ControlRuntime,
-  ControlServices, FirstRunPopup, type ActionFeedback, type StateAction,
-} from './ControlCenter';
+import type {ActionFeedback,StateAction} from './ControlCenter';
+import {ControlLogs} from './Notifications';
+const ControlDashboard=lazy(()=>import('./ControlCenter').then(m=>({default:m.ControlDashboard})));
+const ControlDatabases=lazy(()=>import('./ControlCenter').then(m=>({default:m.ControlDatabases})));
+const ControlMail=lazy(()=>import('./ControlCenter').then(m=>({default:m.ControlMail})));
+const ControlProjects=lazy(()=>import('./ControlCenter').then(m=>({default:m.ControlProjects})));
+const ControlRuntime=lazy(()=>import('./ControlCenter').then(m=>({default:m.ControlRuntime})));
+const ControlServices=lazy(()=>import('./ControlCenter').then(m=>({default:m.ControlServices})));
+const FirstRunPopup=lazy(()=>import('./ControlCenter').then(m=>({default:m.FirstRunPopup})));
 const CatalogPage=lazy(()=>import('./AdvancedCenter').then(m=>({default:m.CatalogPage})));
 const DatabaseWorkbench=lazy(()=>import('./AdvancedCenter').then(m=>({default:m.DatabaseWorkbench})));
 const MailSettings=lazy(()=>import('./AdvancedCenter').then(m=>({default:m.MailSettings})));
@@ -54,7 +61,11 @@ const Websites=lazy(()=>import('./Websites').then(m=>({default:m.Websites})));
 const Applications=lazy(()=>import('./Applications'));
 import {MissingWebsites,ProjectRemovalDialog,useMissingWebsites} from './WebsiteRemoval';
 import {effectiveLanguage, installDocumentTranslations, languageName, saveUiLanguage, translateText} from './i18n';
-import {Smart230,Zip230,Preferences230} from './Smart230';
+// Also supplies theme variables and shared dashboard controls.
+import './smart230.css';
+const Smart230=lazy(()=>import('./Smart230').then(m=>({default:m.Smart230})));
+const Zip230=lazy(()=>import('./Smart230').then(m=>({default:m.Zip230})));
+const Preferences230=lazy(()=>import('./Smart230').then(m=>({default:m.Preferences230})));
 import {Power,Send,Route} from 'lucide-react';
 const Data230=lazy(()=>import('./Data230'));
 const Recovery240=lazy(()=>import('./Recovery240'));
@@ -214,12 +225,22 @@ export default function Shell() {
   const navigate=(next:Page)=>{manage('');setPage(next)};
   const review=(site:Project)=>{navigate('projects');remove(site)};
   const [palette, setPalette] = useState(false);
-  const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   const [notice, setNotice] = useState<ActionNotice | null>(null);
+  useEffect(()=>{
+    if(state||loadFailed)return;
+    const timer=window.setTimeout(()=>setLoadFailed(true),12000);
+    return ()=>window.clearTimeout(timer);
+  },[!!state,loadFailed,attempt]);
 
   useEffect(()=>{if(state)document.title='LocalDeck '+state.update.currentVersion+(releaseInfo.localOnly?' Preview':'')},[state?.update.currentVersion]);
   useEffect(()=>{document.querySelector('.app>main')?.scrollTo({top:0});window.scrollTo(0,0)},[page,tool]);
-  useEffect(() => {void window.localdeck.getState().then(setState); return window.localdeck.onStateChanged(setState);}, []);
+  useEffect(()=>watchWorkspace<AppState>(document,{
+    read:()=>window.localdeck.getState(),
+    subscribe:callback=>window.localdeck.onStateChanged(callback),
+    accept:setState, failed:()=>setLoadFailed(true)
+  }),[attempt]);
   useEffect(()=>{
     let pending='';
     const display=()=>{
@@ -233,7 +254,7 @@ export default function Shell() {
   },[]);
   useEffect(()=>{if(state&&window.localdeck.studio)void window.localdeck.studio('overview',{action:'rendered'}).catch(()=>{});},[!!state]);
   useEffect(() => {if (!state) return; return installDocumentTranslations(state.settings.language);}, [state?.settings.language]);
-  useEffect(() => {if (!notice) return; const timer = window.setTimeout(() => setNotice(current => current?.id === notice.id ? null : current), 5600); return () => window.clearTimeout(timer);}, [notice]);
+  useEffect(() => {if (!notice||notice.tone==='error') return; const timer = window.setTimeout(() => setNotice(current => current?.id === notice.id ? null : current), 5600); return () => window.clearTimeout(timer);}, [notice]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if(document.querySelector('dialog[open]'))return;
@@ -247,16 +268,25 @@ export default function Shell() {
   const action: StateAction = async (operation, options) => {
     if (options?.pending) showNotice(options.pending, 'info');
     try {
-      setError(''); const next = await operation(); setState(next);
+      if(!options?.pending)setNotice(current=>current?.tone==='error'?null:current);
+      const next = await operation(); setState(next);
       if (options?.success) showNotice(typeof options.success === 'function' ? options.success(next) : options.success);
       return true;
     } catch (reason) {
-      const raw = reason instanceof Error ? reason.message : String(reason);
-      const message = raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '');
-      setError(message); setNotice({id: Date.now(), title: 'Actie niet uitgevoerd', message, tone: 'error'}); return false;
+      const language=state?.settings.language??'nl';
+      setNotice({id:Date.now(),title:language==='en'?'Action not completed':'Actie niet uitgevoerd',
+        message:actionError(reason,language),tone:'error'});
+      return false;
     }
   };
-  if (!state) return <div className="loader"><RefreshCw className="spin" />LocalDeck starten…</div>;
+  if (!state){
+    const en=navigator.language.toLowerCase().startsWith('en');
+    return loadFailed?<div className="loader" role="alert">
+      {en?'Cannot load the workspace.':'De werkruimte kan niet worden geladen.'}
+      <button className="primary" onClick={()=>{setLoadFailed(false);retry(n=>n+1)}}>{en?'Try again':'Opnieuw proberen'}</button>
+    </div>:<div className="loader" role="status"><RefreshCw className="spin"/>{en?'Starting LocalDeck…':'LocalDeck starten…'}</div>;
+  }
+  const loading=<div className="loader" role="status"><RefreshCw className="spin"/>{state.settings.language==='en'?'Loading…':'Laden…'}</div>;
 
   const interfaceMode = state.settings.interfaceMode ?? 'simple';
   const desktopLanguage=effectiveLanguage(state.settings.language);
@@ -305,14 +335,13 @@ export default function Shell() {
       </aside>
       <main>
         <header><div><h1>{page==='dashboard'?'LocalDeck '+(state.settings.language==='en'?'Workspace':'Werkruimte'):current.label}</h1>{page!=='dashboard'&&<p>{subtitles[page]}</p>}</div><div className="headerActions"><div className={`health ${status240.ready ? 'online' : ''}`}><span />{status240.label}</div><button className="ghost commandButton" onClick={() => setPalette(true)}><Command />Ctrl K</button><button className="ghost privacyButton" title="Presentatie-/privacymodus" onClick={() => void action(() => window.localdeck.updateSettings({privacyMode: !state.settings.privacyMode}))}><ShieldCheck /><span>{state.settings.privacyMode ? 'Privacy aan' : 'Privacy'}</span></button><button className="ghost workspaceButton" onClick={() => void window.localdeck.openWorkspace()}><FolderOpen /><span>Websites-map</span></button><button className="ghost webControlButton" onClick={() => void action(() => window.localdeck.openTool('webcontrol'))}>Webbeheer</button><button className="primary" onClick={() => setProjectModal(true)}><Plus /><span>Nieuw project</span></button></div></header>
-        {error ? <div className="error"><ShieldCheck />{error}<button onClick={() => setError('')}><X /></button></div> : null}
         <MissingWebsites state={state} items={sync.visible} review={review} close={sync.dismiss} />
-        <Suspense fallback={<div className="loader"><RefreshCw className="spin"/>…</div>}>
+        <Suspense fallback={loading}>
         {page === 'dashboard' ? state.installation.status==='installed'||state.settings.simulationMode?<DeckHome manage={id=>{setPage('projects');manage(id)}} smart={id=>{setSelected(id);navigate('smart')}} state={state} action={action} select={showTool} navigate={navigate} missing={missing} review={review} theme={theme} create={()=>setProjectModal(true)} />:<ControlDashboard state={state} action={action} openProject={()=>setProjectModal(true)} /> : null}
         {page === 'workbench' ? <StudioHub state={state} tool={tool} projectId={selected} select={showTool} create={()=>setProjectModal(true)} /> : null}
         {page==='smart'&&<Smart230 state={state} selected={selected} select={setSelected} fix={()=>navigate('doctor')}/>}
         {page==='applications'&&<Applications state={state} action={action} selected={selected} remove={remove} create={()=>setProjectModal(true)}/>}
-        {page==='publish'&&<Suspense fallback={<p>…</p>}><Hosting230 state={state} action={action}/></Suspense>}
+        {page==='publish'&&<Hosting230 state={state} action={action}/>}
         {page === 'projects' && <>
           {details ? <>
             <div className="ws-manage">
@@ -349,14 +378,25 @@ export default function Shell() {
         {page === 'settings' ? <><Preferences230 state={state} action={action}/><SettingsCenter state={state} action={action} /></> : null}
         </Suspense>
       </main>
-      {phpSite!==undefined&&<Suspense fallback={null}><PhpManager key={phpSite} id={phpSite} state={state} sync={setState} close={()=>setPhpSite(undefined)}/></Suspense>}
+      {phpSite!==undefined&&<Suspense fallback={loading}><PhpManager key={phpSite} id={phpSite} state={state} sync={setState} close={()=>setPhpSite(undefined)}/></Suspense>}
       {removing&&<ProjectRemovalDialog key={removing.id} project={removing} state={state} action={action} close={()=>remove(null)}/>}
       {appearance&&<Appearance240 look={look} theme={theme} close={()=>showAppearance(false)}/>}
       {projectModal ? <ProjectPopup initial={connectKind} duplicateId={duplicate} state={state} action={action} browse={()=>navigate('applications')} transferred={(next,id)=>{setState(next);setSelected(id);navigate('projects');manage(id)}} close={() => {setProjectModal(false);setConnectKind(undefined);setDuplicate('')}} /> : null}
       {palette ? <CommandPalette tool={key=>showTool(key,selected)} state={state} navigate={next => {navigate(next); setPalette(false);}} action={action} openProject={() => {setProjectModal(true); setPalette(false);}} close={() => setPalette(false)} /> : null}
-      <FirstRunPopup state={state} action={action} connect={pendingConnect} />
+      {!state.settings.firstRunComplete&&<Suspense fallback={loading}><FirstRunPopup state={state} action={action} connect={pendingConnect}/></Suspense>}
       {leaving&&<Shutdown240 stage={leaving} en={state.settings.language==='en'}/>}
-      {notice ? <div className={`actionToast ${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'} aria-live="polite"><div className="actionToastIcon"><NoticeIcon /></div><div><b>{notice.title}</b><p>{notice.message}</p></div>{notice.tone==='error'&&<button className="resolve240" title="Probleem oplossen" onClick={()=>{navigate('doctor');setNotice(null)}}><Stethoscope/>Nu oplossen</button>}<button aria-label="Melding sluiten" onClick={() => setNotice(null)}><X /></button><span className="actionToastTimer" /></div> : null}
+      {notice&&<div className={`actionToast ${notice.tone}`} role={notice.tone==='error'?'alert':'status'} aria-live={notice.tone==='error'?'assertive':'polite'}>
+        <div className="actionToastIcon"><NoticeIcon/></div>
+        <div style={{minWidth:0}}>
+          <b>{notice.title}</b>
+          <p style={{overflowWrap:'anywhere',maxHeight:'35vh',overflowY:'auto'}}>{notice.message}</p>
+          {notice.tone==='error'&&<button className="resolve240 ghost" onClick={()=>{navigate('doctor');setNotice(null)}}>
+            <Stethoscope/>{state.settings.language==='en'?'Troubleshoot':'Nu oplossen'}
+          </button>}
+        </div>
+        <button aria-label={state.settings.language==='en'?'Dismiss notification':'Melding sluiten'} onClick={()=>setNotice(null)}><X/></button>
+        {notice.tone!=='error'&&<span className="actionToastTimer"/>}
+      </div>}
     </div>
   );
 }
@@ -458,7 +498,7 @@ function ProjectPopup({state, action, close, initial,duplicateId,browse,transfer
     </div>
     {kind==='import'||kind==='duplicate'?<>
      {kind==='duplicate'&&<label>Bronwebsite<select value={source} onChange={event=>pickSource(event.target.value)}>{state.projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
-     <Suspense fallback={<p>Voorbereiden…</p>}><Transfer240 key={kind+source} state={state} projectId={kind==='duplicate'?source:undefined} onDone={(next,id)=>{close();transferred(next,id)}} onCancel={close}/></Suspense>
+     <Suspense fallback={<p>{state.settings.language==='en'?'Preparing…':'Voorbereiden…'}</p>}><Transfer240 key={kind+source} state={state} projectId={kind==='duplicate'?source:undefined} onDone={(next,id)=>{close();transferred(next,id)}} onCancel={close}/></Suspense>
     </>:kind==='apps'?<div className="startApp240"><p>Kies een toepassing, selecteer ‘Nieuwe website’ en vul de gegevens in. LocalDeck controleert de vereisten en koppelt de database waar nodig.</p>
     <button type="button" className="primary" onClick={()=>{close();browse()}}>Toepassing kiezen <ChevronRight/></button></div>:<>
     {kind === 'new' ? <label>{state.settings.language==='en'?'Development profile':'Ontwikkelprofiel'}<select value={template} onChange={event=>{

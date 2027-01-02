@@ -30,9 +30,30 @@ if($blocks.Count -gt 1 -or [regex]::Matches($hostsContent,'(?m)^# LocalDeck (BEG
 $outside=[regex]::Replace($hostsContent,$pattern,'')
 $expectedLines=@($start)
 $useTest=$state.settings.dnsMode -eq 'hosts' -or !$state.settings.dnsMode
+$domains=New-Object 'System.Collections.Generic.List[string]'
+$seen=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 foreach($p in $projects){
   $domain=([string]$p.domain).Trim().ToLowerInvariant()
   if($domain -notmatch '^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:localhost|local|test)\z'){throw 'Ongeldige lokale domeinnaam.'}
+  if($seen.Add($domain)){$domains.Add($domain)}
+}
+# Legacy aliases can belong to a separate Apache mapping. Preserve only
+# registered aliases already in hosts; never activate a dormant alias here.
+$listed=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+foreach($line in $hostsContent -split '\r?\n'){
+  $words=$line.Split('#')[0].Trim() -split '\s+'
+  for($i=1;$i -lt $words.Count;$i++){[void]$listed.Add($words[$i])}
+}
+foreach($p in $projects){
+  if(!$p.PSObject.Properties['localAliases']){continue}
+  foreach($entry in $p.localAliases){
+    if(!$entry -or !$entry.PSObject.Properties['domain']){continue}
+    $name=([string]$entry.domain).ToLowerInvariant()
+    if($name -match '^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+local\z' -and
+       $listed.Contains($name) -and $seen.Add($name)){$domains.Add($name)}
+  }
+}
+foreach($domain in $domains){
   if($domain.EndsWith('.localhost') -or (!$useTest -and $domain.EndsWith('.test'))){continue}
   $existing=$false
   foreach($line in $outside -split '\r?\n'){
@@ -49,7 +70,8 @@ $expectedBlock=$expectedLines -join [Environment]::NewLine
 $hostsNeedUpdate=!$testOnly -and $(if($blocks.Count){$blocks[0].Value -cne $expectedBlock}else{$expectedLines.Count -gt 2})
 function Sync-LocalHosts {
   if(!$hostsNeedUpdate){return}
-  $next=if($blocks.Count){[regex]::Replace($hostsContent,$pattern,$expectedBlock)}else{$hostsContent+[Environment]::NewLine+$expectedBlock+[Environment]::NewLine}
+  $separator=if($hostsContent -and !$hostsContent.EndsWith("`n")){[Environment]::NewLine}else{''}
+  $next=if($blocks.Count){[regex]::Replace($hostsContent,$pattern,$expectedBlock)}else{$hostsContent+$separator+$expectedBlock+[Environment]::NewLine}
   try{$stream=[IO.File]::Open($hosts,'Open','ReadWrite','Read')}
   catch [UnauthorizedAccessException]{
     if($isAdmin){throw}

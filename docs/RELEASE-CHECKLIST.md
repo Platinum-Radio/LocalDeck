@@ -1,6 +1,18 @@
 # LocalDeck Windows-releasechecklist
 
-## Handmatige downloads 2.4.0 voor Windows x64
+## Handmatige downloads 2.5.0 voor Windows x64
+
+De [handmatige route](../CODE_SIGNING_POLICY.md) geldt voor deze versie zonder Authenticode of LocalDeck Trust-bewijs. Geen automatische installatie. Laat GitHub Latest, stabiele en bètafeeds, intrekkingen en herstelgegevens ongewijzigd. De eerdere procedures hieronder zijn geen toestemming om 2.5.0 als GitHub-bijlage te publiceren.
+
+1. Gebruik PowerShell 7.5+, Visual C++ x64 en de 14 gecontroleerde offline pakketten. Controleer de tweetalige notities, `localOnly: false`, `manualOnly: true` en kanaal `stable`. Leg de volledige, beoordeelde broncommit met geslaagde GitHub-controles vast in `$commit`. Controleer dat de werkmap schoon is.
+2. Bouw privé met `.\Publish-LocalDeck.ps1 -PrepareCandidate -Manual250`. Controleer de kandidaatmap met `.\scripts\qa\Test-Manual240.ps1 -Manual250 -Directory $kandidaat -SourceCommit $commit`. De gedeelde controles heten nog `Test-Manual240.ps1`; de schakelaar `-Manual250` is verplicht voor 2.5.0. Een interne proef met `-InternalTest` uit een gewijzigde werkmap is nooit publiceerbaar.
+3. Leg de [Windows-resultaten](WINDOWS-TEST-MATRIX.md) en niet-geteste scenario’s voor deze bestanden vast. Laat de beheerder de commit-ID, de drie bestandsnamen, bytegroottes, SHA-256-waarden en testresultaten beoordelen. Gebruik voor `$goedgekeurdeHash` alleen de expliciet goedgekeurde SHA-256 van `SHA256SUMS.txt`. Toestemming voor een ongetekende versie is geen goedkeuring van de exacte bestanden.
+4. Pas na goedkeuring: `.\Publish-LocalDeck.ps1 -Manual250 -Finalize -Directory $kandidaat -SourceCommit $commit -ApprovedChecksumsSha256 $goedgekeurdeHash -Approval 'RELEASE 2.5.0'`. Dit kopieert lokaal zonder herbouw of upload. Controleer met `.\scripts\qa\Test-Manual240.ps1 -Manual250 -Directory downloads\2.5.0 -SourceCommit $commit -FinalCopy -ApprovedChecksumsSha256 $goedgekeurdeHash`.
+5. Maak vóór de omschakeling een privéherstelkopie. Upload via SFTP uit `downloads\2.5.0` alleen `LocalDeck-2.5.0-Windows-Setup-x64.exe`, `LocalDeck-2.5.0-Windows-x64.zip` en `SHA256SUMS.txt` naar `downloads/2.5.0/` onder de privégegevensmap buiten de webroot. Vergelijk de drie namen, groottes en hashes na overdracht. Zet daarna pas het gecontroleerde `downloads/current.json` atomair op zijn plaats. Houd `manual-build.json` lokaal.
+6. Controleer startpagina, downloads en updates in vijf talen. Vermeld dat Windows deze ongetekende bestanden kan blokkeren en welke tests ontbreken. Bied alleen 2.5.0 aan. Test beide pakketten via de menscontrole, vergelijk de SHA-256 en controleer dat een rechtstreeks verzoek zonder geldige controle geen pakket oplevert. Controleer dat `/api/version.php` alleen `{"schemaVersion":1,"version":"2.5.0"}` meldt.
+7. Gebruik op GitHub uitsluitend de beoordeelde bron voor **v2.5.0** en een [link naar LocalDeck.nl](https://localdeck.nl/downloads.php). Geen bijlagen, hashes of rechtstreekse pakketlinks. Markeer de uitgave niet als Latest. Overschrijf geen bestaande tag. Stop bij afwijkingen en herstel het vorige gecontroleerde aanbod. Elke herbouw vereist een nieuwe beoordeling en goedkeuring.
+
+## Historisch: handmatige downloads 2.4.0 voor Windows x64
 
 Alleen voor 2.4.0 geldt de afzonderlijke [handmatige route](../CODE_SIGNING_POLICY.md). Geen Authenticode, Trust-bewijs, automatische installatie of wijziging van GitHub Latest, stabiele/bètafeeds, intrekkingen of herstelgegevens. De reguliere regels hieronder blijven gelden voor reguliere releases.
 
@@ -11,7 +23,7 @@ Alleen voor 2.4.0 geldt de afzonderlijke [handmatige route](../CODE_SIGNING_POLI
 5. Gebruik een nieuwe GitHub-conceptrelease **v2.4.0** op de beoordeelde commit, **niet** als Latest. Voeg alleen `LocalDeck-2.4.0-Windows-Setup-x64.exe`, `LocalDeck-2.4.0-Windows-x64.zip` en `SHA256SUMS.txt` uit `downloads\2.4.0` toe. Vergelijk naam, grootte en SHA-256 vóór en na publicatie. Meld dat Windows de ongetekende bestanden kan blokkeren en welke tests ontbreken. Overschrijf geen tag of bestaande uitgave.
 6. Toon de versie op LocalDeck.nl pas na verificatie van de openbare bestanden. Controleer startpagina, downloads en updates in vijf talen en de handmatige versiecheck. Controleer dat oudere updatekanalen ongewijzigd zijn. Stop bij afwijkingen en laat elke nieuwe bestandsset opnieuw beoordelen.
 
-## Handmatige downloads 2.2.1 voor Windows x64
+## Historisch: handmatige downloads 2.2.1 voor Windows x64
 
 Deze route levert uitsluitend bestanden voor handmatige installatie. De versiecheck is geen updatecertificering. Volg het [publicatiebeleid](../CODE_SIGNING_POLICY.md) en leg de resultaten per bestand vast in de [Windows-testmatrix](WINDOWS-TEST-MATRIX.md).
 

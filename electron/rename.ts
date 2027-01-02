@@ -7,6 +7,7 @@ import {projectDomainConflict,validProjectDomain} from './project-domain.js';
 import {plainPath,privateSitesRoot,siteTargets,treeIdentity} from './removal-safety.js';
 import {inspectRenameConfig,applyRenameConfig,renameProfileEnv} from './rename-config.js';
 import {inspectRenameDb,moveRenameDb} from './rename-db.js';
+import {ensureSiteDns} from './site-hosts.js';
 import {inspectRoutes,applyRoutes,keepMove,testApache,type HostRunner,type RenameUndo} from './rename-routes.js';
 
 export interface RenameHooks{
@@ -126,6 +127,7 @@ export async function executeRename(runtime:RuntimeManager,id:string,name:string
    changed=true;
    undo.push(runtime.commitRename(before,after));
    await testApache(root);
+   await ensureSiteDns(runtime.snapshot(),after.id);
    if(active){
     started=true;await hooks.start();
     if(!runtime.snapshot().services.some(s=>s.id==='apache'&&s.status==='running'&&s.health==='healthy'))throw Error('Apache kon niet gezond starten.');

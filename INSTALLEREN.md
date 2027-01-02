@@ -1,23 +1,25 @@
-# LocalDeck 2.4.0 voor Windows x64 installeren
+# LocalDeck 2.5.0 voor Windows x64 installeren
 
 Deze handmatige uitgave is niet digitaal ondertekend. Windows kan het starten blokkeren. Gebruik de [officiële downloads](https://localdeck.nl/downloads.php?lang=nl) en vergelijk de SHA-256 van het gekozen bestand. Schakel de Windows-beveiliging niet uit.
 
 ## Installeren of uitpakken
 
-Er is één volledige versie. Kies één van de twee bestanden:
+Op LocalDeck.nl staat alleen de nieuwste versie. Voltooi de menscontrole in je browser. Je hebt geen account nodig. De ZIP op GitHub bevat alleen de broncode. Kies op LocalDeck.nl één van de twee volledige pakketten:
 
-- `LocalDeck-2.4.0-Windows-Setup-x64.exe` opent de installatie-assistent. LocalDeck bewaart de runtime standaard in `%APPDATA%\LocalDeck\runtime` en de websites in de submap `www`.
-- `LocalDeck-2.4.0-Windows-x64.zip` pak je volledig uit in een nieuwe, beschrijfbare map. Open daarna `LocalDeck.exe`. Laat `localdeck-folder.json` naast het programma staan. De mappen `websites`, `runtime` en `data` horen bij deze werkruimte. De installatie-EXE is hiervoor niet nodig.
+- `LocalDeck-2.5.0-Windows-Setup-x64.exe` opent de installatie-assistent. LocalDeck bewaart de runtime standaard in `%APPDATA%\LocalDeck\runtime` en de websites in de submap `www`.
+- `LocalDeck-2.5.0-Windows-x64.zip` pak je volledig uit in een nieuwe, beschrijfbare map. Open daarna `LocalDeck.exe`. Laat `localdeck-folder.json` naast het programma staan. De mappen `websites`, `runtime` en `data` horen bij deze werkruimte. De installatie-EXE is hiervoor niet nodig.
 
 Vergelijk de SHA-256 van het gekozen bestand met de waarde op de downloadpagina. Voorbeeld voor de ZIP, vanuit de downloadmap:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\LocalDeck-2.4.0-Windows-x64.zip
+Get-FileHash -Algorithm SHA256 -LiteralPath .\LocalDeck-2.5.0-Windows-x64.zip
 ```
+
+Komt de waarde niet overeen? Open het bestand dan niet. Een gelijke SHA-256 controleert de inhoud, maar bewijst niet wie de uitgever is.
 
 ## Overstappen van een eerdere versie of een preview
 
-Maak eerst een back-up van je websites en exporteer de bijbehorende databases. Stop de services en kies **Afsluiten** via het LocalDeck-pictogram in het Windows-systeemvak. Het rode kruis kan de app alleen verbergen.
+Maak eerst een back-up van je websites en exporteer de bijbehorende databases. De herstelkopie van de werkruimte-instellingen bevat deze gegevens niet. Stop de services en kies **Volledig afsluiten** via het LocalDeck-pictogram in het Windows-systeemvak. Het rode kruis kan de app alleen verbergen.
 
 Pak de nieuwe ZIP niet over een bestaande werkruimte of preview uit. Bewaar de oude map totdat je je websites, databases, poorten en certificaten in de nieuwe omgeving hebt gecontroleerd. De standaardpoorten kunnen verschillen van de preview. Gebruik de dashboardknoppen voor de juiste adressen.
 

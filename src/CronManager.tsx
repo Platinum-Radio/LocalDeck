@@ -1,3 +1,4 @@
+import {actionError} from './actionFeedback';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Activity,CalendarClock,ChevronDown,Clock3,History,LoaderCircle,Pause,Pencil,Play,Plus,RefreshCw,Save,Terminal,Trash2,X} from 'lucide-react';
 import type {CronInput,CronJob,CronPlan,CronRequest,CronResult,CronRun} from '../electron/cron-types';
@@ -7,8 +8,7 @@ import './cron-manager.css';
 type Props={state:AppState;selected:string;select:(id:string)=>void;children:ReactNode};
 type Copy=(nl:string,en:string)=>string;
 type Action=Omit<CronRequest,'projectId'>;
-const errorText=(error:unknown)=>String(error instanceof Error?error.message:error)
- .replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i,'').split(/\r?\n\s*at /)[0];
+
 const emptyJob=():CronInput=>({name:'',file:'',enabled:true,timeout:120,
  plan:{kind:'interval',minutes:15,time:'09:00',weekday:1,expression:'*/15 * * * *'}});
 const weekdays=(t:Copy)=>[t('Zondag','Sunday'),t('Maandag','Monday'),t('Dinsdag','Tuesday'),t('Woensdag','Wednesday'),
@@ -54,7 +54,7 @@ function Scheduler({state,project,select,t}:{state:AppState;project:Project;sele
   try{
    const next=await window.localdeck.cron({op:'list',projectId:project.id});
    if(order.current===token){update(next);issue('')}
-  }catch(error){if(order.current===token)issue(errorText(error))}
+  }catch(error){if(order.current===token)issue(actionError(error,en?'en':'nl'))}
  };
  useEffect(()=>{
   let stopped=false,timer=0;
@@ -75,7 +75,7 @@ function Scheduler({state,project,select,t}:{state:AppState;project:Project;sele
    update(next);issue('');
    if(req.op==='save'&&!next.cancelled)editor(undefined);
    if(next.message)notify({text:next.message});
-  }catch(error){notify({text:errorText(error),error:true})}
+  }catch(error){notify({text:actionError(error,en?'en':'nl'),error:true})}
   finally{working.current=false;busy(false)}
  }
  const start=(job?:CronJob)=>{notify(undefined);editor({job})};

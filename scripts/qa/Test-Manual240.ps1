@@ -2,6 +2,7 @@
 # Verify a private build or an approved three-file copy. Never sign, install or publish.
 [CmdletBinding(DefaultParameterSetName='Reviewed')]
 param(
+  [switch]$Manual250,
   [Parameter(Mandatory)][string]$Directory,
   [Parameter(Mandatory,ParameterSetName='Test')][switch]$InternalTest,
   [Parameter(Mandatory,ParameterSetName='Reviewed')]
@@ -19,7 +20,8 @@ $dir=Get-Item -LiteralPath $Directory -Force
 if(!$dir.PSIsContainer -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)){
   throw 'Gebruik een gewone map voor de controle.'
 }
-$names=@('LocalDeck-2.4.0-Windows-Setup-x64.exe','LocalDeck-2.4.0-Windows-x64.zip','SHA256SUMS.txt')
+$version=Get-ManualVersion -Manual250:$Manual250
+$names=@("LocalDeck-$version-Windows-Setup-x64.exe","LocalDeck-$version-Windows-x64.zip",'SHA256SUMS.txt')
 if(!$FinalCopy){$names+='manual-build.json'}
 $items=@(Get-ChildItem -LiteralPath $dir.FullName -Force)
 if($items.Count -ne $names.Count -or (Compare-Object $names $items.Name -CaseSensitive)){
@@ -30,16 +32,16 @@ foreach($item in $items){
     throw 'Geen mappen of koppelingen in de handmatige uitgave.'
   }
 }
-if(!$InternalTest){Assert-Manual240Commit $root $SourceCommit}
+if(!$InternalTest){Assert-ManualCommit $root $SourceCommit}
 else{Write-Warning 'Interne controle zonder bronvrijgave. Niet publiceren.'}
 if(!$FinalCopy){
   $meta=Get-Content -LiteralPath (Join-Path $dir.FullName $names[3]) -Raw | ConvertFrom-Json
-  if($meta.version -cne '2.4.0' -or $meta.clean -isnot [bool] -or
+  if($meta.version -cne $version -or $meta.clean -isnot [bool] -or
      (!$InternalTest -and (!$meta.clean -or $meta.commit -cne $SourceCommit))){
-    throw 'Deze bouw hoort niet bij de schone, beoordeelde bron van 2.4.0.'
+    throw "Deze bouw hoort niet bij de schone, beoordeelde bron van $version."
   }
 }
-$files=@(& "$PSScriptRoot/Test-SignedCandidate.ps1" -Directory $dir.FullName -Manual240)
+$files=@(& "$PSScriptRoot/Test-SignedCandidate.ps1" -Directory $dir.FullName -Manual240:(!$Manual250) -Manual250:$Manual250)
 if($files.Count -ne 2 -or (!$FinalCopy -and ($files[0].Hash -ne $meta.exe -or $files[1].Hash -ne $meta.zip))){
   throw 'SHA-256 van de kandidaat wijkt af van het bouwrapport.'
 }
@@ -54,7 +56,7 @@ if($sums.Hash -cne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashDa
    ($FinalCopy -and $sums.Hash -ne $ApprovedChecksumsSha256)){
   throw 'SHA256SUMS.txt wijkt af van de bestanden of de goedkeuring.'
 }
-if(!$InternalTest){Assert-Manual240Commit $root $SourceCommit}
+if(!$InternalTest){Assert-ManualCommit $root $SourceCommit}
 foreach($entry in @($files)+@($sums)){
   $file=Get-Item -LiteralPath $entry.Path
   [pscustomobject]@{name=$file.Name;size=$file.Length;sha256=$entry.Hash.ToLowerInvariant()}

@@ -61,13 +61,16 @@ export function moveSite(order:string[],from:string,to:string){
  return result;
 }
 export function matchesSite(site:Project,filter:string){
- if(!filter)return true;
- return [site.name,site.siteUrl||'',site.domain,...projectDatabases(site),'PHP '+site.phpVersion].some(value=>value.toLowerCase().includes(filter));
+ const terms=filter.trim().toLowerCase().split(/\s+/);
+ if(!terms[0])return true;
+ const fields=[site.name,site.siteUrl||'',site.domain,...projectDatabases(site),'PHP '+site.phpVersion].map(value=>value.toLowerCase());
+ return terms.every(term=>fields.some(value=>value.includes(term)));
 }
 
 // Never multiply the height of the home page by the size of the library.
-// An expanded collection belongs in Websites, not below the dashboard.
-export function homeSections(sites:Project[],pins:string[],view:SiteView,manual=false){
+// Paginate in place so searching and browsing keep the current filters.
+// In mixed mode the pinned shelf stays put and only the rows below it turn.
+export function homeSections(sites:Project[],pins:string[],view:SiteView,manual=false,requestedPage=0){
  const count=sites.length;
  const mode=view==='smart'?count<=2?'cards':count<=6?'compact':'mixed':view;
  const pinned=new Set(pins);
@@ -78,6 +81,8 @@ export function homeSections(sites:Project[],pins:string[],view:SiteView,manual=
  const rest=sites.filter(site=>!picked.has(site.id));
  const capacity=mode==='list'||mode==='mixed'?5:mode==='cards'?4:6;
  const sorted=mode==='mixed'||mode==='list'?rest:rest.sort((a,b)=>Number(pinned.has(b.id))-Number(pinned.has(a.id)));
- const visible=sorted.slice(0,capacity);
- return {mode,highlighted,recent,visible,remaining:sorted.length-visible.length};
+ const pages=Math.max(1,Math.ceil(sorted.length/capacity));
+ const page=Number.isSafeInteger(requestedPage)?Math.max(0,Math.min(pages-1,requestedPage)):0;
+ const offset=page*capacity,visible=sorted.slice(offset,offset+capacity);
+ return {mode,highlighted,recent,visible,remaining:sorted.length-offset-visible.length,page,pages};
 }

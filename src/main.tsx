@@ -2,10 +2,31 @@ import React from'react';import{createRoot}from'react-dom/client';import'./style
 
 import './v13.css';
 import './workspace240.css';
+import {effectiveLanguage} from './i18n';
+import {prepareLanguage} from './lang230';
+
+const root=createRoot(document.getElementById('root')!);
+
+function LoadFailure(){
+ const en=!navigator.language.toLowerCase().startsWith('nl');
+ return <div className="loader" role="alert">
+  {en?'Could not load this view. Reload LocalDeck to try again.':'Dit scherm kon niet laden. Laad LocalDeck opnieuw om het nog eens te proberen.'}
+  <button className="primary" onClick={()=>location.reload()}>{en?'Reload':'Opnieuw laden'}</button>
+ </div>;
+}
+
+class ShellBoundary extends React.Component<React.PropsWithChildren,{failed:boolean}>{
+ state={failed:false};
+ static getDerivedStateFromError(){return {failed:true}}
+ render(){return this.state.failed?<LoadFailure/>:this.props.children}
+}
 
 async function start(){
  if(import.meta.env.DEV&&!window.localdeck){const{installBrowserPreview}=await import('./browserPreview');installBrowserPreview()}
- createRoot(document.getElementById('root')!).render(<React.StrictMode><Shell/></React.StrictMode>);
+ // Resolve a saved DE, FR or ES preference before the first synchronous
+ // translation lookup. NL/EN never load the additional language module.
+ await prepareLanguage(effectiveLanguage('en'));
+ root.render(<React.StrictMode><ShellBoundary><Shell/></ShellBoundary></React.StrictMode>);
 }
 
-void start();
+void start().catch(()=>root.render(<LoadFailure/>));
