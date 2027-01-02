@@ -1,8 +1,9 @@
-import {randomUUID} from 'node:crypto';
+import {randomUUID,X509Certificate} from 'node:crypto';
+import path from 'node:path';
 import {existsSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {request as http} from 'node:http';
 import {request as https} from 'node:https';
-import {checkServerIdentity,type TLSSocket} from 'node:tls';
+import type {TLSSocket} from 'node:tls';
 import {setTimeout as delay} from 'node:timers/promises';
 import {plainPath} from './removal-safety.js';
 import {readCheckedFile} from './safe-fs.js';
@@ -60,34 +61,41 @@ export function routeMarker(name:string){
  return 'RedirectMatch 302 "^'+marker+'$" "/__localdeck-ready/'+name+'"';
 }
 
-type Target={host:string;port:number;secure:boolean;alias?:boolean};
-export function routeTargets(state:Pick<AppState,'services'|'projects'>,httpsPort:number){
+type Target={host:string;port:number;secure:boolean;alias?:boolean;certificate?:string};
+export function routeTargets(state:Pick<AppState,'services'|'projects'|'settings'>,httpsPort:number){
+ const certs=path.join(state.settings.dataDirectory,'certs');
  const port=state.services.find(s=>s.id==='apache')?.port??80;
  const targets:Target[]=[{host:'localhost',port,secure:false}];
  for(const p of state.projects){
   if(!validProjectDomain(p.domain)||!existsSync(p.documentRoot||p.path))continue;
   const url=new URL(technicalSiteUrl(p,port,httpsPort)),secure=url.protocol==='https:';
-  targets.push({host:p.domain,secure,port:Number(url.port)||(secure?443:80)});
+  const certificate=secure&&/^[a-zA-Z0-9_-]+$/.test(p.id)?path.join(certs,'projects',p.id,'certificate.pem'):undefined;
+  targets.push({host:p.domain,secure,port:Number(url.port)||(secure?443:80),certificate});
   for(const a of p.localAliases??[]){
    if(validProjectDomain(a.domain)&&p.siteUrl==='https://'+a.domain+'/')
-    targets.push({host:a.domain,port:443,secure:true,alias:true});
+    targets.push({host:a.domain,port:443,secure:true,alias:true,certificate:path.join(certs,a.domain,'certificate.pem')});
   }
  }
  return targets;
 }
-export function probeRoute({host,port,secure,alias}:Target):Promise<boolean>{
+export function probeRoute({host,port,secure,alias,certificate}:Target):Promise<boolean>{
  if((host!=='localhost'&&!validProjectDomain(host))||!Number.isInteger(port)||port<1||port>65535)return Promise.resolve(false);
+ // Trust exactly the site's public leaf for this request. Keep TLS hostname,
+ // chain and expiry checks enabled without changing the OS or Node trust store.
+ let leaf:X509Certificate|undefined;
+ if(secure){
+  if(!certificate)return Promise.resolve(false);
+  try{leaf=new X509Certificate(readCheckedFile(plainPath(certificate),65536))}catch{return Promise.resolve(false)}
+ }
  return new Promise(resolve=>{
-  // A local CA may not be trusted by Node. Use literal loopback only, no
-  // cookies, no redirects and verify the peer's hostname independently.
   const req=(secure?https:http)({
    hostname:'127.0.0.1',port,headers:{Host:host},method:'HEAD',agent:false,path:alias?'/':marker,
-   ...(secure?{servername:host,rejectUnauthorized:false}:{})
+   ...(leaf?{servername:host,rejectUnauthorized:true,ca:leaf.toString(),allowPartialTrustChain:true}:{})
   },response=>{
    const cert=secure?(response.socket as TLSSocket).getPeerCertificate():undefined;
    const code=response.statusCode??0;
    response.resume();
-   if(secure&&(!cert?.raw||checkServerIdentity(host,cert)))return finish(false);
+   if(secure&&(!cert?.raw||!leaf?.raw.equals(cert.raw)))return finish(false);
    finish(alias?code>=200&&code<400:code===302&&!!response.headers.location?.endsWith('/__localdeck-ready/'+host));
   });
   const timer=setTimeout(()=>finish(false),2500);

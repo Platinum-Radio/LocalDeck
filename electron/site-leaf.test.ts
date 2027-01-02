@@ -4,6 +4,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import {ensureSiteLeaves,siteLeafReady} from './site-leaf.js';
+import {createServer} from 'node:https';
+import {probeRoute} from './apache-routes.js';
 
 const scratch=fileURLToPath(new URL('../.run-work',import.meta.url));
 const pkg=fileURLToPath(new URL('../runtime-packages/mkcert.exe',import.meta.url));
@@ -61,6 +63,19 @@ describe('project HTTPS without a PowerShell script',()=>{
   expect(siteLeafReady(root,site.id,site.domain)).toBe(true);
   expect(siteLeafReady(root,site.id,'other.local')).toBe(false);
   const cert=path.join(dir,'certificate.pem'),original=readFileSync(cert);
+  const server=createServer({cert:original,key:readFileSync(path.join(dir,'private-key.pem'))},(req,res)=>{
+   res.writeHead(302,{Location:'/__localdeck-ready/'+req.headers.host});res.end();
+  });
+  await new Promise<void>((ok,fail)=>server.once('error',fail).listen(0,'127.0.0.1',ok));
+  try{
+   const address=server.address();
+   if(!address||typeof address==='string')throw Error('Missing test port');
+   const target={host:site.domain,port:address.port,secure:true,certificate:cert};
+   expect(await probeRoute(target)).toBe(true);
+   expect(await probeRoute({...target,host:'other.local'})).toBe(false);
+   expect(await probeRoute({...target,certificate:undefined})).toBe(false);
+   expect(await probeRoute({...target,certificate:path.join(root,'sample.pem')})).toBe(false);
+  }finally{await new Promise<void>(ok=>server.close(()=>ok()))}
   await ensureSiteLeaves(root,[site]);
   expect(readFileSync(cert).equals(original)).toBe(true);
   expect(readdirSync(path.dirname(dir))).toEqual([site.id]);
